@@ -223,6 +223,10 @@ struct Settings {
   /// reload starts aligned to nothing.
   float geometryAlignOffset{0.0f};
   float geometryAlignOffsetV{0.0f};
+  /// The board rests on a lab slab this frame (M25.7b, `SurfacePose::onSlab`): the shape's
+  /// slide comes in with the bend, so the flat sheet stays on its slab. Set by the front
+  /// end from the lab game path before anything poses the surface; transient.
+  bool boardOnSlab{false};
   /// Which flat-piece icon set to draw: "faceted" or "primitive". A name rather than an
   /// enum because this layer is below the renderer, where the sets are defined, and a
   /// settings file should stay readable anyway.

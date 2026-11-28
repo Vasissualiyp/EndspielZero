@@ -152,6 +152,36 @@ void carryRelayout(InstanceSet& set, const RelayoutFrame& frame);
 [[nodiscard]] std::optional<float> relayoutBootAge(const Relayout& move, float age,
                                                    float intensity) noexcept;
 
+/// The same cells at the same places, by slice.
+[[nodiscard]] bool samePlacements(const std::vector<view::Placement>& a,
+                                  const std::vector<view::Placement>& b) noexcept;
+/// `b` is `a` moved as a whole in x and y: the shape view switching on or off (M24.9).
+[[nodiscard]] bool shiftedPlacements(const std::vector<view::Placement>& a,
+                                     const std::vector<view::Placement>& b) noexcept;
+/// The lab game's layout, followed from frame to frame (M24.6): a change of view moves
+/// the hardware rather than snapping. Moved down from the front end (M25.7b) so a test
+/// drives the very decisions the game makes. Pure in explicit time: `now` is the frame's
+/// presentation seconds.
+struct RigFollow {
+  std::vector<view::Placement> placements;  ///< the layout the rig stands in
+  std::optional<RigLayout> layout;
+  std::optional<Relayout> move;         ///< the last layout change
+  std::vector<view::Placement> moveTo;  ///< the placements it lands in
+  double start{-1e9};
+  /// The rig around `placements`, built on first use.
+  const RigLayout* layoutFor(const LabScene& lab);
+  /// Follow `next`: a change becomes a relayout move when `animate` (no deploy or stow is
+  /// running), else the rig snaps to it. The shape view switching on or off moves the
+  /// whole lab with the board, so nothing on screen jumps (M24.9). `formed`: the shape
+  /// is formed, so the move first unforms it (M25.3). Returns true when a move began.
+  bool follow(const LabScene& lab, const std::vector<view::Placement>& next, bool animate,
+              bool formed, double now);
+  /// This frame's relayout, `age` seconds after its start (`RigFrame` in the front end):
+  /// empty once it is over, or when there is none.
+  [[nodiscard]] std::optional<RelayoutFrame> frame(const LabScene& lab, float age,
+                                                   float intensity) const;
+};
+
 /// M24.6 light bridges as beams of light: each bridge's curve as `kBridgeSegments`
 /// hologram `cylinder` segments, 0.01 m across, its seam colour at alpha 0.55 x `power`
 /// (the slab edges emit it, so it fades with the board), around a glow core 0.004 m
@@ -203,6 +233,10 @@ std::size_t appendStandby(InstanceSet& set, const RigLayout& layout,
 /// form). Anything else - a flat-only board, a stacked D >= 3 shape - is returned as is.
 [[nodiscard]] std::vector<view::Placement> shapeRigPlacements(
     const VariantSpec& v, const std::vector<view::Placement>& p);
+/// The placements the rig stands in: `p` itself, or `shapeRigPlacements` while the
+/// geometry view draws the board as its surface (`surface`).
+[[nodiscard]] std::vector<view::Placement> rigPlacementsFor(
+    const VariantSpec& v, const std::vector<view::Placement>& p, bool surface);
 /// Where slab `slab`'s yoke meets its back: the carrier's centre at the yoke's height.
 /// The skin's spokes start here (M24.9).
 [[nodiscard]] view::Vec3 yokeBoss(const RigLayout& layout,

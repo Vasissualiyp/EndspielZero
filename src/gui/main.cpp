@@ -678,16 +678,10 @@ bool gCapturing = false;
 /// This frame's explicit presentation seconds, for the rig's moves and cable pulses.
 double gRigNow = 0.0;
 
-/// The lab game's layout, followed from frame to frame (M24.6): a change of view moves
-/// the hardware rather than snapping. Pure in explicit time: a move's age is `gRigNow`
-/// minus its start, or `--relayout-t`.
-struct RigTrack {
+/// The lab game's layout, followed from frame to frame (`render::RigFollow`, M24.6), plus
+/// what only the front end keeps: the session it belongs to and the cameras.
+struct RigTrack : render::RigFollow {
   std::uint64_t session{0};
-  std::vector<view::Placement> placements;  ///< the layout the rig stands in
-  std::optional<render::RigLayout> layout;
-  std::optional<render::Relayout> move;  ///< the last layout change
-  std::vector<view::Placement> moveTo;   ///< the placements it lands in
-  double start{-1e9};
   std::optional<view::OrbitCamera> fromCamera;  ///< the camera when it began
   std::optional<view::OrbitCamera> lastCamera;  ///< the last frame's lab game camera
   float lastFormed{-1.0f};
@@ -705,15 +699,11 @@ const std::vector<view::Placement>& rigPlacements(const app::Shell& shell) {
   if (!optionsFor(shell, -1).surface) return session.placements();
   static const VariantSpec* variant = nullptr;
   static std::vector<view::Placement> from, moved;
-  if (variant != &session.variant() || from.size() != session.placements().size() ||
-      !std::equal(from.begin(), from.end(), session.placements().begin(),
-                  [](const auto& a, const auto& b) {
-                    return a.cell == b.cell && a.x == b.x && a.y == b.y && a.z == b.z &&
-                           a.slice == b.slice;
-                  })) {
+  if (variant != &session.variant() ||
+      !render::samePlacements(from, session.placements())) {
     variant = &session.variant();
     from = session.placements();
-    moved = render::shapeRigPlacements(session.variant(), from);
+    moved = render::rigPlacementsFor(session.variant(), from, true);
   }
   return moved;
 }
@@ -734,62 +724,17 @@ const render::RigLayout* rigLayoutFor(const app::Shell& shell) {
     t.session = session.id();
     t.placements = rigPlacements(shell);
   }
-  if (!t.layout && !t.placements.empty())
-    t.layout = render::rigLayout(*gLabScene, t.placements);
-  return t.layout ? &*t.layout : nullptr;
+  return t.layoutFor(*gLabScene);
 }
 
-bool samePlacements(const std::vector<view::Placement>& a,
-                    const std::vector<view::Placement>& b) {
-  if (a.size() != b.size()) return false;
-  for (std::size_t i = 0; i < a.size(); ++i)
-    if (a[i].cell != b[i].cell || a[i].x != b[i].x || a[i].y != b[i].y ||
-        a[i].z != b[i].z || a[i].slice != b[i].slice)
-      return false;
-  return true;
-}
-
-/// `b` is `a` moved as a whole in x and y: the shape view switching on or off (M24.9).
-bool shiftedPlacements(const std::vector<view::Placement>& a,
-                       const std::vector<view::Placement>& b) {
-  if (a.size() != b.size() || a.empty()) return false;
-  const float dx = b[0].x - a[0].x, dy = b[0].y - a[0].y;
-  for (std::size_t i = 0; i < a.size(); ++i)
-    if (a[i].cell != b[i].cell || a[i].slice != b[i].slice || a[i].z != b[i].z ||
-        std::abs(b[i].x - a[i].x - dx) > 1e-4f || std::abs(b[i].y - a[i].y - dy) > 1e-4f)
-      return false;
-  return true;
-}
-
-/// Follow the session's layout: a change becomes a relayout move when `animate` (no
-/// deploy or stow is running), else the rig snaps to it. The shape view switching on or
-/// off moves the whole lab with the board (the camera reframes by the same amount), so
-/// nothing on screen jumps (M24.9).
+/// Follow the session's layout (`render::RigFollow::follow`); a move that begins keeps
+/// the camera it began from.
 void trackLayout(const app::Shell& shell, bool animate) {
-  const auto* current = rigLayoutFor(shell);
+  (void)rigLayoutFor(shell);
   auto& t = gRigTrack;
-  const auto& next = rigPlacements(shell);
-  if (samePlacements(t.placements, next)) return;
-  if (shiftedPlacements(t.placements, next)) {
-    t.move.reset();
-    t.placements = next;
-    t.layout = render::rigLayout(*gLabScene, next);
-    return;
-  }
-  auto layout = current ? render::rigLayoutAfter(*gLabScene, *current, next)
-                        : render::rigLayout(*gLabScene, next);
-  if (animate && current && layout) {
-    t.move = render::relayoutOf(*gLabScene, *current, t.placements, *layout, next);
-    // M25.3: a formed shape unforms to flat before any slab moves.
-    if (shell.settings().geometryFormed > 1e-4f) t.move->lead = view::kRigUnformSeconds;
-    t.moveTo = next;
-    t.start = gRigNow;
+  if (t.follow(*gLabScene, rigPlacements(shell), animate,
+               shell.settings().geometryFormed > 1e-4f, gRigNow))
     t.fromCamera = t.lastCamera;
-  } else {
-    t.move.reset();
-  }
-  t.placements = next;
-  t.layout = std::move(layout);
 }
 
 /// How far into the last relayout this frame is.
@@ -896,15 +841,12 @@ RigFrame rigFrame(app::Shell& shell, const render::Ui& ui, bool hold, float inte
   // A layout change in flight moves the slabs (M24.6), after its lead (M25.3).
   if (!f.move && gRigTrack.move) {
     f.relayoutAge = relayoutAge();
-    if (f.relayoutAge < gRigTrack.move->lead + gRigTrack.move->seconds) {
-      auto frame = std::make_shared<render::RelayoutFrame>(render::relayoutFrame(
-          *gLabScene, *gRigTrack.move, gRigTrack.moveTo, f.relayoutAge, intensity));
-      if (!frame->done) {
-        f.layout = &frame->layout;
-        f.poses = frame->poses;
-        f.relayout = std::move(frame);
-        return f;
-      }
+    if (auto live = gRigTrack.frame(*gLabScene, f.relayoutAge, intensity)) {
+      auto frame = std::make_shared<render::RelayoutFrame>(std::move(*live));
+      f.layout = &frame->layout;
+      f.poses = frame->poses;
+      f.relayout = std::move(frame);
+      return f;
     }
   }
   auto phase = render::RigPhase::Rest;
@@ -1288,8 +1230,9 @@ struct VrTrack {
 } gVrTrack;
 
 /// Whether this game belongs in the implant's space: pinned (--vr, console `vr`), or more
-/// slabs than the rack holds, or a variant whose rules can add boards (M25.7: 5D starts in
-/// VR). The live count stays as the fallback, so a game crosses when it appends the ninth.
+/// slabs than the rack holds, or a variant whose rules can add boards (M25.7: 5D starts
+/// in VR). The live count stays as the fallback, so a game crosses when it appends the
+/// ninth.
 bool vrWanted(const app::Shell& shell, const render::Ui* ui) {
   const app::Session* session = shell.session();
   if (session == nullptr) return false;
@@ -1577,7 +1520,7 @@ void drawVrSpace(const VrFrame& vr, const app::Shell& shell, const render::Ui& u
   const app::Session& session = *shell.session();
   auto& t = gVrTrack;
   const auto& now = session.placements();
-  if (!samePlacements(t.placements, now)) {
+  if (!render::samePlacements(t.placements, now)) {
     if (!t.placements.empty()) {
       t.moveFrom = t.moveFrom.empty()
                        ? t.placements
@@ -2087,6 +2030,7 @@ render::BoardOptions optionsFrom(const app::Settings& s) {
   o.surfaceCollapseSquares = s.kleinShift;
   o.surfaceFormed = s.geometryFormed;
   o.surfaceShellSpread = s.geometryShellSpread;
+  o.surfaceOnSlab = s.boardOnSlab;
   o.shapePieceCylinders = s.shapePieceCylinders;
   o.presentationIntensity = s.presentationIntensity;
   o.adjacentRings = s.adjacentRings;
@@ -2220,9 +2164,10 @@ view::OrbitCamera boardCamera(const app::Shell& shell,
   // The trailer's resting sway rides on whatever the base camera is (identity outside
   // it).
   view::OrbitCamera cam = shell.trailerView(boardCameraBase(shell, seq));
-  // M22.6: the tiled view's copies arrive from `kAdjacentFar` boards out, past the board's
-  // framed far plane; the plane reaches them, so they never cross it with a hard edge.
-  // At amount 0 none is drawn, and the plain board's projection stays exactly as it was.
+  // M22.6: the tiled view's copies arrive from `kAdjacentFar` boards out, past the
+  // board's framed far plane; the plane reaches them, so they never cross it with a hard
+  // edge. At amount 0 none is drawn, and the plain board's projection stays exactly as it
+  // was.
   if (optionsFor(shell).showAdjacent && shell.settings().adjacentFormed > 0.0f)
     cam.farZ = view::adjacentFarZ(cam, session->placements(), session->variant(),
                                   session->viewConfig(), shell.settings().adjacentRings);
@@ -2807,6 +2752,8 @@ int captureFrame(const std::string& variantName, const std::string& path,
     // M25.5: the neural VR decides which picture this is before anything is built.
     gVrIntensity = intensity;
     stepVrTrack(*shell, **ui);
+    // M25.7b: the board on a slab keeps its flat sheet there, whatever the slide.
+    shell->settings().boardOnSlab = labGame(*shell, hold);
     const VrFrame vr = vrFrame(*shell, **ui, hold, intensity);
     shell->session()->setLightBridges(
         (labGame(*shell, hold) || vr.scene == VrScene::Space) && (*ui)->bridges());
@@ -4676,8 +4623,8 @@ int main(int argc, char** argv) {
     const render::UiRequest request = (*ui)->build(*shell, fps);
     (*ui)->endFrame();
     // M22.4: a tiled-view switch flipped by the interface or the console takes effect in
-    // this frame's picture (a zero step: on starts at infinity, off starts leaving), so the
-    // board never draws one frame of the stale reveal.
+    // this frame's picture (a zero step: on starts at infinity, off starts leaving), so
+    // the board never draws one frame of the stale reveal.
     {
       app::Settings& st = shell->settings();
       const view::AdjacentReveal adj = view::advanceAdjacentReveal(
@@ -4834,6 +4781,9 @@ int main(int argc, char** argv) {
     // M25.5: the neural VR decides which picture this is before anything is built.
     gVrIntensity = renderer->options().presentationIntensity;
     stepVrTrack(*shell, **ui);
+    // M25.7b: the board on a slab keeps its flat sheet there, whatever the slide. Input
+    // on the next frame picks against this frame's board.
+    shell->settings().boardOnSlab = labGame(*shell, holdsBoard(*shell, **ui));
     const VrFrame vr = vrFrame(*shell, **ui, holdsBoard(*shell, **ui),
                                renderer->options().presentationIntensity);
     const FormGate formGate(shell->settings(),

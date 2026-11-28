@@ -177,6 +177,9 @@ struct BoardOptions {
   /// 1 is the shipped nested shells (M13.9). Default 1, a no-op unless the front end is
   /// mid-morph, the same convention `surfaceFormed` uses.
   float surfaceShellSpread{1.0f};
+  /// The board rests on a lab slab (M25.7b, `SurfacePose::onSlab`): the slide comes in
+  /// with the bend, so the flat sheet stays on its slab. Off by default (lab off).
+  bool surfaceOnSlab{false};
   /// The board mesh's alpha, 1 opaque down to a translucent ghost so the far side of the
   /// shape and the pieces on it show through (M17.10). The pieces stay opaque.
   float surfaceGhost{1.0f};

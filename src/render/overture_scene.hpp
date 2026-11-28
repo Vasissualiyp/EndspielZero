@@ -204,6 +204,13 @@ struct SurfacePose {
   /// so the gaps close into seam lines as the tiles lift off the slab. 0 by default;
   /// ignored by the overtures and the stacked shapes.
   float flex{0.0f};
+  /// The board rests on a lab slab (M25.7b): the slide comes in with the bend
+  /// (`slabSlideWind`), so at `formed` 0 the flat sheet lies exactly where the board's
+  /// placements put it - on its slab - whatever the slide, and the slide reaches its full
+  /// value as the shape closes. Off by default (lab off, the neural VR), where a slide
+  /// moves the flat sheet as it always has. Ignored by the overtures and the stacked
+  /// shapes.
+  bool onSlab{false};
 };
 
 /// A sequential sub-window of a morph's own 0..1 progress (M18 revision, items 2 and 3).

@@ -364,6 +364,11 @@ const std::vector<std::array<float, 2>>& flatLengths(const VariantSpec& v,
 
 }  // namespace
 
+float slabSlideWind(float formed) noexcept {
+  const float x = std::clamp(formed, 0.0f, 1.0f);
+  return x * x * (3.0f - 2.0f * x);
+}
+
 PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   PlaySurface s;
   // Above two dimensions the shape is authored, not a parametrised surface (M17.12).
@@ -429,6 +434,18 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
     sv = view::nearestLap(pose.slideV, 0.0f, fnz) / fnz *
          stageForm(form, view::kTorusRollEnd, 1.0f);
   }
+  // M25.7b: on a lab slab the whole slide comes in with the bend, or a slid board's flat
+  // sheet would lie that many squares off its slab - at every deploy, stow and relayout,
+  // which hold the shape flat while the slab moves. The nearest equivalent lap (two laps
+  // where the seam mirrors), so the sheet winds home the short way; at `formed` 1 it is
+  // the same shape as off the slab.
+  if (pose.onSlab) {
+    const float wind = slabSlideWind(form);
+    const float lapU = kind == app::SurfaceKind::Band ? 2.0f * fnx : fnx;
+    su = view::nearestLap(su * fnx, 0.0f, lapU) / fnx * wind;
+    const float lapV = kind == app::SurfaceKind::Klein ? 2.0f * fnz : fnz;
+    sv = view::nearestLap(sv * fnz, 0.0f, lapV) / fnz * wind;
+  }
   // A nonzero square shift only lines the rank seam up at `sv == 0` by itself:
   // `kleinSurf` samples `lemniscateAngle(u + collapsePhase * v)`, and the seam's true
   // partner of `(u, rank 0)` is `(1 - u - collapsePhase * (v_lo + v_hi), rank nz - 1)`
@@ -446,7 +463,9 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   // whole spiral pattern stops moving with the slide at all, which is why the wider
   // window above is no longer needed.
   if (kind == app::SurfaceKind::Klein && pose.collapsePhase != 0.0f) {
-    su -= pose.collapsePhase * (0.5f + sv);
+    // On a slab it lines up a seam that is only there once the shape closes, so it comes
+    // in with the bend too (M25.7b).
+    su -= pose.collapsePhase * (0.5f + sv) * (pose.onSlab ? slabSlideWind(form) : 1.0f);
   }
   pose.slideU = 0.0f;
   pose.slideV = 0.0f;

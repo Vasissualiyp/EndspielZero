@@ -441,7 +441,90 @@ that a paused game's board is no longer blurred (item 1, in any mode). Sheets in
    mid-game crossing remains. Every shipped variant is in the test; only `5d` grows.
    ADR 0027 carries the amendment.
 
+## M25.7b - board stays on its base (2026-11-28)
+
+From the user on 2026-11-28: "very often the board gets displaced from its 'base'". The
+deployed board (its squares, its pieces and, on a 2-D shape, its sheet) must sit exactly
+on the slab that carries it, in every state: deployed and settled, through and after
+relayouts, M25.3b's tilt and settle, SHAPE on/off (M25.4's flexible skin), AXES / INITIAL
+(M25.2), 2-D/3-D, VR and back, a resize, undo/reset, and with M22's adjacent boards on.
+Tolerance 0.5 mm and 0.05 degrees once settled. Picking agrees with the drawn board.
+Lab-off output stays byte-identical. Sheets in `out/m25.7b/`.
+
+**Reproduction.** `tests/render/test_board_on_base.cpp` (`[render][rig][onbase]`) plays
+every physical shipped variant through those states the way the front end does. The
+board comes from `BoardRenderer::buildInstances` and is then carried (`carryBoard` /
+`carryRelayout`). The rig follows the session through `render::RigFollow`, the front
+end's own layout-following code, moved down from `src/gui/main.cpp` so that the test
+drives the same decisions. Each frame compares every square (the cell instances, or the
+centroid of a sheet's vertices per cell) and every piece with where its slab's pose puts
+that cell at rest. It also measures the turn of the line from each slab's first square
+to its last. A formed shape (off its slab, held by the yoke) is checked through its skin
+hold instead. Red (`out/m25.7b/red.log`): every flat board stayed within 0.016 mm and
+0.034 degrees, but each 2-D shape with a slide was 175 mm off its slab (klein 201.6 mm)
+whenever its flat sheet lay on the slab: on SHAPE on before forming, and through every
+deploy, stow and relayout of a formed shape, all of which unform it to flat first (M25.3).
+
+**Root cause.** `PlaySurface::build` applies the shape's slide (`slideU/V`, plus the
+shape follow's `geometryAlignOffset`) to the flat sheet as well as to the formed shape.
+Off the lab that is right, because the camera frames the sheet. On a slab, though, the
+rig stands under the sheet's *unslid* seat (`shapeRigPlacements`), so a slide of 3
+squares moved the drawn sheet and its pieces 3 squares off the slab. On the Klein bottle
+the square shift (`collapsePhase`) added its own offset. Neither the slab nor the yoke
+moved. The settle, the tilt and the relayout lead all return to zero, and a flat board
+has no slide. **Why the tests missed it:** no lab test ever built a flat (formed 0)
+sheet with a slide. The skin and rig tests use slide 0, and
+`test_rig_polish_edges.cpp`'s one slid case is formed >= 0.8.
+
+**Fix, at the source.** `SurfacePose::onSlab` (from `BoardOptions::surfaceOnSlab` and
+`app::Settings::boardOnSlab`, which the front end sets from `labGame` before anything
+poses the surface, in both the interactive loop and `captureFrame`). With it set, the
+whole slide comes in with the bend: `su` and `sv` are wound to the nearest equivalent lap
+(two laps where a seam mirrors: the band's u, the Klein bottle's v), then scaled by
+`slabSlideWind(formed)`, a smoothstep that is 0 flat and exactly 1 formed. The Klein
+square-shift term is scaled the same way. The flat sheet therefore lies on its slab
+whatever the slide, and a formed shape is the same shape as off the slab. Picking uses
+`render::surfacePose`, which carries the same flag, so it agrees with the drawn board.
+Lab off (`onSlab` false) is untouched.
+
+Tests: the sweep above (every physical variant), the flat sheet unmoved by slides
+`{3,0},{0.5,0},{-5,0},{11,0},{0,2},{2.5,-3}` on cylinder/torus/mobius/klein while the
+formed shape matches lab-off, the Klein square shift, `slabSlideWind`'s range and
+monotonicity, and `surfacePose` carrying the flag.
+Commit: `render: the board stays on its base (M25.7b)`.
+
 ## Status
+
+### M25.7b - built and verified (2026-11-28)
+
+Reproduced first (`out/m25.7b/red.log`: 175 mm on cylinder, torus, mobius and
+atomic_torus, 201.6 mm on klein; every flat board within 0.016 mm). Built the section
+above. After the fix, every one of the 15 physical shipped variants measures at most
+**0.0162 mm and 0.0343 degrees** over every frame of its sequence: deploy and settle,
+resize, undo/reset, adjacent on, 2-D/3-D, AXES/INITIAL with relayouts played out, a
+relayout pending across VR, SHAPE on with slide and alignment, forming, stow and
+redeploy of the formed shape, unforming, and the final stow. Picking agrees in every
+settled frame.
+
+Sheets in `out/m25.7b/` (before is the top row, after the bottom; columns are flat at
+slide 3, deploy at 6.5 s, stow at 3.5 s, formed 0.5, formed 1): `sheet-cylinder.png`,
+`sheet-torus.png`, `sheet-mobius.png`, `sheet-klein.png` and `sheet-atomic_torus.png`.
+Before, the sheet hangs three squares off its slab, showing an empty strip of slab, and
+the half-formed shape sits off the yoke. After, it sits on the slab. Formed 1 is
+byte-identical before and after. `sheet-laboff.png`: all 16 lab-off captures
+(standard, standard manifold, cube5, cylinder/torus/mobius/klein at formed 0, 0.5 and 1
+with slide 3, klein with a v slide) are byte-identical against the HEAD build, and so
+are the lab's physical standard and cube5 frames. Only the drifting cases changed.
+
+Gates (through `g.sh`, after the last source edit): `tools/precommit.sh` printed
+**`precommit: OK`** (`precommit.log`); `[render],[app],[view]` **819 cases / 19,168,224
+assertions** passed (`render-app-view.log`); `ctest -L gui` **61/61 passed** in 602.65 s
+(`gui.log`). No staging or commit was performed.
+
+Deviations: `RigFollow`, `samePlacements`, `shiftedPlacements` and `rigPlacementsFor`
+moved from `src/gui/main.cpp` into `src/render/lab_rig.*` so that the test runs the
+front end's own following logic (behaviour unchanged). The sheet labels did not render
+(ImageMagick drew no font), so the row and column order is given above.
 
 ### M25.7 - built and verified (2026-11-28)
 

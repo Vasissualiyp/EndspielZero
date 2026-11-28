@@ -823,6 +823,67 @@ std::optional<float> relayoutBootAge(const Relayout& move, float age,
   return age - lock;
 }
 
+bool samePlacements(const std::vector<view::Placement>& a,
+                    const std::vector<view::Placement>& b) noexcept {
+  if (a.size() != b.size()) return false;
+  for (std::size_t i = 0; i < a.size(); ++i)
+    if (a[i].cell != b[i].cell || a[i].x != b[i].x || a[i].y != b[i].y ||
+        a[i].z != b[i].z || a[i].slice != b[i].slice)
+      return false;
+  return true;
+}
+
+bool shiftedPlacements(const std::vector<view::Placement>& a,
+                       const std::vector<view::Placement>& b) noexcept {
+  if (a.size() != b.size() || a.empty()) return false;
+  const float dx = b[0].x - a[0].x, dy = b[0].y - a[0].y;
+  for (std::size_t i = 0; i < a.size(); ++i)
+    if (a[i].cell != b[i].cell || a[i].slice != b[i].slice || a[i].z != b[i].z ||
+        std::abs(b[i].x - a[i].x - dx) > 1e-4f || std::abs(b[i].y - a[i].y - dy) > 1e-4f)
+      return false;
+  return true;
+}
+
+const RigLayout* RigFollow::layoutFor(const LabScene& lab) {
+  if (!layout && !placements.empty()) layout = rigLayout(lab, placements);
+  return layout ? &*layout : nullptr;
+}
+
+bool RigFollow::follow(const LabScene& lab, const std::vector<view::Placement>& next,
+                       bool animate, bool formed, double now) {
+  const auto* current = layoutFor(lab);
+  if (samePlacements(placements, next)) return false;
+  if (shiftedPlacements(placements, next)) {
+    move.reset();
+    placements = next;
+    layout = rigLayout(lab, next);
+    return false;
+  }
+  auto after = current ? rigLayoutAfter(lab, *current, next) : rigLayout(lab, next);
+  bool began = false;
+  if (animate && current && after) {
+    move = relayoutOf(lab, *current, placements, *after, next);
+    // M25.3: a formed shape unforms to flat before any slab moves.
+    if (formed) move->lead = view::kRigUnformSeconds;
+    moveTo = next;
+    start = now;
+    began = true;
+  } else {
+    move.reset();
+  }
+  placements = next;
+  layout = std::move(after);
+  return began;
+}
+
+std::optional<RelayoutFrame> RigFollow::frame(const LabScene& lab, float age,
+                                              float intensity) const {
+  if (!move || age >= move->lead + move->seconds) return std::nullopt;
+  auto f = relayoutFrame(lab, *move, moveTo, age, intensity);
+  if (f.done) return std::nullopt;
+  return f;
+}
+
 std::size_t appendBridges(InstanceSet& set, const std::vector<view::LightBridge>& bridges,
                           float power) {
   std::vector<Instance> bars;
@@ -1010,6 +1071,12 @@ std::vector<view::Placement> shapeRigPlacements(const VariantSpec& v,
     c.y += dy;
   }
   return out;
+}
+
+std::vector<view::Placement> rigPlacementsFor(const VariantSpec& v,
+                                              const std::vector<view::Placement>& p,
+                                              bool surface) {
+  return surface ? shapeRigPlacements(v, p) : p;
 }
 
 view::Vec3 yokeBoss(const RigLayout& layout, const std::vector<view::SlabPose>& poses,

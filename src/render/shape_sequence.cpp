@@ -90,6 +90,7 @@ SurfacePose surfacePose(const app::Settings& s, const VariantSpec& v) {
   pose.collapsePhase = nx > 0.0f ? s.kleinShift / nx : 0.0f;
   pose.formed = s.geometryFormed;
   pose.shellSpread = s.geometryShellSpread;
+  pose.onSlab = s.boardOnSlab;
   return pose;
 }
 

@@ -53,6 +53,13 @@ inline constexpr float kRibbonStretch = 0.5f;
 /// eye, like every other morph-pacing number.
 inline constexpr float kRibbonStretchWindow = 0.45f;
 
+/// How much of the slide a board resting on a lab slab takes at morph point `formed`
+/// (`SurfacePose::onSlab`, M25.7b): 0 flat, so the sheet lies on its slab, rising
+/// smoothly to exactly 1 once the shape has formed. The board's squares slide round a
+/// closed shape; an open sheet has nowhere to slide to, so it winds back home as it
+/// opens, like the torus's rank slide already does.
+[[nodiscard]] float slabSlideWind(float formed) noexcept;
+
 /// Ease the camera toward the geometry view's *current* frame while the flat/shape morph
 /// is in flight (M17.24).
 ///

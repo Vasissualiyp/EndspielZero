@@ -1332,6 +1332,7 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     // lift off the slab into the flexible skin.
     pose.flex = options_.slabSkin ? flexBlend(options_.surfaceFormed) : 0.0f;
     pose.skin = options_.slabSkin && pose.flex <= 0.0f;
+    pose.onSlab = options_.surfaceOnSlab;
     const PlaySurface surf = PlaySurface::build(v, pose);
     out.panelCells = ledCells ? static_cast<std::uint32_t>(surf.patches().size()) : 0;
 
