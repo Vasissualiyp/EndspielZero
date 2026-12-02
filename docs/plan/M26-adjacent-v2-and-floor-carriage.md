@@ -239,7 +239,8 @@ brackets and relayouts), each committed separately.
 
 ## Status
 
-Planned 2026-12-02; M26.1, M26.2 and M26.3 built (entries below), M26.4–M26.6 not started.
+Planned 2026-12-02; M26.1, M26.2, M26.3 and M26.4 built (entries below), M26.5–M26.6 not
+started.
 
 ### 2026-12-02 - M26.1 built (one ring)
 
@@ -480,4 +481,92 @@ Deviations / decisions:
 - A capture's `--script` now runs with the tiled view already stated (`syncAdjacent`), which
   is a small change in what a scripted click means when `--adjacent` is given - the same
   thing it means interactively. Without `--adjacent` it is the previous state.
+- Not header-only deviation: none (`view` has .cpp files).
+
+### 2026-12-02 - M26.4 built (projected copies)
+
+Built:
+- **The projector's own material.** `view::Material::Projected` (id 9) is a flat emitter in
+  `board.frag` (`rgb = fragColor * (0.88 + 0.12 * facing)`): no lambert, no room lights, no
+  wood grain, no metal, glass or LED panel, and no specular hardware on the pieces. Both the
+  copies' cells and their pieces use it in every theme; in neural VR they keep the
+  implant's `Hologram` light instead (M25.5). No plinth, rails or shadows are added: the
+  copies stay page-mounted light. (`Glow`, id 5, was not reused: its 1.35 emission
+  multiplier belongs to the seam rails and clipped the copies' checker into white.)
+- **Per-cell strength `s(d)`.** `view::boardEdge(placements)` is the central board's outer
+  rectangle (half a cell past the outermost cell centres); `edgeDistance` is the planar
+  distance from a copy cell to it; `projectionStrength(d)` ramps smoothly (smoothstep, never
+  increasing) from `kProjectionNear = 0.85` for a cell touching the board's edge (d = half a
+  cell) to `kProjectionFar = 0.42` at a diagonal copy's far corner - the board's diagonal in
+  cell units, `hypot(W - 0.5, H - 0.5)` = 10.61 for every shipped 8x8 board. A side copy's
+  far file lands near 0.51, so the falloff reads across one ring. `copyStrength` names the
+  strength at a drawn position; `adjacentTokens`/`arrivingTokens` carry it in
+  `AdjacentToken::strength` and set `alpha = reveal * strength`. The per-ring
+  `kAdjacentAlpha`/`kAdjacentFalloff`/`adjacentAlpha`, the ink dimming
+  (`kAdjacentDim`/`adjacentDimAt`) and `adjacentRevealAlpha` are gone; `kAdjacentStagger`
+  and `adjacentReveal` stay (moot at one ring, kept as the pure mechanism).
+- **Light colours.** `view::projectedLight` lifts a colour into the projection
+  (`c * 1.5 + 0.12`, clamped): the console theme's light square becomes a warm cream and its
+  dark square a tan, the manifold theme's two blues a soft two-tone glow, and the black
+  piece a dim light instead of a hole. The renderer uses it for the copy cells and pieces;
+  the flat view uses it for the token disc, rim and figure, so 2-D and 3-D cannot disagree.
+- **Arrival from the projector.** `copyPlacement(..., amount)` places a copy at
+  `central + e * (home - central)` with `e = adjacentReveal(amount)`, so at amount 0 every
+  copy is exactly on the main board (offset 0) and it travels out to its place, never past
+  it; opacity is `e * s(d)` - the projector warming up as the copies move out. `kAdjacentFar`
+  (12 boards) and `adjacentOffset` are gone; the arrival's easing family and
+  `advanceAdjacentReveal` are unchanged, and the leave is the same curve in reverse.
+  `adjacentFarZ` still widens the far plane, now to the copies' home positions.
+- The M26.3 selection marks, hover lift and the landing hand-over keep their cues; they now
+  ride the cell's strength and the projection colour. Picking is untouched (it reads
+  placements, not alpha).
+
+Tests: `tests/unit/view/test_adjacent.cpp` (reworked and +2: `projectionStrength` monotone
+from 0.85 on the edge to 0.42 at the diagonal far corner, every ring cell inside that band,
+a side copy's touching cell stronger than any diagonal cell, the edge rectangle and
+`edgeDistance`; `projectedLight` brightens both themes' squares while keeping light above
+dark and the white piece above the black; tokens carry the per-cell strength and
+`alpha = reveal * strength`; the arrival starts at offset 0 on the board, lands exactly home
+and never exceeds it); `tests/render/test_offscreen_render.cpp` (reworked and +1 section:
+each copy cell's colour is its source's lifted colour and its alpha is the strength at its
+own position, a copy's material is `Projected` with zero panel signals, no LED/wood/metal/
+glass material or panel signal anywhere in `adjacent`, and VR copies are `Hologram`; the
+one-ring section now measures nearest 0.85 / farthest 0.42; mid-arrival every cell has moved
+out from the centre but not past home and is fainter than settled; hover and the M26.3 marks
+expect the lifted colour and the cell's strength). `[render],[app],[view]`: **841 test cases
+/ 19,354,277 assertions pass**; `tools/precommit.sh` printed **`precommit: OK`**;
+`ctest -L gui` **62/62 passed** (625.93 s, serial).
+
+Verification: `out/m26.4/sheet-copies-a.png` - torus solid and flat, the same with ADJ off,
+Klein solid and flat, Möbius and cylinder, and a low grazing close-up that shows the falloff
+(Near cells cream, corner cells tan); `out/m26.4/sheet-copies-b.png` - torus in the lab
+(manifold and console), Klein in the lab and the lab's flat view: no LED dot grid on any
+copy in either theme, pieces as ghosts, the checkering visible on both. `out/m26.4/
+sheet-arrival.png` - torus at amounts 0.0 to 1.0 in 0.1 steps: nothing at 0, copies emerging
+from under the board's rim by 0.3-0.5, separated and warming by 0.7, settled at 1.0;
+`sheet-arrival-lab.png` the same in the lab. `sel.png`/`labsel.png` show the M26.3 target
+marks on the copies still reading (pale moss) under the light treatment, `vr.png` the
+implant's copies. Byte identity of ADJ-off output against the M26.3 binary (`out/m26.4/
+ident/`, 5 captures: torus selection solid, flat and lab, a seam move at 0.8, a lab seam move
+at 0.4): all identical - no ADJ-off path changed and the new material is unreachable with
+the switch off. The ADJ-on captures change by design.
+
+Deviations / decisions:
+- One new shader material (`Projected`, id 9) rather than reusing `Glow` (5): glow's
+  `push.material.a` (1.35) is the seam-rail intensity and drove the copies past white, and a
+  copy must be tunable on its own (the brief's "soft light version of the colours"). The
+  material is presentation only and enters nothing.
+- `projectionStrength` starts its ramp at half a cell, not at 0: a copy cell's centre can
+  never be nearer the edge than that, and anchoring the ramp there makes the touching cells
+  exactly `kProjectionNear` and a diagonal copy's far corner exactly `kProjectionFar` - the
+  two numbers the spec names, hit exactly.
+- The strength is sampled at the cell's *settled* position and only scaled by the reveal;
+  sliding the falloff with the cell would make the projector brighten the cells it is
+  throwing past the board, and the settled picture is what the spec's `s(d)` defines.
+- `adjacentTokens`/`arrivingTokens` and the renderer each compute `boardEdge`; the renderer
+  takes it from its own `placements` (which are the session's), the tokens from the same
+  list, so the picture and the pick agree.
+- No new console command or CLI flag: the existing `adjacent`, `--adjacent` and
+  `--adjacent-amount` reach all of it (`docs/debug-console.md` now describes the arrival as
+  growing out of the board instead of "from 12 boards out").
 - Not header-only deviation: none (`view` has .cpp files).

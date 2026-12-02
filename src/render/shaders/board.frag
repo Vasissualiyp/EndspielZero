@@ -553,6 +553,14 @@ void main() {
         rgb = fragColor.rgb * push.material.a;
     }
 
+    if (matId == 9) {
+        // M26.4 the projector's light: a flat emitter carrying the board's own colours,
+        // with no room light, no wood, no hardware and no LED grid. A mild facing term
+        // keeps a ghostly piece's form readable against its square (both are light).
+        vec3 toEye = normalize(push.eyePos.xyz - fragWorld);
+        rgb = fragColor.rgb * (0.88 + 0.12 * max(dot(n, toEye), 0.0));
+    }
+
     // A mirror face is polished metal rather than a painted band: a tight specular
     // highlight and a faint rim, so bright white reads as silvered glass. The view
     // direction is fixed because the board is looked at from above the frame; it is

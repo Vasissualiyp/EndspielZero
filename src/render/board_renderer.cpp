@@ -134,6 +134,7 @@ float shaderMaterial(view::Material m, Cut cut, float variation) {
   if (m == view::Material::Glow) return 5.0f;
   if (m == view::Material::Led) return 7.0f;
   if (m == view::Material::Sky) return 8.0f;
+  if (m == view::Material::Projected) return 9.0f;
   return 0.0f;
 }
 
@@ -2466,31 +2467,38 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     if (!options_.flat) emitShadow(pl.x, pl.y, pl.z);
   }
 
-  // M22.2 the copies: the same board again beside itself, through its glued edges. A
-  // copy's cell shows its *source* cell - its parity colour and the last-move tint, never
-  // a selection, legal-move, hint, hover or check mark - mixed toward the background and
-  // more transparent the higher its ring. Its pieces keep their own orientation (a
-  // mirrored knight would read as another piece) and fade with their board. No plinth
-  // and no shadows: the copies stand on the page as more of the same world.
+  // M22.2/M26.4 the copies: the same board thrown beside itself by the main board, through
+  // its glued edges. A copy's cell shows its *source* cell - its parity colour and the
+  // last-move tint, never a selection, legal-move, hint, hover or check mark - and is
+  // drawn as projected light: flat and emissive (no LED panel, no wood, no hardware),
+  // lifted into a glow and translucent by the projector's strength at that cell. Its
+  // pieces are the same light, keeping their own orientation (a mirrored knight would read
+  // as another piece). No plinth and no shadows: the copies stand on the page as more of
+  // the same world.
   std::vector<std::vector<Instance>> byShapeAdjacent(kShapeSlots);
   std::vector<std::vector<InstanceSet::AdjacentMeta>> byShapeAdjacentMeta(kShapeSlots);
-  // M22.4 the arrival: each ring comes in from `kAdjacentFar` boards out on its own
-  // staggered reveal, fading in and settling into its dimming as it lands. At amount 1
-  // every number below is exactly the steady state's.
+  // M26.4 the arrival: every copy grows out of the main board's edge as the projector
+  // warms up, its strength rising from nothing to the cell's own share. At amount 1 every
+  // number below is exactly the settled projector's.
   const float adjacentAmount = std::clamp(options_.adjacentAmount, 0.0f, 1.0f);
+  const view::BoardEdge boardEdge = view::boardEdge(placements);
   for (const view::AdjacentCopy& copy : copies) {
     if (copy.order == 0) continue;
-    const float alpha = view::adjacentRevealAlpha(adjacentAmount, copy.order);
-    if (alpha <= 0.0f) continue;
-    const float dimBy = view::adjacentDimAt(adjacentAmount, copy.order);
-    const auto dimmed = [&](view::Rgba c, Instance& inst, float opacity) {
-      c = mix(c, theme_.ink, dimBy);
-      c.a = opacity;
+    const float reveal = view::adjacentReveal(adjacentAmount, copy.order);
+    if (reveal <= 0.0f) continue;
+    const auto lit = [&](view::Rgba c, Instance& inst, float strength) {
+      c = view::projectedLight(c);
+      c.a = strength;
       toFloat4(c, inst.color);
     };
     for (const view::Placement& central : placements) {
       const view::Placement pl = view::copyPlacement(copy, central, v, cfg, adjacentAmount);
       const CellId src = pl.cell;
+      // The projector's strength at the cell's own place: the near squares of a side copy
+      // are the brightest, a diagonal copy's far corner the faintest.
+      const view::Placement home = view::copyPlacement(copy, central, v, cfg);
+      const float strength = reveal * view::copyStrength(boardEdge, home.x, home.y);
+      if (strength <= 0.0f) continue;
       const Coord c = v.dims.toCoord(src);
       std::uint8_t drawn[3] = {};
       std::size_t drawnCount = 0;
@@ -2524,20 +2532,17 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       cell.scale[0] = 1.0f;
       cell.scale[1] = 1.0f;
       cell.scale[2] = 1.0f;
-      cell.material =
-          shaderMaterial(theme_.materials.cells, Cut::Plank,
-                         0.5f * static_cast<float>(parity & 1) + 0.49f * hash01(src));
+      // A copy is light, not hardware: the LED panel (with its dot grid) and every wood,
+      // metal or glass material stay on the real board. In the implant's space it is the
+      // same light material the rest of VR uses.
+      cell.material = options_.vrLight
+                          ? shaderMaterial(view::Material::Hologram, Cut::Plank, 0.0f)
+                          : shaderMaterial(view::Material::Projected, Cut::Plank, 0.0f);
       if (options_.vrLight) {
-        cell.material = shaderMaterial(view::Material::Hologram, Cut::Plank, 0.0f);
         cell.panelSignal[2] = -1.0f;
-        dimmed(vrLightColor(fill, theme_), cell, kVrLightOpacity * alpha);
+        lit(vrLightColor(fill, theme_), cell, kVrLightOpacity * strength);
       } else {
-        if (ledCells) {
-          cell.panelSignal[0] = panelSeed(src);
-          cell.panelSignal[2] = 1.0f;
-          cell.panelSignal[3] = heatFor(src);
-        }
-        dimmed(fill, cell, alpha);
+        lit(fill, cell, strength);
       }
       byShapeAdjacent[static_cast<std::size_t>(Archetype::Cell)].push_back(cell);
       byShapeAdjacentMeta[static_cast<std::size_t>(Archetype::Cell)].push_back(
@@ -2562,9 +2567,13 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       body.scale[0] = 0.8f;
       body.scale[1] = 0.8f;
       body.scale[2] = 0.8f * h;
-      dimmed(piece.colorOf() == Color::White ? theme_.whitePiece : theme_.blackPiece, body,
-             alpha * (landing ? handover : 1.0f));
-      body.material = pieceMaterial(theme_, piece, options_.vrLight);
+      lit(piece.colorOf() == Color::White ? theme_.whitePiece : theme_.blackPiece, body,
+          strength * (landing ? handover : 1.0f));
+      // The same light treatment as the squares: a ghost of the piece, with no specular
+      // hardware and no material of its own.
+      body.material = options_.vrLight
+                          ? shaderMaterial(view::Material::Hologram, Cut::Plank, 0.0f)
+                          : shaderMaterial(view::Material::Projected, Cut::Plank, 0.0f);
       const auto sh = static_cast<std::size_t>(shape[piece.type]);
       byShapeAdjacent[sh].push_back(body);
       byShapeAdjacentMeta[sh].push_back({src, copy.order});

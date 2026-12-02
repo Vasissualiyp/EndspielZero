@@ -1386,7 +1386,7 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     CHECK(set.adjacent.size() <= view::kAdjacentMaxInstances);
   }
 
-  SECTION("a copy's cell shows its source cell, dimmed, with no cue but the last move") {
+  SECTION("a copy's cell is projected light: its source's colour, lifted, no hardware") {
     const CellId sel = t.v.dims.toCell(Coord::of({4, 1}));
     const CellId dest = t.v.dims.toCell(Coord::of({4, 3}));
     const CellId lastTo = t.v.dims.toCell(Coord::of({2, 4}));
@@ -1414,20 +1414,26 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       centre[cell] = view::Rgba{in.color[0], in.color[1], in.color[2], in.color[3]};
     }
     REQUIRE(centre.size() == cells);
-    const view::Rgba ink = renderer.theme().ink;
     const view::Rgba ember = renderer.theme().ember;
+    const view::BoardEdge edge = view::boardEdge(view::layout(t.v.dims, t.cfg));
+    const float projected = shaderMaterial(view::Material::Projected, Cut::Plank, 0.0f);
     const auto& cb = set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
     int checked = 0;
     for (std::uint32_t i = 0; i < cb.count; ++i) {
       const auto& meta = set.adjacentCells[cb.first + i];
       if (meta.order == 0) continue;
       const Instance& in = set.adjacent[cb.first + i];
-      const view::Rgba src = centre.at(meta.source);
-      const float k = view::kAdjacentDim;
-      CHECK(std::abs(in.color[0] - (src.r + (ink.r - src.r) * k)) < 1e-5f);
-      CHECK(std::abs(in.color[1] - (src.g + (ink.g - src.g) * k)) < 1e-5f);
-      CHECK(std::abs(in.color[2] - (src.b + (ink.b - src.b) * k)) < 1e-5f);
-      CHECK(std::abs(in.color[3] - view::adjacentAlpha(meta.order)) < 1e-6f);
+      // M26.4: the board's colour carried into light - never mixed toward the background.
+      const view::Rgba src = view::projectedLight(centre.at(meta.source));
+      CHECK(std::abs(in.color[0] - src.r) < 1e-5f);
+      CHECK(std::abs(in.color[1] - src.g) < 1e-5f);
+      CHECK(std::abs(in.color[2] - src.b) < 1e-5f);
+      // Its opacity is the projector's strength at its own cell, not a ring's alpha.
+      CHECK(std::abs(in.color[3] - view::copyStrength(edge, in.center[0], in.center[1])) <
+            1e-6f);
+      // No LED panel and no hardware: a copy is light.
+      CHECK(in.material == projected);
+      for (float s : in.panelSignal) CHECK(s == 0.0f);
       // Never the selection accent, even on the selected cell's copies.
       CHECK_FALSE((std::abs(in.color[0] - ember.r) < 0.01f &&
                    std::abs(in.color[1] - ember.g) < 0.01f &&
@@ -1437,6 +1443,37 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     CHECK(checked == static_cast<int>(8 * cells));
     // The last move's tint does carry: its copies differ from a plain cell of its parity.
     CHECK(centre.at(lastTo).r != centre.at(t.v.dims.toCell(Coord::of({2, 2}))).r);
+  }
+
+  SECTION("every copy instance is light, never LED or hardware (M26.4)") {
+    renderer.setOptions(on);
+    const InstanceSet set = renderer.buildInstances(snap, t.cfg, &t.seams);
+    REQUIRE_FALSE(set.adjacent.empty());
+    const float projected = shaderMaterial(view::Material::Projected, Cut::Plank, 0.0f);
+    const float hologram = shaderMaterial(view::Material::Hologram, Cut::Plank, 0.0f);
+    for (std::size_t i = 0; i < set.adjacent.size(); ++i) {
+      const Instance& in = set.adjacent[i];
+      const auto& meta = set.adjacentCells[i];
+      if (meta.order == 0) continue;  // the centre's faded seam rails
+      CHECK(in.material == projected);
+      CHECK(in.material != shaderMaterial(view::Material::Led, Cut::Plank, 0.0f));
+      CHECK(in.material != hologram);
+      CHECK(in.material != shaderMaterial(view::Material::Wood, Cut::Plank, 0.0f));
+      CHECK(in.material != shaderMaterial(view::Material::Metal, Cut::Plank, 0.0f));
+      CHECK(in.material != shaderMaterial(view::Material::Glass, Cut::Plank, 0.0f));
+      for (float s : in.panelSignal) CHECK(s == 0.0f);
+    }
+    // In neural VR the copies are the implant's light, like the rest of the board there.
+    BoardOptions vr = on;
+    vr.vrLight = true;
+    renderer.setOptions(vr);
+    const InstanceSet space = renderer.buildInstances(snap, t.cfg, &t.seams);
+    REQUIRE_FALSE(space.adjacent.empty());
+    for (std::size_t i = 0; i < space.adjacent.size(); ++i) {
+      if (space.adjacentCells[i].order == 0) continue;
+      CHECK(space.adjacent[i].material == hologram);
+    }
+    renderer.setOptions(on);
   }
 
   SECTION("hovering a copy brightens that one copy's cell, faintly (M22.5)") {
@@ -1459,7 +1496,11 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       if (std::memcmp(&set.adjacent[i], &plain.adjacent[i], sizeof(Instance)) == 0) continue;
       ++lit;
       CHECK(set.adjacentCells[i].source == hovered);
-      CHECK(set.adjacent[i].color[0] > plain.adjacent[i].color[0]);
+      // Lifted toward white, so a bright square may already sit at the clamp: at least
+      // one channel rises and the light treatment is otherwise untouched.
+      CHECK((set.adjacent[i].color[0] > plain.adjacent[i].color[0] ||
+             set.adjacent[i].color[1] > plain.adjacent[i].color[1] ||
+             set.adjacent[i].color[2] > plain.adjacent[i].color[2]));
       // Faint: no brighter than the centre's own hover brightening, and alpha is kept.
       CHECK(set.adjacent[i].color[3] == plain.adjacent[i].color[3]);
     }
@@ -1468,22 +1509,35 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     CHECK(sameInstances(set.instances, centreOnly.instances));
   }
 
-  SECTION("one ring: every copy is translucent and the centre alone is opaque (M26.1)") {
+  SECTION("one ring: every copy cell's opacity is its own projector strength (M26.4)") {
     renderer.setOptions(on);
     const InstanceSet set = renderer.buildInstances(snap, t.cfg, &t.seams);
     for (const Instance& in : set.instances) CHECK(in.color[3] == 1.0f);
+    const view::BoardEdge edge = view::boardEdge(view::layout(t.v.dims, t.cfg));
     int copies = 0;
+    float nearest = 0.0f;
+    float farthest = 1.0f;
     const auto& cellBatch =
         set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
     for (std::uint32_t i = 0; i < cellBatch.count; ++i) {
-      const int order = set.adjacentCells[cellBatch.first + i].order;
-      if (order == 0) continue;
+      const auto& meta = set.adjacentCells[cellBatch.first + i];
+      if (meta.order == 0) continue;
+      const Instance& in = set.adjacent[cellBatch.first + i];
       // The tiled view draws the ring that touches the board and nothing beyond it.
-      CHECK(order == 1);
-      CHECK(set.adjacent[cellBatch.first + i].color[3] == view::adjacentAlpha(order));
+      CHECK(meta.order == 1);
+      const float s = view::copyStrength(edge, in.center[0], in.center[1]);
+      CHECK(std::abs(in.color[3] - s) < 1e-6f);
+      CHECK(s >= view::kProjectionFar);
+      CHECK(s <= view::kProjectionNear);
+      nearest = std::max(nearest, s);
+      farthest = std::min(farthest, s);
       ++copies;
     }
     CHECK(copies == static_cast<int>(8 * cells));
+    // The cell of a side copy touching the board is the brightest, a diagonal copy's far
+    // corner the faintest - the projector, not a ring.
+    CHECK(nearest == view::kProjectionNear);
+    CHECK(farthest == view::kProjectionFar);
     // Farthest first within each batch: the blended pass draws back to front.
     for (const auto& batch : set.adjacentBatches) {
       int last = 255;
@@ -1496,7 +1550,7 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     }
   }
 
-  SECTION("mid-arrival the copies are farther out and fainter (M22.4)") {
+  SECTION("mid-arrival the copies grow out of the board and the projector warms up") {
     renderer.setOptions(on);
     const InstanceSet home = renderer.buildInstances(snap, t.cfg, &t.seams);
     BoardOptions mid = on;
@@ -1522,16 +1576,20 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       const Instance& now = set.adjacent[mb.first + i];
       const Instance& was = home.adjacent[hb.first + i];
       REQUIRE(home.adjacentCells[hb.first + i].source == meta.source);
-      CHECK(now.color[3] == view::adjacentRevealAlpha(0.5f, meta.order));
+      // Every cell of the copy moved out from the board's edge together, and none has
+      // passed its place: the copies grow out of the main board (M26.4).
       const float dNow = std::hypot(now.center[0] - cx, now.center[1] - cy);
       const float dWas = std::hypot(was.center[0] - cx, was.center[1] - cy);
-      if (meta.order == 1) {
-        ++ring1;
-        CHECK(now.color[3] > 0.0f);
-        CHECK(now.color[3] < was.color[3]);
-        CHECK(dNow > dWas);
-        CHECK(now.center[2] == was.center[2]);
-      }
+      CHECK(dNow < dWas);
+      CHECK(now.center[2] == was.center[2]);
+      // The projector is warming up: fainter than its settled cell.
+      CHECK(now.color[3] > 0.0f);
+      CHECK(now.color[3] < was.color[3]);
+      CHECK(std::abs(now.color[3] - view::adjacentReveal(0.5f, meta.order) *
+                                          view::copyStrength(
+                                              view::boardEdge(central), was.center[0],
+                                              was.center[1])) < 1e-6f);
+      if (meta.order == 1) ++ring1;
     }
     CHECK(ring1 == static_cast<int>(8 * cells));
   }
@@ -1595,9 +1653,11 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     REQUIRE(set.adjacent.size() == plain.adjacent.size());
 
     // The target's whole colour: the centre's own cue (the parity fill mixed with moss,
-    // exactly as a legal destination is drawn) and then the copy's dimming and strength.
+    // exactly as a legal destination is drawn) lifted into the projector's light, and the
+    // strength of that cell's own place (M26.4).
     const view::Theme& theme = renderer.theme();
-    const auto expected = [&](CellId source) {
+    const view::BoardEdge edge = view::boardEdge(central);
+    const auto expected = [&](CellId source, const Instance& at) {
       const Coord co = t.v.dims.toCoord(source);
       std::uint8_t drawn[3] = {};
       std::size_t count = 0;
@@ -1609,10 +1669,8 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       const float k = snap.at(source).empty() ? 0.72f : 0.62f;
       c = {c.r + (cue.r - c.r) * k, c.g + (cue.g - c.g) * k, c.b + (cue.b - c.b) * k,
            c.a};
-      c = {c.r + (theme.ink.r - c.r) * view::kAdjacentDim,
-           c.g + (theme.ink.g - c.g) * view::kAdjacentDim,
-           c.b + (theme.ink.b - c.b) * view::kAdjacentDim,
-           view::adjacentAlpha(1)};
+      c = view::projectedLight(c);
+      c.a = view::copyStrength(edge, at.center[0], at.center[1]);
       return c;
     };
     const view::Placement& homeTarget = homeOf(target);
@@ -1639,7 +1697,7 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       } else {
         FAIL("a copy cell other than the route's own is marked");
       }
-      const view::Rgba want = expected(markedSource);
+      const view::Rgba want = expected(markedSource, now);
       CHECK(std::abs(now.color[0] - want.r) < 1e-5f);
       CHECK(std::abs(now.color[1] - want.g) < 1e-5f);
       CHECK(std::abs(now.color[2] - want.b) < 1e-5f);
@@ -1744,10 +1802,11 @@ TEST_CASE("a seam crossing with the copies on draws no portal (M26.3)", "[render
   CHECK(set.batches[tower].count == 0);  // no opaque mover left standing on the board
   REQUIRE(towersAtEnd(set) == 1);
   const auto& batch = set.adjacentBatches[tower];
+  const float landed = view::copyStrength(view::boardEdge(central), end.x, end.y);
   for (std::uint32_t i = 0; i < batch.count; ++i) {
     const Instance& in = set.adjacent[batch.first + i];
     if (in.center[0] != end.x || in.center[1] != end.y) continue;
-    CHECK(std::abs(in.color[3] - view::adjacentAlpha(1)) < 1e-6f);
+    CHECK(std::abs(in.color[3] - landed) < 1e-6f);
   }
   // And the piece is shown on its central-board cell as the flight reaches the copy: the
   // real board holds the position too, so the hand-over is the same square twice.

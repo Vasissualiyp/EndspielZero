@@ -30,7 +30,11 @@ enum class Material : std::uint8_t {
   Hologram = 4,
   Glow = 5,
   Led = 7,
-  Sky = 8
+  Sky = 8,
+  /// M26.4 the tiled view's copies: flat projected light, never hardware. Carries the
+  /// board's own colours (already lifted by `view::projectedLight`) with a mild facing
+  /// term so a ghostly piece keeps its form.
+  Projected = 9
 };
 
 struct Materials {

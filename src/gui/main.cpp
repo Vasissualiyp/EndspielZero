@@ -2175,10 +2175,10 @@ view::OrbitCamera boardCamera(const app::Shell& shell,
   // The trailer's resting sway rides on whatever the base camera is (identity outside
   // it).
   view::OrbitCamera cam = shell.trailerView(boardCameraBase(shell, seq));
-  // M22.6: the tiled view's copies arrive from `kAdjacentFar` boards out, past the
-  // board's framed far plane; the plane reaches them, so they never cross it with a hard
-  // edge. At amount 0 none is drawn, and the plain board's projection stays exactly as it
-  // was.
+  // M22.6/M26.4: the copies are drawn at the board's edge and beyond, and a large board's
+  // ring can sit past the board's framed far plane; the plane reaches them, so they never
+  // cross it with a hard edge. At amount 0 none is drawn, and the plain board's projection
+  // stays exactly as it was.
   if (optionsFor(shell).showAdjacent && shell.settings().adjacentFormed > 0.0f)
     cam.farZ = view::adjacentFarZ(cam, session->placements(), session->variant(),
                                   session->viewConfig(), view::kAdjacentRings);

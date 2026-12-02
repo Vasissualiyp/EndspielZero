@@ -104,13 +104,13 @@ Placement copyPlacement(const AdjacentCopy& copy, const Placement& central,
                         const VariantSpec& v, const ViewConfig& cfg, float amount) {
   Placement p = copyPlacement(copy, central, v, cfg);
   if (copy.order == 0) return p;
-  const float push = adjacentOffset(amount, copy.order);
-  if (push <= 0.0f) return p;
-  // Out along the step, normalised by the ring: an edge copy comes straight in, a corner
-  // copy along its diagonal, and the whole ring arrives as one square.
-  const float r = static_cast<float>(copy.order);
-  p.x += push * static_cast<float>(copy.stepU * v.dims.extent(cfg.screenAxes[0])) / r;
-  p.y += push * static_cast<float>(copy.stepV * v.dims.extent(cfg.screenAxes[1])) / r;
+  // M26.4 the projector throws a copy out of the main board's edge: at the start of the
+  // arrival it is still on the board (offset 0), and it travels to its home along its own
+  // step - a corner copy along its diagonal, the whole ring as one square.
+  const float e = adjacentReveal(amount, copy.order);
+  p.x = central.x + e * (p.x - central.x);
+  p.y = central.y + e * (p.y - central.y);
+  p.z = central.z;
   return p;
 }
 
@@ -118,9 +118,56 @@ CellId sourceCell(const AdjacentCopy& copy, CellId copyLocalCell, const VariantS
   return v.dims.toCell(copy.viaSeams.applyToCoord(v.dims.toCoord(copyLocalCell)));
 }
 
-float adjacentAlpha(int order) noexcept {
-  if (order <= 0) return 1.0f;
-  return kAdjacentAlpha * std::pow(kAdjacentFalloff, static_cast<float>(order - 1));
+BoardEdge boardEdge(const std::vector<Placement>& central) noexcept {
+  BoardEdge e;
+  if (central.empty()) return e;
+  e.minX = e.maxX = central.front().x;
+  e.minY = e.maxY = central.front().y;
+  for (const Placement& pl : central) {
+    e.minX = std::min(e.minX, pl.x);
+    e.maxX = std::max(e.maxX, pl.x);
+    e.minY = std::min(e.minY, pl.y);
+    e.maxY = std::max(e.maxY, pl.y);
+  }
+  // The board's edge is half a cell beyond its outermost cell centres: a square's extent,
+  // not its centre.
+  e.minX -= 0.5f;
+  e.maxX += 0.5f;
+  e.minY -= 0.5f;
+  e.maxY += 0.5f;
+  return e;
+}
+
+float edgeDistance(const BoardEdge& edge, float x, float y) noexcept {
+  const float dx = std::max({edge.minX - x, 0.0f, x - edge.maxX});
+  const float dy = std::max({edge.minY - y, 0.0f, y - edge.maxY});
+  return std::hypot(dx, dy);
+}
+
+float projectionStrength(float d, const BoardEdge& edge) noexcept {
+  // The far corner of a diagonal copy: one board further out than the edge, less the half
+  // cell the copy's own outermost cell centre sits inside its board. A copy cell that
+  // touches the board's edge is half a cell from it, so that is where the near constant
+  // starts.
+  constexpr float kTouch = 0.5f;
+  const float spanX = std::max(0.0f, (edge.maxX - edge.minX) - kTouch);
+  const float spanY = std::max(0.0f, (edge.maxY - edge.minY) - kTouch);
+  const float far = std::hypot(spanX, spanY);
+  if (far <= kTouch) return kProjectionNear;
+  const float t = std::clamp((d - kTouch) / (far - kTouch), 0.0f, 1.0f);
+  const float e = t * t * (3.0f - 2.0f * t);
+  return kProjectionNear + (kProjectionFar - kProjectionNear) * e;
+}
+
+float copyStrength(const BoardEdge& edge, float x, float y) noexcept {
+  return projectionStrength(edgeDistance(edge, x, y), edge);
+}
+
+Rgba projectedLight(const Rgba& c) noexcept {
+  const auto lift = [](float v) {
+    return std::clamp(v * kProjectionGain + kProjectionFloor, 0.0f, 1.0f);
+  };
+  return {lift(c.r), lift(c.g), lift(c.b), c.a};
 }
 
 float adjacentReveal(float amount, int order) noexcept {
@@ -128,22 +175,6 @@ float adjacentReveal(float amount, int order) noexcept {
   const float delay = kAdjacentStagger * static_cast<float>(order - 1);
   const float t = std::clamp((amount - delay) / (1.0f - delay), 0.0f, 1.0f);
   return t * t * (3.0f - 2.0f * t);
-}
-
-float adjacentOffset(float amount, int order) noexcept {
-  if (order <= 0) return 0.0f;
-  const float rest = 1.0f - adjacentReveal(amount, order);
-  return kAdjacentFar * rest * rest;
-}
-
-float adjacentRevealAlpha(float amount, int order) noexcept {
-  return adjacentReveal(amount, order) * adjacentAlpha(order);
-}
-
-float adjacentDimAt(float amount, int order) noexcept {
-  const float e = adjacentReveal(amount, order);
-  const float m = std::clamp((e - (1.0f - kAdjacentMerge)) / kAdjacentMerge, 0.0f, 1.0f);
-  return kAdjacentDim * (m * m * (3.0f - 2.0f * m));
 }
 
 AdjacentReveal advanceAdjacentReveal(AdjacentReveal r, bool on, float dt,
@@ -181,7 +212,7 @@ float adjacentFarZ(const OrbitCamera& cam, const std::vector<Placement>& central
   for (const AdjacentCopy& copy : adjacentCopies(v, cfg, rings)) {
     if (copy.order == 0) continue;
     for (const Placement& pl : central) {
-      const Placement at = copyPlacement(copy, pl, v, cfg, 0.0f);
+      const Placement at = copyPlacement(copy, pl, v, cfg);
       reach = std::max(reach, std::hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z));
     }
   }
@@ -335,15 +366,16 @@ std::vector<AdjacentToken> adjacentTokens(const PositionView& snapshot,
   std::vector<AdjacentToken> out;
   if (reveal <= 0.0f) return out;
   const VariantSpec& v = snapshot.variant();
+  const BoardEdge edge = boardEdge(central);
   for (const AdjacentCopy& copy : copies) {
     if (copy.order == 0) continue;
-    const float alpha = reveal * adjacentAlpha(copy.order);
     for (const Placement& pl : central) {
       const Placement at = copyPlacement(copy, pl, v, cfg);
       if (at.cell == skip) continue;
       const Piece piece = snapshot.at(at.cell);
       if (piece.empty()) continue;
-      out.push_back({piece, at, copy.order, alpha});
+      const float strength = copyStrength(edge, at.x, at.y);
+      out.push_back({piece, at, copy.order, strength, reveal * strength});
     }
   }
   return out;
@@ -357,17 +389,20 @@ std::vector<AdjacentToken> arrivingTokens(const PositionView& snapshot,
   std::vector<AdjacentToken> out;
   if (adjacentReveal(amount, 1) <= 0.0f) return out;
   const VariantSpec& v = snapshot.variant();
+  const BoardEdge edge = boardEdge(central);
   for (const AdjacentCopy& copy : copies) {
     if (copy.order == 0) continue;
-    const float alpha = adjacentRevealAlpha(amount, copy.order);
-    if (alpha <= 0.0f) continue;
-    const float dim = adjacentDimAt(amount, copy.order);
+    const float reveal = adjacentReveal(amount, copy.order);
+    if (reveal <= 0.0f) continue;
     for (const Placement& pl : central) {
       const Placement at = copyPlacement(copy, pl, v, cfg, amount);
       if (at.cell == skip) continue;
       const Piece piece = snapshot.at(at.cell);
       if (piece.empty()) continue;
-      out.push_back({piece, at, copy.order, alpha, dim});
+      // The strength is the settled cell's; the reveal is what is warming up.
+      const Placement home = copyPlacement(copy, pl, v, cfg);
+      const float strength = copyStrength(edge, home.x, home.y);
+      out.push_back({piece, at, copy.order, strength, reveal * strength});
     }
   }
   return out;

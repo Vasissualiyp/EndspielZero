@@ -10,6 +10,7 @@
 #include "view/layout.hpp"
 #include "view/move_anim.hpp"
 #include "view/snapshot.hpp"
+#include "view/theme.hpp"
 
 namespace cb::view {
 
@@ -49,9 +50,10 @@ inline constexpr int kAdjacentRings = 1;
 [[nodiscard]] Placement copyPlacement(const AdjacentCopy& copy, const Placement& central,
                                       const VariantSpec& v, const ViewConfig& cfg);
 
-/// The same, `amount` (0..1, the raw arrival number) of the way in (M22.4): pushed out
-/// along the copy's step by `adjacentOffset(amount, order)` boards - a corner copy along
-/// the diagonal. At 1 it is exactly the placement above.
+/// The same, `amount` (0..1, the raw arrival number) of the way in (M26.4): every cell is
+/// `adjacentReveal(amount)` of its home offset out from the main board, so the copies grow
+/// out of its edges (offset 0 at the start) and never come from beyond the frame. At 1 it
+/// is exactly the placement above.
 [[nodiscard]] Placement copyPlacement(const AdjacentCopy& copy, const Placement& central,
                                       const VariantSpec& v, const ViewConfig& cfg,
                                       float amount);
@@ -63,13 +65,6 @@ inline constexpr int kAdjacentRings = 1;
 // M22.2 drawing the copies. The rules both views share - the 3-D board's instances and
 // the flat board's tokens - so the two cannot disagree.
 
-/// The first ring's opacity, and how much each further ring keeps of the one inside it:
-/// order 1 is 0.85, 2 is 0.49, 3 is 0.29.
-inline constexpr float kAdjacentAlpha = 0.85f;
-inline constexpr float kAdjacentFalloff = 0.58f;
-/// How far a copy's colours are mixed toward the background (`Theme::ink`), so the eye
-/// reads the centre as the real board.
-inline constexpr float kAdjacentDim = 0.35f;
 /// The most copy instances one frame may draw. One ring is at most eight boards (the
 /// torus and the Klein bottle) at two instances per cell, so the ring costs 16 instances
 /// per board cell; the budget covers a ring of any 2-D board up to 128 cells (2048).
@@ -78,9 +73,53 @@ inline constexpr float kAdjacentDim = 0.35f;
 /// or nothing (M26.1).
 inline constexpr std::size_t kAdjacentMaxInstances = 16 * 128;
 
-/// A copy's opacity by its ring: 1 for the centre, `kAdjacentAlpha *
-/// kAdjacentFalloff^(order-1)` beyond it - strictly decreasing.
-[[nodiscard]] float adjacentAlpha(int order) noexcept;
+// M26.4 the copies are a projection thrown by the main board, not more hardware. Their
+// strength falls off with distance from its edge - strongest where a copy touches the
+// board, weakest at the far corner of a diagonal copy - and they arrive by growing out of
+// the board's edges, never in from beyond the frame.
+
+/// A copy cell's opacity at the board's own edge ...
+inline constexpr float kProjectionNear = 0.85f;
+/// ... and at the far corner of a diagonal copy: still readable as light, but clearly
+/// weaker than the squares touching the board.
+inline constexpr float kProjectionFar = 0.42f;
+/// The lift that turns the board's paint into light: each channel gains
+/// `kProjectionGain * c + kProjectionFloor`, so the console theme's wood reads as a warm
+/// glow rather than as grain and a black piece is a dim light, never a hole.
+inline constexpr float kProjectionGain = 1.5f;
+inline constexpr float kProjectionFloor = 0.12f;
+
+/// The central board's outer edge in the drawn plane, in board units (one unit is one
+/// cell): half a cell beyond the outermost cell centres.
+struct BoardEdge {
+  float minX{0.0f};
+  float maxX{0.0f};
+  float minY{0.0f};
+  float maxY{0.0f};
+};
+
+/// The edge rectangle of a drawn board. An empty list gives a zero rectangle.
+[[nodiscard]] BoardEdge boardEdge(const std::vector<Placement>& central) noexcept;
+
+/// The distance from (x, y) to the nearest point of `edge`, in board units; 0 inside the
+/// board's footprint and the perpendicular distance beyond it.
+[[nodiscard]] float edgeDistance(const BoardEdge& edge, float x, float y) noexcept;
+
+/// The projector's strength at that distance: `kProjectionNear` for a cell touching the
+/// board's edge (d = half a cell), falling smoothly (monotone, never increasing) to
+/// `kProjectionFar` at the far corner of a diagonal copy - the board's own diagonal in
+/// board units.
+[[nodiscard]] float projectionStrength(float d, const BoardEdge& edge) noexcept;
+
+/// The strength of a copy cell drawn at (x, y): its settled position's strength. The
+/// arrival does not move the strength with the cell; the reveal scales it (a projector
+/// warming up).
+[[nodiscard]] float copyStrength(const BoardEdge& edge, float x, float y) noexcept;
+
+/// A colour carried into the projector's light, for both views: the board's own colours
+/// and a piece's own colour, lifted so a copy reads as light thrown on the page. The
+/// alpha is the caller's.
+[[nodiscard]] Rgba projectedLight(const Rgba& c) noexcept;
 
 /// The one rule for where the tiled view is drawn: switched on, and not on the shape (a
 /// shape is already cyclic). The front end and the interface read the same predicate.
@@ -99,26 +138,14 @@ inline constexpr std::size_t kAdjacentMaxInstances = 16 * 128;
 // `amount` (0..1) the front end eases toward the switch, so a capture at a fixed amount
 // reproduces.
 
-/// How many boards out a copy starts: "infinity" in perspective, off the frame flat.
-inline constexpr float kAdjacentFar = 12.0f;
 /// How much later each further ring starts, in `amount`: ring r waits 0.15 * (r - 1).
+/// One ring makes it moot (M26.1), but the pure mechanism keeps it.
 inline constexpr float kAdjacentStagger = 0.15f;
-/// The last share of a copy's own reveal over which its dimming settles in.
-inline constexpr float kAdjacentMerge = 0.1f;
 
 /// A copy's own eased reveal at `amount`: smoothstep of (amount - delay) / (1 - delay),
 /// delay `kAdjacentStagger * (order - 1)`. 1 for the centre. An outer ring is never ahead
 /// of the ring inside it.
 [[nodiscard]] float adjacentReveal(float amount, int order) noexcept;
-/// How many boards out from home a copy is drawn: `kAdjacentFar * (1 - e)^2`; 0 at 1,
-/// `kAdjacentFar` at 0, never increasing. 0 for the centre.
-[[nodiscard]] float adjacentOffset(float amount, int order = 1) noexcept;
-/// A copy's opacity on the way in: `adjacentReveal * adjacentAlpha(order)`.
-[[nodiscard]] float adjacentRevealAlpha(float amount, int order) noexcept;
-/// How far a copy's colours are mixed toward the background on the way in: none until
-/// the last `kAdjacentMerge` of its reveal, then smoothly up to `kAdjacentDim`, so it
-/// settles into its steady dimming as it lands rather than dimming after it.
-[[nodiscard]] float adjacentDimAt(float amount, int order) noexcept;
 
 /// The front end's arrival state: the live reveal, whether the copies are on their way
 /// out after the switch went off, and the switch as last seen.
@@ -141,10 +168,9 @@ struct AdjacentReveal {
 /// are drawn) before the board shuts down.
 [[nodiscard]] float adjacentLeaveSeconds(float formSpeed) noexcept;
 
-/// The far plane `cam` needs so that every copy within `rings` stays inside it all the
-/// way out at `kAdjacentFar` boards (M22.4/M22.6): the camera's own `farZ`, or more - the
-/// farthest copy cell from the eye, with room for a piece standing on it. Unchanged where
-/// the variant has no copies.
+/// The far plane `cam` needs so that every copy within `rings` stays inside it while the
+/// tiled view is drawn: the camera's own `farZ`, or more - the farthest copy cell from the
+/// eye, with room for a piece standing on it. Unchanged where the variant has no copies.
 [[nodiscard]] float adjacentFarZ(const OrbitCamera& cam,
                                  const std::vector<Placement>& central,
                                  const VariantSpec& v, const ViewConfig& cfg, int rings);
@@ -218,8 +244,8 @@ struct AdjacentToken {
   Piece piece;
   Placement at;             ///< where it is drawn; `at.cell` is the source cell
   std::uint8_t order{0};    ///< the copy's ring
-  float alpha{0};           ///< `reveal * adjacentAlpha(order)`
-  float dim{kAdjacentDim};  ///< how far its colours mix toward the background (M22.4)
+  float strength{0};        ///< the projector's strength at its cell (M26.4)
+  float alpha{0};           ///< `reveal * strength`
 };
 
 /// The flat view's tokens on every copy but the centre, farthest ring first. `central`
@@ -230,9 +256,9 @@ struct AdjacentToken {
     const std::vector<Placement>& central, const ViewConfig& cfg, float reveal,
     CellId skip = kInvalidCell);
 
-/// The flat tokens on the way in (M22.4): as `adjacentTokens`, but at the raw arrival
-/// `amount`, each copy's tokens where `copyPlacement(..., amount)` puts them, with its
-/// own ring's `adjacentRevealAlpha` and `adjacentDimAt`. At 1 these are the steady
+/// The flat tokens on the way in (M26.4): as `adjacentTokens`, but at the raw arrival
+/// `amount`, each copy's tokens where `copyPlacement(..., amount)` puts them, at their
+/// cell's settled strength scaled by the copy's own reveal. At 1 these are the steady
 /// tokens.
 [[nodiscard]] std::vector<AdjacentToken> arrivingTokens(
     const PositionView& snapshot, const std::vector<AdjacentCopy>& copies,

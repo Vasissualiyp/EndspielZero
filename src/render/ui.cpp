@@ -3835,34 +3835,32 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
           view::adjacentCopies(v, session.viewConfig(), view::kAdjacentRings),
           2 * central.size());
     if (!copies.empty() && focus > 0.01f) {
-      // M22.4: on the way in or out, each token follows its copy, fading and dimming
-      // with its own ring (`view::arrivingTokens`, the renderer's same numbers).
+      // M26.4: on the way in each token follows its copy out of the board, its strength
+      // rising with the projector (`view::arrivingTokens`, the renderer's same numbers).
       for (const view::AdjacentToken& tok :
            view::arrivingTokens(session.snapshot(), copies, central, session.viewConfig(),
                                 std::clamp(st.adjacentFormed, 0.0f, 1.0f), movingTo)) {
-        const auto dim = [&](view::Rgba c) {
-          c.r += (t.ink.r - c.r) * tok.dim;
-          c.g += (t.ink.g - c.g) * tok.dim;
-          c.b += (t.ink.b - c.b) * tok.dim;
-          return c;
-        };
         const view::OrbitCamera::ScreenPoint sp =
             cam.project(view::Vec3{tok.at.x, tok.at.y, tok.at.z}, w / h, w, h);
         if (!sp.visible) continue;
         const float a = focus * tok.alpha;
         const ImVec2 centre(sp.x, sp.y);
-        dl->AddCircleFilled(centre, radius, u32(dim(t.pieceToken), a), 24);
-        dl->AddCircle(centre, radius, u32(dim(t.boardRim), a), 24, px(1.5f));
+        // A copy is projected light, not a token of furniture: its colours are lifted
+        // into a glow in both themes (M22.2's one token colour stays the centre's).
+        dl->AddCircleFilled(centre, radius, u32(view::projectedLight(t.pieceToken), a), 24);
+        dl->AddCircle(centre, radius, u32(view::projectedLight(t.boardRim), a), 24,
+                      px(1.5f));
         const bool white = tok.piece.colorOf() == Color::White;
         drawPieceOf(dl, centre, radius * 0.82f,
-                    u32(dim(white ? t.whitePiece : t.blackPiece), a),
-                    u32(dim(t.pieceToken), a), v.pieces[tok.piece.type], iconStyle_,
-                    tok.piece.flipped());
+                    u32(view::projectedLight(white ? t.whitePiece : t.blackPiece), a),
+                    u32(view::projectedLight(t.pieceToken), a), v.pieces[tok.piece.type],
+                    iconStyle_, tok.piece.flipped());
       }
     }
     if (handover > 0.0f && landsOnCopy) {
       // The copy the flight lands on fades its own token in as the flight fades out, both
-      // at the copy cell the flight ends on. It carries the copy's own dimming.
+      // at the copy cell the flight ends on. It carries the copy's own strength.
+      const view::BoardEdge edge = view::boardEdge(central);
       for (const view::Placement& pl : central) {
         if (pl.cell != landing.source) continue;
         const auto found = std::find_if(copies.begin(), copies.end(), [&](const auto& c) {
@@ -3870,31 +3868,25 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         });
         if (found == copies.end()) continue;
         const view::Placement at = view::copyPlacement(*found, pl, v, session.viewConfig());
-        const float dimBy = view::adjacentDimAt(
-            std::clamp(st.adjacentFormed, 0.0f, 1.0f), found->order);
-        const float a = focus * view::adjacentRevealAlpha(
-                                    std::clamp(st.adjacentFormed, 0.0f, 1.0f),
-                                    found->order) *
-                        handover;
-        const auto dim = [&](view::Rgba c) {
-          c.r += (t.ink.r - c.r) * dimBy;
-          c.g += (t.ink.g - c.g) * dimBy;
-          c.b += (t.ink.b - c.b) * dimBy;
-          return c;
-        };
+        const float strength = view::copyStrength(edge, at.x, at.y);
+        const float a = focus *
+                        view::adjacentReveal(std::clamp(st.adjacentFormed, 0.0f, 1.0f),
+                                             found->order) *
+                        strength * handover;
         const view::OrbitCamera::ScreenPoint sp =
             cam.project(view::Vec3{at.x, at.y, at.z}, w / h, w, h);
         if (!sp.visible) continue;
         const Piece piece = session.snapshot().at(at.cell);
         if (piece.empty()) continue;
         const ImVec2 centre(sp.x, sp.y);
-        dl->AddCircleFilled(centre, radius, u32(dim(t.pieceToken), a), 24);
-        dl->AddCircle(centre, radius, u32(dim(t.boardRim), a), 24, px(1.5f));
+        dl->AddCircleFilled(centre, radius, u32(view::projectedLight(t.pieceToken), a), 24);
+        dl->AddCircle(centre, radius, u32(view::projectedLight(t.boardRim), a), 24,
+                      px(1.5f));
         const bool white = piece.colorOf() == Color::White;
         drawPieceOf(dl, centre, radius * 0.82f,
-                    u32(dim(white ? t.whitePiece : t.blackPiece), a),
-                    u32(dim(t.pieceToken), a), v.pieces[piece.type], iconStyle_,
-                    piece.flipped());
+                    u32(view::projectedLight(white ? t.whitePiece : t.blackPiece), a),
+                    u32(view::projectedLight(t.pieceToken), a), v.pieces[piece.type],
+                    iconStyle_, piece.flipped());
         break;
       }
     }

@@ -547,3 +547,14 @@ The selection now marks a target on the copy the move's route reaches, and a sea
 move is drawn through the tiled plane with no portal while the copies are on.
 `view::tiledPath` walks the traced path with each copy's `viaSeams`; see
 `docs/plan/M26-adjacent-v2-and-floor-carriage.md` section M26.3.
+
+### 2026-12-02 - M26.4 replaces the ring fade and the arrival
+
+The copies are now a projection thrown by the main board: a per-cell strength
+`view::projectionStrength`/`copyStrength` (0.85 at the board's edge, 0.42 at a diagonal
+copy's far corner) replaces `adjacentAlpha`/`kAdjacentAlpha`/`kAdjacentFalloff` and the ink
+dimming (`kAdjacentDim`/`adjacentDimAt`); the cells and pieces are drawn with
+`view::Material::Projected` (flat light, no LED panel or wood) in `view::projectedLight`
+colours; and the arrival grows out of the board's edges (`copyPlacement(..., amount)`)
+instead of in from `kAdjacentFar`. See
+`docs/plan/M26-adjacent-v2-and-floor-carriage.md` section M26.4.
