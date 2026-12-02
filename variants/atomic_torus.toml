@@ -117,9 +117,16 @@ kind = "periodic"
 axis = "rank"
 kind = "periodic"
 
-# Four ranks apart: on a torus the usual array puts the back rows in contact.
+# The published toroidal setup (Wikipedia "Cylinder chess" / Wikibooks, Karl Fischer's
+# *Torus Chess on a Standard Board*), shared with the plain torus variant. Atomic rules
+# are then applied on top of it unchanged.
+#
+# NOTE (M26.6): under the atomic rules this setup is not settled - five first moves
+# already decide the game (four explosions beside the black king, one mate in one). See
+# the M26.6 Status entry. It is used because it is the published toroidal array;
+# choosing an atomic-safe array needs a rules decision, not a data tweak.
 [start]
-board = "8/8/8/rnbqkbnr/pppppppp/8/PPPPPPPP/RNBQKBNR"
+board = "r1b2b1r/pp4pp/n1pqkp1n/3pp3/3PP3/N1PQKP1N/PP4PP/R1B2B1R"
 
 # ---------------------------------------------------------------------------
 # The rules that make it atomic. Three effects in order: the captured piece goes,

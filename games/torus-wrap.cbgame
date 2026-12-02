@@ -1,24 +1,28 @@
 # EndspielZero game v1
-# The torus showcase: a short tactical melee in which nearly every move crosses a glued
-# edge, so the shape-follow choreography is exercised from the first move. The line is
-# plain engine chess - there is no toroidal literature to borrow a famous game from - so
-# it was generated from the engine's own legal moves with a capture-preferring rule and
-# verified legal move by move. The opener 1. Qd5 is a queen capture across the rank seam;
-# the rooks then trade through the file seam and the bishops wrap diagonally.
+# The torus showcase: a short tactical melee on the published toroidal setup in which
+# almost every move crosses a glued edge, so the shape-follow choreography is exercised
+# from the first move. The line is plain engine chess - there is no toroidal literature
+# to borrow a famous game from - so it was generated from the engine's own legal moves
+# with a capture-preferring rule and verified legal move by move. The opener 1. Rxa8 is
+# a rook capture straight across the rank seam (rank 1 and rank 8 are adjacent); 6...Rxh1
+# is the same seam from the other side, and 7. Nxh1 recaptures with a knight jump across
+# the file seam. The game ends in mate on move 16.
 variant torus
-variant_id 4316608603513432665
-start 8/8/8/rnbqkbnr/pppppppp/8/PPPPPPPP/RNBQKBNR w - - 0 1
-move d1d5
-move e5d5
-move h1h5
-move a5a1
-move c1g5
-move c5g1
-move f1b5
-move f5b1
-move g5h4
-move d5e6
-move b5c4
-move e6d7
-move h5h8
-move g1h8
+variant_id 13200886368709951248
+start r1b2b1r/pp4pp/n1pqkp1n/3pp3/3PP3/N1PQKP1N/PP4PP/R1B2B1R w - - 0 1
+move a1a8
+move c8a2
+move a8a2
+move f8c3
+move a2a7
+move h8h1
+move a3h1
+move c3b2
+move a7h7
+move b2c1
+move d3d2
+move c1d2
+move e3d3
+move d5e4
+move d3e4
+move d6d4

@@ -231,6 +231,109 @@ starting positions in 2-D in `out/m26.6/`.
 
 Commit: `variant: starting positions people use - Fischer's torus, Zeng's Möbius principle (M26 section 6)`.
 
+#### Status: 2026-12-02 - M26.6 built (published starting positions)
+
+**`torus` and `atomic_torus` now start from the published toroidal array**, the position
+Wikipedia ("Cylinder chess", Related variants -> Toroidal chess) and Wikibooks
+("Chess Variants/Cylinder Chess") give for toroidal chess and attribute to Karl Fischer's
+*Torus Chess on a Standard Board*:
+`r1b2b1r/pp4pp/n1pqkp1n/3pp3/3PP3/N1PQKP1N/PP4PP/R1B2B1R`. The setup, and which of the
+published rules we follow, is written into `variants/torus.toml` and `docs/variants/torus.md`:
+the board and array are followed, promotion and castling are not (no last rank; the files'
+gluing makes "between king and rook" ambiguous), en passant stays declared off, and
+"a move must change the position" holds because our rays end on orbit closure - a bishop's
+full diagonal lap is never offered as a null move (new test). `atomic_torus` shares the
+array, as the section asks.
+
+**`mobius` now starts from the staggered array Tony Zeng's principle asks for**
+(`bnrqkrnb/pppppppp/8/8/8/8/PPPPPPPP/BNRQKRNB`): rooks on c/f, king and queen on their
+usual files, bishops on a/h, knights on b/g, pawns on the second rank. Zeng's published
+diagram is an image we could not read, so this follows his principle, not his exact array,
+and both the variant file and `docs/variants/mobius.md` say so. The search behind it: the
+four remaining back-rank squares take two knights and two bishops in six ways per side;
+all 36 pairings were evaluated through the engine and every one satisfies the section's
+three conditions (no non-pawn attacked, no non-pawn capturable on move one, no king exposed
+through the twisted seam) with every pawn able to move. The tie was broken by symmetry and
+by keeping the knights on b/g. No assignment can guard all eight pawns: a2/b2/g2/h2 each
+need a bishop on b1/a1/h1/g1, and there are two bishops. The chosen array therefore leaves
+three pawn captures available to each side on move one (a1h7, b1h7, h1b7 / a8g2, b8h2,
+h8b2) - symmetric between the colours, so the first move gains a pawn but not a piece, and
+no non-pawn is attacked or capturable.
+
+**`klein` keeps its small army.** No published setup exists. Full armies (the torus array
+with pawns removed, and the Möbius principle adapted to the Klein gluing - six back-rank
+assignments) all fail the first condition, because a dense 16-piece army on a board whose
+ranks are glued with a file flip always puts a piece in contact with the enemy. That is
+recorded in `variants/klein.toml` and `docs/variants/klein.md`.
+
+**Known limitation, recorded rather than hidden: the published array is not atomic-safe.**
+Measured with `Game` on the new `atomic_torus`, five White first moves already decide the
+game: `c1f6`, `d3d6`, `d4e5` and `e4d5` all capture beside the black king on e6, so the
+blast takes it, and `d3d7` is mate in one. The kings stand next to pieces that an explosion
+can reach, which is exactly what atomic punishes. The array is still the one the section names; making the variant settled
+needs a rules decision (for example kings immune to `destroy_region`) or a bespoke atomic
+array, and a search over the four royal pieces' empty squares found no arrangement that
+keeps each side's royal pair on its own half and is settled. The limitation is written in
+`variants/atomic_torus.toml` and `docs/variants/atomic_torus.md`, and the old array it
+replaces was itself won on move one (`d1d5`).
+
+What else changed:
+- Perft goldens regenerated with the CLI and checked against the oracle (the shipped
+  variant test already compares depth 2): `torus` **51 / 2162 / 95314**, `mobius`
+  **24 / 590 / 16178**; `klein` is unchanged at 48 / 1977 / 81977. The old `torus` was
+  54/2535, the old `mobius` 24/578.
+- `games/torus-wrap.cbgame` was regenerated on the new array (new `variant_id`, 16 plies,
+  opener `Rxa8` straight across the rank seam, ending in mate) and `tests/data/games/torus.cbgame`
+  updated for the GUI play/watch tests.
+- Tests that pinned the old array or old moves: `tests/unit/app/test_shell.cpp` (the torus
+  watch FEN and `a1a8`), `tests/unit/app/test_adjacent_pick.cpp` (the copy click uses b2/b3;
+  a2-a3 is blocked by the a3 knight in the published array), `tests/render/test_shape_sequence.cpp`
+  and `tests/render/test_offscreen_render.cpp` (`a1a8`), `tests/render/test_play_surface.cpp`
+  (the traced chase now follows the c1-f6 bishop slide through the rank seam, since the
+  published array blocks a1-a5), `tests/render/test_board_fx.cpp` (the surface case plays
+  `b2b3`, since e2 is empty in the published array).
+- New `tests/golden/test_start_positions.cpp` (`[golden][variants]`, 5 cases): the published
+  `torus` and `atomic_torus` arrays pinned by FEN; the published rook standoff (a1/a8 attack
+  each other, and a1/h1 and a8/h8 defend each other) and no null move; the `mobius` array pinned
+  and its three conditions plus the every-pawn-can-move check computed through the engine;
+  the unchanged `klein` array pinned; and no shipped variant offers a move with `from == to`,
+  for either colour, at its start.
+- `tests/check_cinema_grade.cmake` and its CMake comment were recalibrated: the new array's
+  framed board covers the frame-centre block, so the page reference is a quarter of the way
+  across instead of the centre. The check is otherwise unchanged (vignette at the corners,
+  flat ungraded page).
+- `docs/design/variant-lineup.md` marks the measured `torus`/`mobius` rows as pre-M26.6 and
+  records that the shipped starts were superseded; its historical numbers are left as
+  measured.
+
+Verification: `tools/test.sh --build view app` **435 cases / 363,131 assertions**;
+`tools/test.sh --build render` **390 cases / 18,781,981 assertions**; `ctest --preset dev -L
+golden` passed; `tools/precommit.sh` printed **`precommit: OK`**; `ctest -L gui`
+**61/61 passed** (765.19 s, serial). Lab-off play frames of `torus`, `atomic_torus` and `mobius` change by design
+(the starting position is on the board); the affected GUI captures are
+`gui-geometry`, `gui-wood-torus`, `gui-evert`, `gui-formed`, `gui-invert`, `gui-ghost`,
+`gui-cinema-torus`, `gui-cinema-grade`, `gui-adjacent`, `gui-lab-deploy`, `gui-slab-skin`,
+`gui-play-sharp`, `gui-play-shape`, `gui-play-deterministic` and `gui-watch-state-shape`.
+Every other variant's output is unchanged. Sheet: `out/m26.6/sheet-2d-ui.png` (the flat
+view with tokens for `torus`, `atomic_torus`, `mobius`, `klein` and `cylinder`).
+
+Deviations / decisions:
+- `atomic_torus` uses the published array as specified even though it is not atomic-safe;
+  the measured limitation and the search that failed to improve it are recorded above, in
+  the variant file and in its doc page. This is the one place where "use the published
+  setup" and "a playable variant" conflict, and the conflict is reported rather than
+  papered over.
+- `klein` is unchanged, including its own first-move rook captures across the rank seam
+  (`a1h5`/`h5a1`); the section allows keeping it when no full army qualifies, and a change
+  would need a published source or a design pass of its own.
+- The Möbius array follows Zeng's principle, not his diagram; both pawn-guard and
+  second-rank staggers were examined, and the 12-square partition (four minors + eight
+  pawns on the two back ranks) always leaves a back-rank pawn blocked, so the minors sit on
+  the back rank. Recorded in the variant comment.
+- Not header-only deviation: none (no library code in this slice).
+- Historical counts in `docs/plan/M13-overtures.md` (the old torus opening "has 54") are
+  left as the measurement they were, not rewritten.
+
 ## Order of work
 
 M26.1 → M26.2 → M26.3 → M26.4 → M26.5 → M26.6. M26.5 is the largest and can be split by its

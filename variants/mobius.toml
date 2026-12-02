@@ -127,5 +127,23 @@ symbol = "K"
 royal = true
 moves = "king"
 
+# The opening setup is Zeng's principle rather than his exact diagram (the published
+# diagram is an image we could not read; see docs/plan/M26-adjacent-v2-and-floor-carriage.md
+# section M26.6). Tony Zeng's Möbius chess
+# (sites.math.washington.edu/~txz/pages/misc/chess_variants.html) puts "the rooks where
+# the bishops normally start, and stagger[s] the knights and bishops ... such that all
+# pawns are initially guarded". We keep the rooks on c/f, the king and queen on their
+# usual files, put the bishops on the extreme files (a/h) and the knights on b/g, and
+# keep the pawns on the second rank. The array was chosen by search over the 6
+# assignments of 2 knights + 2 bishops to the four remaining back-rank squares, for
+# each side (36 pairings): every one of them has no non-pawn attacked, no non-pawn
+# capturable on move one and no king exposed through the twisted file seam, so the tie
+# was broken by symmetry and by staying closest to the usual knight files. (No
+# assignment can guard all eight pawns: a2, b2, g2 and h2 each need a *bishop* on b1,
+# a1, h1 and g1 respectively, and there are only two bishops; Zeng's guard condition
+# is therefore not fully attainable under this construction. The knights and bishops do
+# still attack the opposite edge pawns through the seam, which is what his text
+# describes.)
+
 [start]
-board = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
+board = "bnrqkrnb/pppppppp/8/8/8/8/PPPPPPPP/BNRQKRNB"

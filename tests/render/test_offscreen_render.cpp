@@ -1364,7 +1364,8 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     REQUIRE(set.adjacentCells.size() == set.adjacent.size());
     std::size_t copyCells = 0;
     std::size_t rails = 0;
-    const auto& cellBatch = set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
+    const auto& cellBatch =
+        set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
     for (std::uint32_t i = 0; i < cellBatch.count; ++i) {
       if (set.adjacentCells[cellBatch.first + i].order >= 1)
         ++copyCells;
@@ -1376,7 +1377,8 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     // Every copy also shows every piece once: 8 copies of 32.
     std::size_t pieces = 0;
     for (std::size_t s = 0; s < set.adjacentBatches.size(); ++s)
-      if (s != static_cast<std::size_t>(Archetype::Cell)) pieces += set.adjacentBatches[s].count;
+      if (s != static_cast<std::size_t>(Archetype::Cell))
+        pieces += set.adjacentBatches[s].count;
     CHECK(pieces == 8 * 32);
     // Contact shadows and the plinth stay on the centre.
     CHECK(sameInstances(set.shadows, before.shadows));
@@ -1493,7 +1495,8 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     REQUIRE(set.adjacent.size() == plain.adjacent.size());
     int lit = 0;
     for (std::size_t i = 0; i < set.adjacent.size(); ++i) {
-      if (std::memcmp(&set.adjacent[i], &plain.adjacent[i], sizeof(Instance)) == 0) continue;
+      if (std::memcmp(&set.adjacent[i], &plain.adjacent[i], sizeof(Instance)) == 0)
+        continue;
       ++lit;
       CHECK(set.adjacentCells[i].source == hovered);
       // Lifted toward white, so a bright square may already sit at the clamp: at least
@@ -1654,7 +1657,8 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       for (CellId c = 0; c < n; ++c)
         if (!g.pos.at(c).empty()) ++pieceCount;
       CHECK(copyInstances == (copies.size() - 1) * (n + pieceCount));
-      CHECK(copies.size() == (std::string(name) == "klein" ? std::size_t{9} : std::size_t{3}));
+      CHECK(copies.size() ==
+            (std::string(name) == "klein" ? std::size_t{9} : std::size_t{3}));
     }
   }
 
@@ -3075,7 +3079,7 @@ TEST_CASE("HUD panel bands leave a framed board clear at every supported size",
       for (const char* m : {"e2e4", "d7d5", "e4d5", "d8d5"})
         REQUIRE(session.playMoveText(m).has_value());
     else if (std::string(variant) == "torus")
-      REQUIRE(session.playMoveText("a1a5").has_value());
+      REQUIRE(session.playMoveText("a1a8").has_value());
     else {
       const auto move = session.game().legalMoves().front();
       REQUIRE(session

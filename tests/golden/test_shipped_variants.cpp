@@ -90,13 +90,22 @@ TEST_CASE("shipped variant node counts", "[golden][variants]") {
     std::uint64_t depth2;
   };
   const Expect cases[] = {
-      {"standard", 20, 400},       {"cylinder", 20, 392},  {"torus", 54, 2535},
+      {"standard", 20, 400},
+      {"cylinder", 20, 392},
+      {"torus", 51, 2162},
       // Möbius keeps its pawns, and they have en passant like any other pawn: the twist
-      // lets h7 answer a2-a4 (h7's forward diagonal wraps to a3), so its two extra nodes
-      // over the pre-pawn count are that capture.
-      {"mobius", 24, 578},         {"klein", 48, 1977},    {"torus3d", 34, 1028},
-      {"torus3d_twist", 42, 1616}, {"mirrorbox", 20, 396}, {"cube5", 56, 3095},
-      {"hyper4", 39, 1380},        {"t6", 41, 2216},
+      // lets h7 answer a2-a4 (h7's forward diagonal wraps to a3), so its count is not
+      // the plain "two steps each" total. M26.6 replaced the standard array with the
+      // staggered one Zeng's principle asks for; the count is self-generated and
+      // checked against the oracle above.
+      {"mobius", 24, 590},
+      {"klein", 48, 1977},
+      {"torus3d", 34, 1028},
+      {"torus3d_twist", 42, 1616},
+      {"mirrorbox", 20, 396},
+      {"cube5", 56, 3095},
+      {"hyper4", 39, 1380},
+      {"t6", 41, 2216},
   };
   for (const Expect& c : cases) {
     CAPTURE(c.name);
@@ -276,11 +285,13 @@ TEST_CASE("the geometry of each shipped board is what its file claims",
   }
 }
 
-TEST_CASE("the new move kinds reproduce every shipped pawn exactly", "[golden][variants]") {
-  // M19: a pawn is not special. The push is an exact step forward, the double step an exact
-  // two-cell slide, the capture one pinned forward component with one free magnitude. For
-  // every shipped pawn, on every board that has one, those expand to the very directions
-  // the half-space shorthand gave, for both colours - so the migration changes nothing.
+TEST_CASE("the new move kinds reproduce every shipped pawn exactly",
+          "[golden][variants]") {
+  // M19: a pawn is not special. The push is an exact step forward, the double step an
+  // exact two-cell slide, the capture one pinned forward component with one free
+  // magnitude. For every shipped pawn, on every board that has one, those expand to the
+  // very directions the half-space shorthand gave, for both colours - so the migration
+  // changes nothing.
   for (const std::string& name : shippedVariantNames()) {
     const auto loaded = loadVariantFile(test::variantPath(name));
     REQUIRE(loaded.has_value());

@@ -73,16 +73,24 @@ is deliberate. The probe code that produced these tables is ~60 lines over `ai::
 
 | Board | Proposal | caps@1 | contact | first capture | decided |
 |---|---|---|---|---|---|
-| mobius (current) | `rnbqkbnr/pppppppp/…/PPPPPPPP/RNBQKBNR` | 4 | 24/24 | ply 1 | - |
+| mobius (pre-M26.6) | `rnbqkbnr/pppppppp/…/PPPPPPPP/RNBQKBNR` | 4 | 24/24 | ply 1 | - |
 | **mobius, narrow** | `1nrqkrn1/1pppppp1/8/8/8/8/1PPPPPP1/1NRQKRN1` | **0** | **0/18** | ply 5 | ply 25 |
 | mobius, knights in corners | `nrbqkbrn/pppppppp/…/NRBQKBRN` | 2 | 22/22 | ply 7 | not by 40 |
 | mobius, narrow with bishops | `1rbqkbr1/1pppppp1/…/1RBQKBR1` | 2 | 18/18 | ply 1 | ply 19 |
-| torus (current, 8x8) | `8/8/8/rnbqkbnr/pppppppp/8/PPPPPPPP/RNBQKBNR` | 6 | 52/54 | ply 5 | ply 7 |
+| torus (pre-M26.6, 8x8) | `8/8/8/rnbqkbnr/pppppppp/8/PPPPPPPP/RNBQKBNR` | 6 | 52/54 | ply 5 | ply 7 |
 | torus, walled, 8x8 | `8/pppppppp/rnbqkbnr/pppppppp/8/PPPPPPPP/RNBQKBNR/PPPPPPPP` | 0 | 16/16 | ply 2 | ply 13 |
 | **torus, walled, 8x10** | `8/8/pppppppp/rnbqkbnr/pppppppp/8/8/PPPPPPPP/RNBQKBNR/PPPPPPPP` | **0** | **0/16** | ply 7 | **not by 40** |
 | atomic_torus, walled, 8x10 | same as above | 0 | 0/16 | ply 3 | **ply 3** (a knight jumps the back wall and its blast reaches the king) |
-| klein (current) | `8/8/8/4rnkr/8/8/8/RNKR4` | 2 | 45/48 | ply 5 | not by 40 |
+| klein (current, unchanged) | `8/8/8/4rnkr/8/8/8/RNKR4` | 2 | 45/48 | ply 5 | not by 40 |
 | klein, armies apart | `8/8/8/8/rnkr4/8/8/4RNKR` | 2 | 46/48 | ply 3 | not by 40 |
+
+**Superseded for the shipped variants (2026-12-02, M26.6).** The table above measured
+the starts as they were; `torus` and `atomic_torus` now use the published toroidal array
+(`r1b2b1r/pp4pp/n1pqkp1n/3pp3/3PP3/N1PQKP1N/PP4PP/R1B2B1R`) and `mobius` the staggered
+array Zeng's principle asks for (`bnrqkrnb/pppppppp/8/8/8/8/PPPPPPPP/BNRQKRNB`); the
+walled-8x10 proposals below were not taken. Klein keeps the small army. See
+[`docs/plan/M26-adjacent-v2-and-floor-carriage.md`](../plan/M26-adjacent-v2-and-floor-carriage.md)
+section M26.6 and its Status.
 
 Recommendations:
 

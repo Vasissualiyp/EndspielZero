@@ -1528,7 +1528,9 @@ TEST_CASE("a traced chase on a glued ring stays clear along the whole move", "[r
   // 1 and 2). The two property tests above could not see it because they recomputed the
   // search's own formula and fed it a travel read off a seat's frame - perpendicular to
   // that seat's normal by construction, the one case where the two formulas agree. This
-  // traces a real path (the a1-a5 rook slide the repro uses) and, at every sampled `t`,
+  // traces a real path (the c1-f6 bishop slide through the rank seam, the M26.6
+  // replacement for the old a1-a5 rook slide that the published array blocks) and, at
+  // every sampled `t`,
   // runs the real search and checks the drawn sample against the camera's own shared
   // primitives.
   //
@@ -1553,14 +1555,14 @@ TEST_CASE("a traced chase on a glued ring stays clear along the whole move", "[r
     auto session = app::Session::create(test::loadVariant(name));
     REQUIRE(session.has_value());
     app::Session& s = **session;
-    const CellId a1 = v.dims.toCell(Coord::of({0, 0}));
-    const CellId a5 = v.dims.toCell(Coord::of({0, 4}));
+    const CellId from = v.dims.toCell(Coord::of({2, 0}));  // c1
+    const CellId to = v.dims.toCell(Coord::of({5, 5}));    // f6
     const Move* move = nullptr;
     for (const Move& m : s.game().legalMoves()) {
-      if (m.from == a1 && m.to == a5) move = &m;
+      if (m.from == from && m.to == to) move = &m;
     }
     REQUIRE(move != nullptr);
-    const Piece mover = s.game().position().at(a1);
+    const Piece mover = s.game().position().at(from);
     const view::MovePath path =
         view::tracePath(v, s.game().position(), mover.type, mover.colorOf(), *move);
     REQUIRE_FALSE(path.steps.empty());

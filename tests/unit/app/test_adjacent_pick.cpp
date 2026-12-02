@@ -156,18 +156,19 @@ TEST_CASE("hovering a copy marks the source and names the copy", "[unit][app]") 
 TEST_CASE("a click on a copy selects and moves the source piece", "[unit][app]") {
   auto s = open("torus");
   s->setAdjacent(on());
-  const CellId a2 = cell(*s, "a2");
+  const CellId b2 = cell(*s, "b2");
   CHECK(s->selected() == kInvalidCell);
-  // The a2 pawn, through the copy one board to the right.
-  const auto [x, y] = pixelOf(*s, 1, 0, a2);
-  CHECK(s->clickPixel(x, y, kW, kH) == a2);
-  CHECK(s->selected() == a2);
+  // The b2 pawn (a2's neighbour: a3 is a knight in the published array), through the
+  // copy one board to the right.
+  const auto [x, y] = pixelOf(*s, 1, 0, b2);
+  CHECK(s->clickPixel(x, y, kW, kH) == b2);
+  CHECK(s->selected() == b2);
   // And its destination through another copy.
-  const CellId a3 = cell(*s, "a3");
-  const auto [dx, dy] = pixelOf(*s, -1, 0, a3);
-  CHECK(s->clickPixel(dx, dy, kW, kH) == a3);
+  const CellId b3 = cell(*s, "b3");
+  const auto [dx, dy] = pixelOf(*s, -1, 0, b3);
+  CHECK(s->clickPixel(dx, dy, kW, kH) == b3);
   CHECK(s->selected() == kInvalidCell);  // the move was played
-  CHECK_FALSE(s->game().position().at(a3).empty());
+  CHECK_FALSE(s->game().position().at(b3).empty());
 }
 
 TEST_CASE("the hover script verb names a copy", "[unit][app]") {

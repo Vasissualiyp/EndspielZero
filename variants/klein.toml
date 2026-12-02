@@ -79,6 +79,16 @@ moves = "king"
 # cell - any bishop or queen on the board gives check from almost anywhere, so this
 # variant fields only kings, rooks and knights. The bishop and queen remain declared
 # above so that a position can still contain them after a promotion or an edit.
+#
+# M26.6 (2026-12-02): no published setup for Klein-bottle chess was found. The M26.6
+# search tried a full army (rooks on c/f, king/queen on their usual files, knights and
+# bishops staggered on the remaining back-rank squares, in the Möbius-principle and
+# torus-array forms): none of them passes the start conditions (no non-pawn attacked,
+# no non-pawn capturable on move one, the king not exposed through the twisted seam),
+# because a dense full army on a closed board always puts a piece in contact with the
+# enemy. The small army therefore stays. It is itself not fully settled - both rooks
+# can cross the rank seam and capture on move one - which is recorded in the M26.6
+# Status and left unchanged here.
 
 [start]
 board = "8/8/8/4rnkr/8/8/8/RNKR4"

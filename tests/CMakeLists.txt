@@ -378,8 +378,9 @@ if(TARGET endspielzero_gui)
   set_tests_properties(gui-watch-state-shape PROPERTIES LABELS "render;gui" TIMEOUT 180
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
   # M18.3: cinema adds a vignette and a grade, ordinary play does not. The torus as its
-  # own shape leaves the ring's centre as page, so corner-vs-centre reads the vignette
-  # cleanly; the ungraded frame must stay flat.
+  # own shape is read at the corners against a page reference a quarter of the way across
+  # (the board is framed at the centre, so the centre block is board, not page); the
+  # ungraded frame must stay flat.
   add_test(NAME gui-cinema-grade
     COMMAND ${CMAKE_COMMAND}
             -DGUI=$<TARGET_FILE:endspielzero_gui>

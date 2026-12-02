@@ -116,10 +116,24 @@ symbol = "K"
 royal = true
 moves = "king"
 
-# The armies are placed four ranks apart rather than in the usual array. On a torus
-# the usual array is unplayable: rank 1 and rank 8 are *adjacent*, so the two back
-# rows start in mutual contact and White is already in an inescapable check. The
-# board having no edges changes what a sensible opening setup is.
+# The opening setup is the published one for toroidal chess, not our own: the array
+# given by Wikipedia ("Cylinder chess", Related variants -> Toroidal chess) and
+# Wikibooks ("Chess Variants/Cylinder Chess"), which is the position Karl Fischer's
+# *Torus Chess on a Standard Board* describes - the rooks protect each other while
+# being threatened by the opponent's rooks, and the knights support them from the
+# sides. On a torus the usual array is unplayable: rank 1 and rank 8 are *adjacent*,
+# so the two back rows start in mutual contact and White is already in an
+# inescapable check. The board having no edges changes what a sensible opening setup
+# is.
+#
+# Of the published rules we follow: the toroidal board (both axes glued), the
+# published array, and "a move must change the position" - our rays stop when they
+# return to the state they started in, so a bishop's full diagonal lap or a rook's
+# rank lap is not a null move (asserted in tests/golden/test_start_positions.cpp).
+# We do not follow the published promotion or castling rules: there is no last rank
+# to promote on, and with the files glued "between king and rook" is ambiguous. En
+# passant is declared off, as it was before this setup (the published cylinder games
+# allow it).
 
 [start]
-board = "8/8/8/rnbqkbnr/pppppppp/8/PPPPPPPP/RNBQKBNR"
+board = "r1b2b1r/pp4pp/n1pqkp1n/3pp3/3PP3/N1PQKP1N/PP4PP/R1B2B1R"

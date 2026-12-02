@@ -60,7 +60,7 @@ TEST_CASE("the shape choreography is the same state at the same elapsed time",
   st.shapeFollow = "chase";
   shell->applySettings();
 
-  REQUIRE(shell->session()->playMoveText("a1a5").has_value());
+  REQUIRE(shell->session()->playMoveText("a1a8").has_value());
   const view::MovePath& path = shell->session()->animation().path();
   const float travel = shell->session()->animation().duration();
   REQUIRE(travel > 0.0f);
