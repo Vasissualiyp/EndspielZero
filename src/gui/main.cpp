@@ -648,10 +648,9 @@ int gSkin = -1;
 bool gSkinOn = true;
 float gLatchT = -1.0f;
 int gLatchAxis = 1;
-/// --adjacent, --adjacent-rings N, --adjacent-amount A: the tiled view for a capture
-/// (M22.2); the console's `adjacent` switches it live. Negative means not given.
+/// --adjacent, --adjacent-amount A: the tiled view for a capture (M22.2, one ring since
+/// M26.1); the console's `adjacent` switches it live. Negative means not given.
 bool gAdjacent = false;
-int gAdjacentRings = -1;
 float gAdjacentAmount = -1.0f;
 
 /// A game happens in the lab (M24.5): the lab is on, a game is drawn (or held while it
@@ -2033,7 +2032,6 @@ render::BoardOptions optionsFrom(const app::Settings& s) {
   o.surfaceOnSlab = s.boardOnSlab;
   o.shapePieceCylinders = s.shapePieceCylinders;
   o.presentationIntensity = s.presentationIntensity;
-  o.adjacentRings = s.adjacentRings;
   o.adjacentAmount = s.adjacentFormed;
   return o;
 }
@@ -2170,7 +2168,7 @@ view::OrbitCamera boardCamera(const app::Shell& shell,
   // was.
   if (optionsFor(shell).showAdjacent && shell.settings().adjacentFormed > 0.0f)
     cam.farZ = view::adjacentFarZ(cam, session->placements(), session->variant(),
-                                  session->viewConfig(), shell.settings().adjacentRings);
+                                  session->viewConfig(), view::kAdjacentRings);
   return cam;
 }
 
@@ -2471,7 +2469,6 @@ int captureFrame(const std::string& variantName, const std::string& path,
   if (gIntensity >= 0.0f) shell->settings().presentationIntensity = gIntensity;
   // M22.2 the tiled view, for review the way every other state is reviewable.
   if (gAdjacent) shell->settings().showAdjacent = true;
-  if (gAdjacentRings > 0) shell->settings().adjacentRings = gAdjacentRings;
   if (gAdjacentAmount >= 0.0f) shell->settings().adjacentFormed = gAdjacentAmount;
   shell->settings().geometryEvert = evert;
   shell->settings().geometrySlideU = slideU;
@@ -3364,8 +3361,8 @@ int main(int argc, char** argv) {
           "--theme console|manifold overrides the theme for this run; --matte disables "
           "materials.\n"
           "--seam-hover AXIS pins that drawn axis's seam-legend highlight for this run.\n"
-          "--adjacent draws the board's neighbours through its glued edges (M22.2);\n"
-          "--adjacent-rings 1..3 how many rings, --adjacent-amount 0..1 the reveal.\n"
+          "--adjacent draws the board's neighbours through its glued edges (M22.2, one\n"
+          "ring since M26.1); --adjacent-amount 0..1 the reveal.\n"
           "--ui-scale 0.6..3.0 is exact; --ui-auto opts captures into automatic "
           "scaling.\n"
           "--presentation 0..1 sets the presentation intensity for this run (not "
@@ -3505,13 +3502,6 @@ int main(int argc, char** argv) {
 #endif
     } else if (arg == "--adjacent") {
       gAdjacent = true;
-    } else if (arg == "--adjacent-rings") {
-      const std::string value = i + 1 < argc ? argv[++i] : "";
-      if (value != "1" && value != "2" && value != "3") {
-        std::fprintf(stderr, "--adjacent-rings requires 1, 2 or 3\n");
-        return 1;
-      }
-      gAdjacentRings = value[0] - '0';
     } else if (arg == "--adjacent-amount") {
       char* end = nullptr;
       const char* value = i + 1 < argc ? argv[++i] : "";
@@ -4001,7 +3991,7 @@ int main(int argc, char** argv) {
       const app::Settings& st = shell->settings();
       shell->session()->setAdjacent(
           {view::adjacentDrawn(st.showAdjacent, optionsFor(*shell).surface),
-           st.adjacentRings, st.adjacentFormed, st.adjacentPick});
+           st.adjacentFormed, st.adjacentPick});
     }
     SDL_Event e;
     // A board game has nothing to animate most of the time, so the loop waits for

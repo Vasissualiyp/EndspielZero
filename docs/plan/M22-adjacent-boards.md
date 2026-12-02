@@ -529,3 +529,14 @@ Deviations / decisions:
 - Not header-only deviation: none (`view` has .cpp files).
 - Sheets: `out/m22.4/sheet-a-reveal.png`, `sheet-b-rings-seams.png`, `sheet-c-far.png`,
   `sheet-d-sweep.png`.
+
+### 2026-12-02 - M26.1 supersedes the ring count
+
+The tiled view now draws exactly one ring - the eight neighbours on a torus or a Klein
+bottle, the two on a cylinder or a Möbius band. `Settings::adjacentRings`,
+`BoardOptions::adjacentRings`, the Settings -> BOARD slider, the console's ring argument
+and the `--adjacent-rings` CLI flag are gone; every caller passes
+`view::kAdjacentRings = 1`, and `kAdjacentMaxInstances` is re-derived for one ring (2048,
+so a ring is drawn whole or not at all). The `adjacentCopies(v, cfg, rings)` pure
+function keeps its ring parameter. See
+`docs/plan/M26-adjacent-v2-and-floor-carriage.md` section M26.1.

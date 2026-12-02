@@ -221,8 +221,6 @@ struct BoardOptions {
   bool showAdjacent{false};
   /// 0..1, the live reveal (M22.4); a pure number, eased by `shapeEase`. 0 draws no copy.
   float adjacentAmount{1.0f};
-  /// How many rings of copies, 1 to 3.
-  int adjacentRings{2};
   /// M22.5 the copy under the pointer, as its step from the board (0, 0: the board
   /// itself). Its cell showing the hovered source cell gets a faint lift.
   std::int8_t hoverCopyU{0};

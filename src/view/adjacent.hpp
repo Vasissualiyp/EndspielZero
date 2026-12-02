@@ -35,6 +35,12 @@ struct AdjacentCopy {
 [[nodiscard]] std::vector<AdjacentCopy> adjacentCopies(const VariantSpec& v,
                                                        const ViewConfig& cfg, int rings);
 
+/// M26.1 the tiled view draws exactly one ring: the eight neighbours on a torus or a
+/// Klein bottle, the two on a cylinder or a Möbius band. There is no ring count to
+/// choose; the copies are a projection thrown by the main board (M26.4), so more than one
+/// ring is more projector than the board has. Every caller passes this.
+inline constexpr int kAdjacentRings = 1;
+
 /// Where a copy's cell is drawn: `central`'s placement (the copy-local cell) shifted by the
 /// board's own extent along each stepped axis, naming the central-board cell it shows.
 [[nodiscard]] Placement copyPlacement(const AdjacentCopy& copy, const Placement& central,
@@ -61,10 +67,13 @@ inline constexpr float kAdjacentFalloff = 0.58f;
 /// How far a copy's colours are mixed toward the background (`Theme::ink`), so the eye
 /// reads the centre as the real board.
 inline constexpr float kAdjacentDim = 0.35f;
-/// The most copy instances one frame may draw. A large board drops its outermost rings
-/// first, never part of a ring. An 8x8 torus at three rings (49 boards at two instances
-/// per cell) fits.
-inline constexpr std::size_t kAdjacentMaxInstances = 6400;
+/// The most copy instances one frame may draw. One ring is at most eight boards (the
+/// torus and the Klein bottle) at two instances per cell, so the ring costs 16 instances
+/// per board cell; the budget covers a ring of any 2-D board up to 128 cells (2048). Every
+/// shipped glued board is 8x8 (1024), so none loses its ring; a larger board drops the
+/// whole ring at once - with one ring, "drop whole rings, never part of one" is all or
+/// nothing (M26.1).
+inline constexpr std::size_t kAdjacentMaxInstances = 16 * 128;
 
 /// A copy's opacity by its ring: 1 for the centre, `kAdjacentAlpha *
 /// kAdjacentFalloff^(order-1)` beyond it - strictly decreasing.

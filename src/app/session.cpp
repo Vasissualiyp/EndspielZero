@@ -1440,8 +1440,9 @@ Session::Pick Session::pick(float px, float py, float width, float height) const
   // a hit on a copy names the central cell it shows. With the switch off, mid-reveal or
   // with copies ignored this is exactly the single-board test.
   if (adjacent_.on && adjacent_.pick && adjacent_.amount >= 1.0f) {
-    const auto copies = view::fitAdjacent(
-        view::adjacentCopies(*variant_, viewCfg_, adjacent_.rings), 2 * placements_.size());
+    const auto copies =
+        view::fitAdjacent(view::adjacentCopies(*variant_, viewCfg_, view::kAdjacentRings),
+                          2 * placements_.size());
     if (!copies.empty()) {
       std::vector<view::Placement> boxes = placements_;
       std::vector<std::pair<std::int8_t, std::int8_t>> steps(boxes.size(), {0, 0});

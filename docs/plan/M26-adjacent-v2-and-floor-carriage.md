@@ -31,6 +31,11 @@ its base); `docs/plan/M24-the-rig.md` and `M24.6-multi-slab-gantry.md` for the r
    starting the 'turn off' animation)."
 7. "make sure that the board NEVER has SHAPE activated by itself when it comes from the rack
    ... it should always start as the flat board".
+8. "when we have the ADJ enabled, there should be no 'portal' animation when moving between
+   the seams."
+9. "find out if people have come up with some good starting configurations for chess on torus
+   or mobius strip (since our current one has issues with queens/rooks being always taken
+   first). Change our variants to those that people have developed online."
 
 ## Rules for every M26 slice
 
@@ -109,7 +114,15 @@ back copy - the board the move visually travels into - not only on the central b
   a seam, the set of highlighted copy cells equals the expected set from the path walk;
   a cell is never highlighted on a copy the move does not reach. Sheet in `out/m26.3/`.
 
-Commit: `render: legal moves shown on the adjacent boards they reach (M26 section 3)`.
+**No portal with ADJ on** (feedback 8). With the tiled view drawn, a move that crosses a seam
+animates as a plain slide across the tiled plane into the copy where it lands (the same path
+walk as the highlights), and at the moment it reaches that copy cell the piece is shown on its
+central-board cell (centre and copy already show the same position, so hand over with a short
+cross-fade, no jump). No portal effect, no seam flash, no M11 move-camera portal transition.
+With ADJ off the portal behaviour is unchanged. Test: a seam-crossing move with ADJ on draws no
+portal-effect frame and the piece's drawn position is continuous; with ADJ off it is unchanged.
+
+Commit: `render: legal moves shown on the adjacent boards they reach, no portal with ADJ on (M26 section 3)`.
 
 ## M26.4 — projected copies (Sonnet)
 
@@ -179,12 +192,100 @@ the arm. Replace it with a floor carriage:
 
 Commit: `render: the floor carriage - a clamp seats the board on a wheeled mount (M26 section 5)`.
 
+## M26.6 — starting positions people actually use (Sonnet)
+
+The current arrays let the heavy pieces trade off at once (feedback 9): on `torus` and
+`atomic_torus` the back ranks face each other through the rank seam across three empty ranks
+with no pawns between; on `mobius` the standard array puts a1 next to h8 through the twisted
+file seam, so `Rxh8` is legal on move one. Replace them with published setups (research done
+2026-12-02; chessvariants.com blocks automated access, so the sources are the open ones):
+
+- **torus** and **atomic_torus**: the toroidal starting position given by Wikipedia ("Cylinder
+  chess", Related variants) and Wikibooks ("Chess Variants/Cylinder Chess"), which matches the
+  published description of Karl Fischer's *Torus Chess on a Standard Board* (chessvariants.com:
+  rooks protect each other while threatened by the opponent's rooks, knights on the sides):
+  `r1b2b1r/pp4pp/n1pqkp1n/3pp3/3PP3/N1PQKP1N/PP4PP/R1B2B1R`. Keep our torus policies (no
+  promotion, no castling) and record which of the published rules we follow or not (a move must
+  change the position - our rays already stop on returning to their start; check and test it).
+- **mobius**: Tony Zeng's Möbius chess (University of Washington, sites.math.washington.edu/
+  ~txz/pages/misc/chess_variants.html), whose published principle is "the rooks where the
+  bishops normally start, and stagger the knights and bishops"; his full diagram is an image
+  we could not read. Build the array from that principle: rooks on c1/f1 and c8/f8, king and
+  queen on their usual files, knights and bishops staggered on the remaining back-rank and
+  second-rank squares, pawns adjusted so every pawn has a sensible move. Choose it by search,
+  not by eye: among arrays satisfying the principle, pick one where at the start no non-pawn
+  piece is attacked, no side can capture a non-pawn on move one, and the king is not exposed
+  through the twisted seam; record the search and the chosen array, and say plainly in the
+  variant file and Status that it follows Zeng's principle, not his exact diagram.
+- **klein**: no published setup was found. Keep the current small army unless the same search
+  (with the torus array or the Möbius principle adapted to the Klein gluing) finds a full army
+  that meets the same three conditions; record the outcome either way.
+- Leave `cylinder` alone (cylinder chess uses the standard array; that is the published rule).
+
+For each changed variant: update the `[start]` and the file's comments (credit the source),
+regenerate its perft goldens with the repo's tooling (see the `cb-perft-golden` skill in
+`.claude/skills/` and `docs/`), update any tests, docs or captures that pin the old array,
+and update the variant's description if it mentions the setup. Lab-off captures of these
+variants change by design (list them); all others stay byte-identical. Sheet: the new
+starting positions in 2-D in `out/m26.6/`.
+
+Commit: `variant: starting positions people use - Fischer's torus, Zeng's Möbius principle (M26 section 6)`.
+
 ## Order of work
 
-M26.1 → M26.2 → M26.3 → M26.4 → M26.5. M26.5 is the largest and can be split by its
+M26.1 → M26.2 → M26.3 → M26.4 → M26.5 → M26.6. M26.5 is the largest and can be split by its
 implementer into M26.5a (carriage + single slab, ceiling gantry removed) and M26.5b (multi-slab
 brackets and relayouts), each committed separately.
 
 ## Status
 
-Planned 2026-12-02; nothing built.
+Planned 2026-12-02; M26.1 built (entry below), M26.2–M26.6 not started.
+
+### 2026-12-02 - M26.1 built (one ring)
+
+The tiled view draws exactly one ring: the eight neighbours on a torus or a Klein bottle,
+the two on a cylinder or a Möbius band. `view::kAdjacentRings = 1` is the one number every
+caller passes (renderer, flat tokens, picking, the far plane, the ADJ button's presence).
+Removed: `Settings::adjacentRings` (and its `adjacent_rings` key, slider, `moved` entry and
+`sanitize` clamp), `BoardOptions::adjacentRings`, `gAdjacentRings`, `--adjacent-rings` and
+the console's ring argument - `adjacent [on|off|status]` remains, with bare `adjacent`
+still toggling. An old settings file's `adjacent_rings = 3` line now loads as an unknown
+key and the next save writes the file without it. `kAdjacentMaxInstances` is re-derived as
+`16 * 128 = 2048` (one ring is at most eight boards at two instances per cell, so 16 per
+cell; a 128-cell board fits whole, and a larger one loses its ring entirely - all or
+nothing with one ring). Every shipped glued board is 8x8 (1024 instances), so none is cut.
+`docs/debug-console.md`, the tiled-view row and command example in `AGENTS.md`, and the
+M22 spec's Status are updated.
+
+Tests: `tests/unit/view/test_adjacent.cpp` (+1: one ring on every shipped glued variant,
+all-or-nothing budget, `16 * 16 * ... = 2048`, the 128/129-cell cut); the ring-budget case
+now checks the shipped budget keeps one ring and three rings only with room given;
+`tests/unit/app/test_shell.cpp` (reworked: the switch round-trips, an old `adjacent_rings`
+file loads and saving drops it); `tests/unit/app/test_debug_console.cpp` (reworked:
+`on`/`off`/`status`, bare toggle, no ring argument, help text);
+`tests/unit/app/test_adjacent_pick.cpp` (picking is the one ring; the cylinder case no
+longer reaches two boards out); `tests/render/test_offscreen_render.cpp` (the one-ring
+drawing: every copy translucent at `adjacentAlpha(1)`, the centre opaque; the arrival
+section reduced to the ring it draws); `tests/render/test_board_on_base.cpp` (no ring
+field). `[render],[app],[view]`: **820 test cases / 19,144,790 assertions pass**;
+`tools/precommit.sh` printed **`precommit: OK`**; `ctest -L gui` **61/61 passed**
+(605.15 s, serial).
+
+Verification: with ADJ off the renderer's instance list is bit-identical (asserted), and
+the only lab-off visible change is the Settings -> BOARD row the removed slider occupied.
+Sheet `out/m26.1/sheet.png` (torus solid and flat, cylinder, Möbius, Klein in the lab,
+arrival at 0.4, Settings) and `out/m26.1/t-amounts.png` (the arrival at 0.6 / 0.9 / 0.99 /
+1.0, ring arriving from far out as M22.4 does; M26.4 replaces it with the projector
+arrival). `--adjacent-rings` is now rejected as an unknown option.
+
+Deviations / decisions:
+- `Session::AdjacentView::rings` also went (not named in the spec): it was the last place a
+  ring count travelled, and picking now reads `view::kAdjacentRings` like everything else.
+- The pure functions keep their `rings` parameter (`adjacentCopies`, `adjacentFarZ`,
+  `fitAdjacent`), because they are the general mechanism the tests pin and M22.8's sketch
+  extends; only the presentation callers are fixed at one ring.
+- The budget derivation is stated as a constant (`16 * 128`) rather than sized from the
+  largest shipped board, so a future large variant drops its ring instead of silently
+  raising the frame's instance cost.
+- Not header-only deviation: none (`view` has .cpp files).
+- Console `adjacent status` reports without toggling; that is the "status" the spec keeps.

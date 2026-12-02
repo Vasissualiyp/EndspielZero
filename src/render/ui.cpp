@@ -2894,7 +2894,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   // presence is a property of the variant, its lit/greyed state is read where it is drawn.
   const AdjacentButton adjacentBtn = adjacentButton(
       shell.settings(), session.flatView(), hasPlaySurface(v),
-      !view::adjacentCopies(v, session.viewConfig(), 1).empty());
+      !view::adjacentCopies(v, session.viewConfig(), view::kAdjacentRings).empty());
   if (!shell.attracting() && !shell.watching()) {
     // Review replaces the game actions with the cursor controls (M23.11 3b).
     if (reviewing)
@@ -3797,7 +3797,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         focus > 0.01f) {
       const auto& central = session.placements();
       const auto copies = view::fitAdjacent(
-          view::adjacentCopies(v, session.viewConfig(), st.adjacentRings),
+          view::adjacentCopies(v, session.viewConfig(), view::kAdjacentRings),
           2 * central.size());
       // M22.4: on the way in or out, each token follows its copy, fading and dimming
       // with its own ring (`view::arrivingTokens`, the renderer's same numbers).

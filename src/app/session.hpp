@@ -410,7 +410,6 @@ class Session {
   /// (`amount` 1), and unless the player asked to ignore them (`pick` false).
   struct AdjacentView {
     bool on{false};
-    int rings{2};
     float amount{1.0f};
     bool pick{true};
   };

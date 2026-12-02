@@ -131,24 +131,21 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
   }
 
   if (cmd == "adjacent") {
-    // M22.2 the tiled view: on/off, or a ring count (which also switches it on).
+    // M22.2 the tiled view: on, off, or its status. M26.1 draws one ring, so there is no
+    // ring count to ask for.
     auto& s = shell.settings();
-    if (w.size() > 2) return "usage: adjacent [on|off|1|2|3]";
+    if (w.size() > 2) return "usage: adjacent [on|off|status]";
     const bool wasOn = s.showAdjacent;
     if (w.size() == 1) {
       s.showAdjacent = !s.showAdjacent;
     } else if (w[1] == "on" || w[1] == "off") {
       s.showAdjacent = w[1] == "on";
-    } else if (w[1] == "1" || w[1] == "2" || w[1] == "3") {
-      s.showAdjacent = true;
-      s.adjacentRings = w[1][0] - '0';
-    } else {
-      return "usage: adjacent [on|off|1|2|3]";
+    } else if (w[1] != "status") {
+      return "usage: adjacent [on|off|status]";
     }
     // M22.4: switched off, the copies leave rather than vanish (the front end eases them).
     if (wasOn && !s.showAdjacent && s.adjacentFormed > 0.0f) s.adjacentLeaving = true;
-    return std::string("adjacent ") + (s.showAdjacent ? "on" : "off") + ", rings " +
-           std::to_string(s.adjacentRings);
+    return std::string("adjacent ") + (s.showAdjacent ? "on" : "off");
   }
 
   if (cmd == "wake" || cmd == "handshake") {
@@ -621,7 +618,7 @@ std::string DebugConsole::help() {
          "ripple [<cell>]          play the check ripple from a cell (default: the "
          "royal)\n"
          "seamhover <axis>|off     pin the seam-legend highlight on one axis\n"
-         "adjacent [on|off|1|2|3]  the tiled view: neighbours through glued edges, "
+         "adjacent [on|off|status]  the tiled view: neighbours through glued edges, "
          "arriving from far out\n"
          "script hover <cell> copy <u> <v>  mark a cell and the tiled copy under the "
          "pointer; set adjacent_pick false ignores copies\n"

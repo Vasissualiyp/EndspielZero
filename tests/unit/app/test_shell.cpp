@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 
 #include <catch2/catch_test_macros.hpp>
@@ -458,37 +459,38 @@ TEST_CASE("the Klein square shift can be negative, within its own range", "[unit
   REQUIRE(fine.kleinShift == -3.0f);
 }
 
-TEST_CASE("the tiled view's switch and rings persist; the reveal does not", "[unit][app]") {
-  // M22.3: `adjacent_boards` and `adjacent_rings` are written and read back; the live
-  // reveal `adjacentFormed` is transient, like `geometryFormed`.
+TEST_CASE("the tiled view's switch persists, and an old ring count is dropped (M26.1)",
+          "[unit][app]") {
+  // M22.3 saved `adjacent_boards` and `adjacent_rings`; M26.1 draws one ring, so there is
+  // no ring count to save. The live reveal `adjacentFormed` is transient, like
+  // `geometryFormed`.
   const Settings defaults;
   CHECK_FALSE(defaults.showAdjacent);
-  CHECK(defaults.adjacentRings == 2);
   CHECK(defaults.adjacentPick);  // M22.5: the copies answer the pointer unless told not to
   const auto path = tempSettings("adjacent.conf");
   Settings s;
   s.showAdjacent = true;
-  s.adjacentRings = 3;
   s.adjacentPick = false;
   s.adjacentFormed = 0.4f;
   REQUIRE(s.save(path).has_value());
   const Settings back = Settings::load(path);
   CHECK(back.showAdjacent);
-  CHECK(back.adjacentRings == 3);
   CHECK_FALSE(back.adjacentPick);
   CHECK(back.adjacentFormed == 1.0f);
+  // A settings file from before M26.1 still carries a ring count: it loads (the line is
+  // simply not a setting any more) and the next save writes the file without it.
   {
     std::ofstream out(path);
-    out << "adjacent_boards = true\nadjacent_rings = 9\n";
+    out << "adjacent_boards = true\nadjacent_rings = 3\n";
   }
-  Settings clamped = Settings::load(path);
-  CHECK(clamped.showAdjacent);
-  CHECK(clamped.adjacentRings == 3);
-  {
-    std::ofstream out(path);
-    out << "adjacent_rings = 0\n";
-  }
-  CHECK(Settings::load(path).adjacentRings == 1);
+  const Settings old = Settings::load(path);
+  CHECK(old.showAdjacent);
+  REQUIRE(old.save(path).has_value());
+  std::ifstream in(path);
+  const std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  CHECK(text.find("adjacent_rings") == std::string::npos);
+  CHECK(text.find("adjacent_boards = true") != std::string::npos);
 }
 
 TEST_CASE("a missing settings file means defaults, not an error", "[unit][app]") {

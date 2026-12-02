@@ -140,8 +140,8 @@ Settings Settings::load(const std::filesystem::path& path) {
       s.geometryView = asBool(value);
     else if (key == "adjacent_boards")
       s.showAdjacent = asBool(value);
-    else if (key == "adjacent_rings")
-      s.adjacentRings = asInt(value, s.adjacentRings);
+    // M26.1: `adjacent_rings` from an older file is not a setting any more; it is
+    // skipped like any other unknown key and the next save writes the file without it.
     else if (key == "adjacent_pick")
       s.adjacentPick = asBool(value);
     else if (key == "geometry_evert")
@@ -274,7 +274,6 @@ Result<void> Settings::save(const std::filesystem::path& path) const {
   out << "flat_view = " << boolText(flatView) << '\n';
   out << "geometry_view = " << boolText(geometryView) << '\n';
   out << "adjacent_boards = " << boolText(showAdjacent) << '\n';
-  out << "adjacent_rings = " << adjacentRings << '\n';
   out << "adjacent_pick = " << boolText(adjacentPick) << '\n';
   out << "geometry_evert = " << geometryEvert << '\n';
   out << "geometry_invert = " << boolText(geometryInvert) << '\n';
@@ -338,7 +337,6 @@ void Settings::sanitize() {
   geometryShellSpread = std::clamp(geometryShellSpread, 0.0f, 1.0f);
   // Never fully transparent: a board you cannot see is not a ghost, it is gone.
   geometryGhost = std::clamp(geometryGhost, 0.35f, 1.0f);
-  adjacentRings = std::clamp(adjacentRings, 1, 3);
   adjacentFormed = std::clamp(adjacentFormed, 0.0f, 1.0f);
   kleinTwist = std::clamp(kleinTwist, 0.0f, 6.0f);
   geometryWidth = std::clamp(geometryWidth, 0.4f, 4.0f);

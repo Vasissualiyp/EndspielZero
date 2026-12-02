@@ -156,12 +156,11 @@ struct Settings {
   /// stay opaque; the point is to see them (M17.10).
   float geometryGhost{1.0f};
   /// The tiled view (M22): draw the board's neighbours through its glued edges, on the
-  /// flat and the solid board (never on the shape - `view::adjacentDrawn`). How many
-  /// rings, 1 to 3, and the live reveal 0..1 the arrival animation eases (M22.4). The
-  /// switch (`adjacent_boards`) and the rings (`adjacent_rings`) are saved (M22.3); the
-  /// reveal stays transient like `geometryFormed`.
+  /// flat and the solid board (never on the shape - `view::adjacentDrawn`). The tiled
+  /// view is one ring (M26.1, `view::kAdjacentRings`); the live reveal 0..1 is what the
+  /// arrival animation eases (M22.4). The switch (`adjacent_boards`) is saved; the reveal
+  /// stays transient like `geometryFormed`.
   bool showAdjacent{false};
-  int adjacentRings{2};
   /// Whether the copies answer the pointer (M22.5): hover marks the cell a copy shows and
   /// a click there acts on it. Off ignores them for picking (`adjacent_pick`, saved).
   bool adjacentPick{true};

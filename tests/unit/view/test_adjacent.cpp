@@ -223,8 +223,13 @@ TEST_CASE("the instance budget drops whole outer rings, never a partial one",
   const auto none = fitAdjacent(three, 10, 5);
   REQUIRE(none.size() == 1);
   CHECK(none.front().order == 0);
-  // An 8x8 torus fits three rings at two instances per cell.
-  CHECK(fitAdjacent(three, 2 * 64).size() == 49);
+  // The shipped budget (M26.1) is one ring: an 8x8 torus keeps its eight neighbours and
+  // the outer rings go as whole rings, never part of one.
+  const auto one = fitAdjacent(three, 2 * 64);
+  REQUIRE(one.size() == 9);
+  for (const AdjacentCopy& c : one) CHECK(c.order <= 1);
+  // Given room, the same list keeps all three rings.
+  CHECK(fitAdjacent(three, 2 * 64, 49 * 2 * 64).size() == 49);
 }
 
 TEST_CASE("flat tokens show the source cell's piece at the copy's place", "[unit][view]") {
@@ -488,4 +493,38 @@ TEST_CASE("the far plane reaches every copy all the way out at infinity (M22.6)"
   OrbitCamera cam;
   cam.farZ = 60.0f;
   CHECK(adjacentFarZ(cam, layout(standard.dims, cfg), standard, cfg, 2) == 60.0f);
+}
+
+TEST_CASE("the tiled view draws exactly one ring, and all of it or none (M26.1)",
+          "[unit][view]") {
+  // M26.1: the copies are a projection from the main board, so there is only ever the
+  // ring that touches it - eight neighbours on a torus or a Klein bottle, two on a
+  // cylinder or a Möbius band. No caller chooses.
+  CHECK(kAdjacentRings == 1);
+  struct Glued {
+    const char* name;
+    std::size_t boards;  // the centre plus its ring
+  };
+  for (const Glued& g : {Glued{"cylinder", 3}, Glued{"mobius", 3}, Glued{"torus", 9},
+                         Glued{"klein", 9}, Glued{"atomic_torus", 9}}) {
+    CAPTURE(g.name);
+    const VariantSpec v = test::loadVariant(g.name);
+    const ViewConfig cfg = ViewConfig::forBoard(v.dims);
+    const auto copies = adjacentCopies(v, cfg, kAdjacentRings);
+    REQUIRE(copies.size() == g.boards);
+    for (const AdjacentCopy& c : copies) CHECK(c.order <= 1);
+    CHECK(copies.back().order == 0);
+    // One ring at two instances per cell fits the budget whole: nothing is dropped.
+    const auto fitted = fitAdjacent(copies, 2 * v.dims.cellCount());
+    CHECK(fitted.size() == copies.size());
+  }
+  // One ring costs at most 16 instances per board cell: eight boards, a cell and a piece
+  // each. The budget covers a 128-cell board's ring exactly and drops all of a larger
+  // one's - with one ring, "never part of a ring" is all or nothing.
+  CHECK(kAdjacentMaxInstances == 16u * 128u);
+  const auto ring = copiesOf(test::loadVariant("torus"), 1);
+  CHECK(fitAdjacent(ring, 2 * 128).size() == ring.size());
+  const auto dropped = fitAdjacent(ring, 2 * 129);
+  REQUIRE(dropped.size() == 1);
+  CHECK(dropped.front().order == 0);
 }

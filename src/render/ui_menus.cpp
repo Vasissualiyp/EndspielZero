@@ -1329,12 +1329,9 @@ UiRequest Ui::buildSettings(app::Shell& shell) {
   ImGui::Checkbox("Name the seam colours", &s.showSeamLegend);
   ImGui::EndDisabled();
   ImGui::Checkbox("Show coordinates", &s.showCoordinates);
-  // The tiled view (M22.3): the neighbours of a glued board, fainter each ring. Ignored on
+  // The tiled view (M22.3): the neighbours of a glued board, one ring (M26.1). Ignored on
   // the shape, and on boards with nothing glued to draw.
   ImGui::Checkbox("Show the adjacent boards (glued boards)", &s.showAdjacent);
-  ImGui::BeginDisabled(!s.showAdjacent);
-  ImGui::SliderInt("Adjacent board rings", &s.adjacentRings, 1, 3);
-  ImGui::EndDisabled();
   // M22.5: only offered while the tiled view is on, so Settings with it off is as it was.
   if (s.showAdjacent)
     ImGui::Checkbox("Click and hover through the adjacent boards", &s.adjacentPick);
@@ -1554,8 +1551,7 @@ UiRequest Ui::buildSettings(app::Shell& shell) {
       before.showLastMove != s.showLastMove || before.showCheck != s.showCheck ||
       before.showSeams != s.showSeams || before.showSeamLegend != s.showSeamLegend ||
       before.showCoordinates != s.showCoordinates ||
-      before.showAdjacent != s.showAdjacent || before.adjacentRings != s.adjacentRings ||
-      before.adjacentPick != s.adjacentPick ||
+      before.showAdjacent != s.showAdjacent || before.adjacentPick != s.adjacentPick ||
       before.swapLayerColors != s.swapLayerColors ||
       before.trailerMovePreview != s.trailerMovePreview ||
       before.trailerMorphSpeed != s.trailerMorphSpeed ||

@@ -256,7 +256,6 @@ struct LabGame {
     o.surfaceSlideV = settings.geometrySlideV + settings.geometryAlignOffsetV;
     o.surfaceOnSlab = settings.boardOnSlab;
     o.showAdjacent = view::adjacentDrawn(settings.showAdjacent, false, o.surface);
-    o.adjacentRings = settings.adjacentRings;
     return o;
   }
 

@@ -2299,7 +2299,7 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
                             : 0.0f;
   std::vector<view::AdjacentCopy> copies;
   if (adjacentReveal > 0.0f)
-    copies = view::fitAdjacent(view::adjacentCopies(v, cfg, options_.adjacentRings),
+    copies = view::fitAdjacent(view::adjacentCopies(v, cfg, view::kAdjacentRings),
                                2 * placements.size());
   // Which drawn axes now lead somewhere: their glued rails fade under the copies.
   std::array<bool, 3> copiedAxis{};

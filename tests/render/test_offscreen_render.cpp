@@ -1333,7 +1333,6 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
 
   BoardOptions on = renderer.options();
   on.showAdjacent = true;
-  on.adjacentRings = 1;
   on.adjacentAmount = 1.0f;
 
   SECTION("off, or at amount zero, the instance list is bit-identical to today's") {
@@ -1469,41 +1468,35 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     CHECK(sameInstances(set.instances, centreOnly.instances));
   }
 
-  SECTION("alpha falls with the order and is one only on the centre, rings 1 to 3") {
-    for (int rings = 1; rings <= 3; ++rings) {
-      CAPTURE(rings);
-      on.adjacentRings = rings;
-      renderer.setOptions(on);
-      const InstanceSet set = renderer.buildInstances(snap, t.cfg, &t.seams);
-      for (const Instance& in : set.instances) CHECK(in.color[3] == 1.0f);
-      std::map<int, float> alphaOf;
-      for (std::size_t i = 0; i < set.adjacent.size(); ++i) {
-        const int order = set.adjacentCells[i].order;
+  SECTION("one ring: every copy is translucent and the centre alone is opaque (M26.1)") {
+    renderer.setOptions(on);
+    const InstanceSet set = renderer.buildInstances(snap, t.cfg, &t.seams);
+    for (const Instance& in : set.instances) CHECK(in.color[3] == 1.0f);
+    int copies = 0;
+    const auto& cellBatch =
+        set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
+    for (std::uint32_t i = 0; i < cellBatch.count; ++i) {
+      const int order = set.adjacentCells[cellBatch.first + i].order;
+      if (order == 0) continue;
+      // The tiled view draws the ring that touches the board and nothing beyond it.
+      CHECK(order == 1);
+      CHECK(set.adjacent[cellBatch.first + i].color[3] == view::adjacentAlpha(order));
+      ++copies;
+    }
+    CHECK(copies == static_cast<int>(8 * cells));
+    // Farthest first within each batch: the blended pass draws back to front.
+    for (const auto& batch : set.adjacentBatches) {
+      int last = 255;
+      for (std::uint32_t i = 0; i < batch.count; ++i) {
+        const int order = set.adjacentCells[batch.first + i].order;
         if (order == 0) continue;
-        CHECK(set.adjacent[i].color[3] < 1.0f);
-        const auto it = alphaOf.find(order);
-        if (it == alphaOf.end())
-          alphaOf[order] = set.adjacent[i].color[3];
-        else
-          CHECK(it->second == set.adjacent[i].color[3]);
-      }
-      REQUIRE(alphaOf.size() == static_cast<std::size_t>(rings));
-      for (int r = 2; r <= rings; ++r) CHECK(alphaOf[r] < alphaOf[r - 1]);
-      // Farthest first within each batch: the blended pass draws back to front.
-      for (const auto& batch : set.adjacentBatches) {
-        int last = 255;
-        for (std::uint32_t i = 0; i < batch.count; ++i) {
-          const int order = set.adjacentCells[batch.first + i].order;
-          if (order == 0) continue;
-          CHECK(order <= last);
-          last = order;
-        }
+        CHECK(order <= last);
+        last = order;
       }
     }
   }
 
-  SECTION("mid-arrival the copies are farther out and fainter, the outer ring behind (M22.4)") {
-    on.adjacentRings = 2;
+  SECTION("mid-arrival the copies are farther out and fainter (M22.4)") {
     renderer.setOptions(on);
     const InstanceSet home = renderer.buildInstances(snap, t.cfg, &t.seams);
     BoardOptions mid = on;
@@ -1541,8 +1534,6 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       }
     }
     CHECK(ring1 == static_cast<int>(8 * cells));
-    // Ring 2 starts later: at this amount it has less of its own reveal than ring 1.
-    CHECK(view::adjacentReveal(0.5f, 2) < view::adjacentReveal(0.5f, 1));
   }
 
   SECTION("every glued 2-D board copies whole boards: cells and pieces") {
