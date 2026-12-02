@@ -255,6 +255,9 @@ inline constexpr float kLabStageGrow = 1.35f;
 struct RigFlight {
   bool deploy{true};
   float age{0}, lock{0}, shutdown{0};
+  /// M26.2: the stow's views-fold before the shutdown; the camera holds the game camera
+  /// through it, watching the shape flatten and the copies leave, before it backs off.
+  float fold{0};
 };
 /// The flight from the lab's station camera `lab` to `game` (deploy) or back (stow), in
 /// board space. The eye rides `view::blendCamera` with `rigEase`; the aim watches the

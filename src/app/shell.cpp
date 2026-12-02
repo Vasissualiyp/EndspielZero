@@ -382,6 +382,18 @@ Result<void> Shell::startGame(const std::string& variantName) {
   currentVariant_ = variantName;
   boardReal_ = true;
   settings_.lastVariant = variantName;
+  // M26.2: a board always arrives flat. The shape view and the tiled view used to stay
+  // on in the settings file, so a board could come out of the rack already formed (or
+  // tiled) by itself. Every game start - new game, a loaded game, a restart, a variant
+  // change, the console - lands with both off, until the player presses SHAPE or ADJ.
+  settings_.geometryView = false;
+  settings_.geometryFormed = 0.0f;
+  settings_.showAdjacent = false;
+  // The tiled view's reveal is invisible with the switch off; keeping it at the settled 1
+  // is the shipped default (an `--adjacent` capture draws arrived copies), and a fresh
+  // press of ADJ restarts the arrival from the main board's edge anyway.
+  settings_.adjacentFormed = 1.0f;
+  settings_.adjacentLeaving = false;
   message_.clear();
   applySettings();
   screen_ = Screen::Game;

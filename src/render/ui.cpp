@@ -34,6 +34,7 @@
 #include "view/adjacent.hpp"
 #include "view/hud_fx.hpp"
 #include "view/piece_tint.hpp"
+#include "view/rig_deploy.hpp"
 #include "view/seams.hpp"
 
 namespace cb::render {
@@ -1000,6 +1001,7 @@ std::optional<Ui::RigMove> Ui::rigMove() const noexcept {
                  total,
                  calm ? 0.f : rigLock_,
                  calm ? 0.f : rigShutdown_,
+                 calm ? 0.f : rigStowFold_,
                  enter_ >= 1,
                  rigFrom_};
 }
@@ -2047,7 +2049,8 @@ UiRequest Ui::build(app::Shell& shell, float fps) {
     // The lab's game moves (M24.5): the slabs travel, so the clock runs their length.
     if (lastScreen_ >= 0) rigFrom_ = static_cast<app::Screen>(lastScreen_);
     rigCalmSeconds_.reset();
-    // M25.7: a board that never left the rack has nothing to stow; the menu is just there.
+    // M25.7: a board that never left the rack has nothing to stow; the menu is just
+    // there.
     if (rigUnreal_ && move_ == app::ScreenMove::GameToMenu) move_ = app::ScreenMove::Cut;
     if (rigEnabled_ && move_ == app::ScreenMove::MenuToGame) {
       move_ = app::ScreenMove::Deploy;
@@ -2057,7 +2060,31 @@ UiRequest Ui::build(app::Shell& shell, float fps) {
       if (rigCalmTiming_) rigCalmSeconds_ = rigCalmTiming_->deploy;
     } else if (rigEnabled_ && move_ == app::ScreenMove::GameToMenu) {
       move_ = app::ScreenMove::Stow;
-      rigShutdown_ = rigStowShutdown_;
+      // M26.2: a board that is going home folds its views first. The tiled view and the
+      // shape are switched off here - the one place the stow is requested, so every way
+      // of leaving (menu, pause menu, result panel, console, a finished game) folds the
+      // same way - and their own leave animations play before the shutdown and the
+      // slabs: the fold is their length. With neither drawn it is 0, so a leave with
+      // nothing to fold keeps exactly the timing it had.
+      app::Settings& st = shell.settings();
+      const bool formed = st.geometryView || st.geometryFormed > 1e-4f;
+      const app::Session* session = shell.session();
+      const bool copiesExist =
+          session != nullptr &&
+          !view::adjacentCopies(session->variant(), session->viewConfig(),
+                                view::kAdjacentRings)
+               .empty();
+      const bool adjacent =
+          copiesExist && view::adjacentDrawn(st.showAdjacent, st.adjacentLeaving, formed);
+      const bool calmMove = intensity_ < .5f || rigCalmTiming_.has_value();
+      rigStowFold_ =
+          calmMove ? 0.f : view::stowFoldSeconds(formed, adjacent, st.geometryFormSpeed);
+      if (st.showAdjacent) {
+        st.showAdjacent = false;
+        if (st.adjacentFormed > 0.f) st.adjacentLeaving = true;
+      }
+      st.geometryView = false;
+      rigShutdown_ = rigStowFold_ + rigStowShutdown_;
       rigLock_ = rigShutdown_ + std::max(rigStowTravel_, app::kStowFlightMinSeconds);
       rigTotal_ = rigLock_ + app::kStowMenuSeconds;
       if (rigCalmTiming_) rigCalmSeconds_ = rigCalmTiming_->stow;
@@ -2891,7 +2918,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   // above must keep the button count it was measured for.
   const bool offInitialView = v.dims.dims() > 2 && !session.atInitialView();
   // The ADJ button's state (M22.3), sampled with the layout for the same reason: its
-  // presence is a property of the variant, its lit/greyed state is read where it is drawn.
+  // presence is a property of the variant, its lit/greyed state is read where it is
+  // drawn.
   const AdjacentButton adjacentBtn = adjacentButton(
       shell.settings(), session.flatView(), hasPlaySurface(v),
       !view::adjacentCopies(v, session.viewConfig(), view::kAdjacentRings).empty());
@@ -3194,9 +3222,9 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       }
       request.settingsChanged = true;
     }
-    // The tiled view (M22.3): the board's neighbours through its glued edges. Offered only
-    // where there are some; live in 2D and 3D, greyed while the shape stands in for the
-    // board (a shape is already cyclic). Cold, like SHAPE: a view, not a move.
+    // The tiled view (M22.3): the board's neighbours through its glued edges. Offered
+    // only where there are some; live in 2D and 3D, greyed while the shape stands in for
+    // the board (a shape is already cyclic). Cold, like SHAPE: a view, not a move.
     if (adjacentBtn.offered) {
       ImGui::SameLine();
       // The neural interface (M25.1) draws a cold label in `rift` whether lit or not, so

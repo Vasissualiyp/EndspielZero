@@ -6,6 +6,7 @@
 #include <numbers>
 #include <random>
 
+#include "view/adjacent.hpp"
 #include "view/rig_deploy.hpp"
 
 using namespace cb;
@@ -633,10 +634,13 @@ TEST_CASE("the shape forms only on locked slabs (M25.3)", "[unit][view][rig][wei
   CHECK(stowFormGate(kRigUnformSeconds, 1) == 0);
   CHECK(stowFormGate(99, 1) == 0);
   CHECK(stowFormGate(0, .3f) == 0);
+  // M26.2: the lead is the views' fold, then the shutdown (nothing to fold: just the
+  // shutdown).
+  CHECK(stowFoldSeconds(false, false, 1) == 0.0f);
   CHECK(stowLead(1.0f, false) == 1.0f);
   CHECK(stowLead(0.0f, false) == 0.0f);
   CHECK(stowLead(0.0f, true) == kRigUnformSeconds);
-  CHECK(stowLead(1.0f, true) == std::max(1.0f, kRigUnformSeconds));
+  CHECK(stowLead(1.0f, true) == kRigUnformSeconds + 1.0f);
   // Relayout: unform over the lead, flat while the slabs move, form again after.
   const float lead = kRigUnformSeconds, move = 2;
   CHECK(relayoutFormGate(0, lead, move, 1) == 1);
@@ -645,4 +649,40 @@ TEST_CASE("the shape forms only on locked slabs (M25.3)", "[unit][view][rig][wei
   CHECK(relayoutFormGate(lead + move + kRigFormSeconds, lead, move, 1) == 1);
   CHECK(relayoutFormGate(.5f, lead, move, .3f) == 1);
   CHECK(relayoutFormGate(.5f, 0, move, 1) == 0);
+}
+
+TEST_CASE("the views fold before the board goes home (M26.2)",
+          "[unit][view][rig][fold]") {
+  // A stow with nothing to fold is exactly as long as it was: no added delay.
+  CHECK(stowFoldSeconds(false, false, 1) == 0.0f);
+  CHECK(stowLead(1.0f, false, false, 1) == 1.0f);
+  CHECK(stowLead(0.0f, false, false, 1) == 0.0f);
+  // The shape's own unform is the fold: a formed board never starts its shutdown or
+  // moves a slab until it is flat again.
+  CHECK(stowFoldSeconds(true, false, 1) == kRigUnformSeconds);
+  CHECK(stowLead(1.0f, true, false, 1) == kRigUnformSeconds + 1.0f);
+  // The tiled view's leave is its reveal's own travel time (advanceFormMorph at
+  // geometryFormSpeed): half a second at the shipped speed, longer when eased slower.
+  CHECK(adjacentLeaveSeconds(1.0f) == Approx(0.5f));
+  CHECK(adjacentLeaveSeconds(0.5f) == Approx(1.0f));
+  CHECK(adjacentLeaveSeconds(2.0f) == Approx(0.25f));
+  CHECK(stowFoldSeconds(false, true, 1) == Approx(adjacentLeaveSeconds(1)));
+  CHECK(stowFoldSeconds(false, true, .5f) == Approx(1.0f));
+  // Both on (a saved state): the longer leave wins, so each finishes before the stow.
+  CHECK(stowFoldSeconds(true, true, 1) == Approx(kRigUnformSeconds));
+  CHECK(stowFoldSeconds(true, true, .25f) == Approx(adjacentLeaveSeconds(.25f)));
+  // The shutdown starts exactly at the end of the fold and runs over its own length.
+  const float fold = kRigUnformSeconds, shutdown = 1.0f;
+  const float lead = stowLead(shutdown, true, false, 1);
+  CHECK(lead == Approx(fold + shutdown));
+  CHECK_FALSE(stowShutdownProgress(0.0f, fold, lead, shutdown).has_value());
+  CHECK_FALSE(stowShutdownProgress(fold - 1e-3f, fold, lead, shutdown).has_value());
+  REQUIRE(stowShutdownProgress(fold, fold, lead, shutdown).has_value());
+  CHECK(*stowShutdownProgress(fold, fold, lead, shutdown) == 0.0f);
+  CHECK(*stowShutdownProgress(fold + .5f, fold, lead, shutdown) == Approx(.5f));
+  CHECK(*stowShutdownProgress(lead, fold, lead, shutdown) == 1.0f);
+  CHECK(*stowShutdownProgress(99.0f, fold, lead, shutdown) == 1.0f);
+  // A finished game has no shutdown at all; neither has one whose fx is switched off.
+  CHECK_FALSE(stowShutdownProgress(fold, fold, fold, 0.0f).has_value());
+  CHECK_FALSE(stowShutdownProgress(0.0f, 0.0f, 0.0f, 0.0f).has_value());
 }

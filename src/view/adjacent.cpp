@@ -165,6 +165,12 @@ AdjacentReveal advanceAdjacentReveal(AdjacentReveal r, bool on, float dt,
   return r;
 }
 
+float adjacentLeaveSeconds(float formSpeed) noexcept {
+  // The reveal travels one unit in 1 / (kFormMorphRate * formSpeed) seconds
+  // (`advanceFormMorph`), so that is exactly how long 1 -> 0 takes.
+  return 1.0f / (kFormMorphRate * std::max(formSpeed, 0.01f));
+}
+
 float adjacentFarZ(const OrbitCamera& cam, const std::vector<Placement>& central,
                    const VariantSpec& v, const ViewConfig& cfg, int rings) {
   // A cell is a unit apart from its neighbour and a piece stands about two tall, so two
@@ -187,10 +193,9 @@ std::vector<AdjacentCopy> fitAdjacent(std::vector<AdjacentCopy> copies,
   int keep = 0;
   for (const AdjacentCopy& c : copies) keep = std::max(keep, static_cast<int>(c.order));
   const auto boards = [&](int rings) {
-    return static_cast<std::size_t>(
-        std::count_if(copies.begin(), copies.end(), [&](const AdjacentCopy& c) {
-          return c.order >= 1 && c.order <= rings;
-        }));
+    return static_cast<std::size_t>(std::count_if(
+        copies.begin(), copies.end(),
+        [&](const AdjacentCopy& c) { return c.order >= 1 && c.order <= rings; }));
   };
   while (keep > 0 && boards(keep) * perBoard > maxInstances) --keep;
   std::erase_if(copies, [&](const AdjacentCopy& c) { return c.order > keep; });

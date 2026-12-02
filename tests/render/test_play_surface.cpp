@@ -866,10 +866,10 @@ TEST_CASE("picking a three- and four-dimensional shape finds the tile", "[render
 
 TEST_CASE("the camera reframes on the shape when the variant changes under it",
           "[render]") {
-  // M17.14: `geometryView` is sticky across `Shell::startGame` (never reset), so a
-  // one-shot "did the toggle flip" check misses a variant switch that happens while it is
-  // already on - the camera is left on the previous variant's shape, or the new variant's
-  // flat board. Framing unconditionally on the load fixes it.
+  // M17.14: the camera is reframed whenever the variant changes while a surface is on, so
+  // a variant switch cannot leave it on the previous variant's shape, or on the new
+  // variant's flat board. (Since M26.2 a game start arrives flat, but the framing rule is
+  // the same whenever a surface is shown.)
   auto open = [](const char* name) {
     auto s = app::Session::create(test::loadVariant(name));
     REQUIRE(s.has_value());

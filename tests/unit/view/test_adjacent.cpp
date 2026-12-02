@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The tiled view draws a board's neighbours through its glued edges. These tests pin the one
-// thing that makes the picture honest: what a copy shows across an edge is what the engine
-// says is across that edge.
+// The tiled view draws a board's neighbours through its glued edges. These tests pin the
+// one thing that makes the picture honest: what a copy shows across an edge is what the
+// engine says is across that edge.
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "support/variants.hpp"
@@ -141,7 +142,8 @@ TEST_CASE("copyPlacement shifts by the board's own extent and shows the source c
 TEST_CASE("the picture and the engine agree about what is across an edge",
           "[property][view]") {
   int checked = 0;
-  for (const auto& entry : std::filesystem::directory_iterator(test::repoRoot() / "variants")) {
+  for (const auto& entry :
+       std::filesystem::directory_iterator(test::repoRoot() / "variants")) {
     if (entry.path().extension() != ".toml") continue;
     const VariantSpec v = test::loadVariant(entry.path().stem().string());
     const ViewConfig cfg = ViewConfig::forBoard(v.dims);
@@ -152,7 +154,8 @@ TEST_CASE("the picture and the engine agree about what is across an edge",
     const DimSpec& d = v.dims;
     for (CellId cell = 0; cell < d.cellCount(); ++cell) {
       const Coord c = d.toCoord(cell);
-      // Every one-cell step, orthogonal and diagonal, that leaves the board on a drawn axis.
+      // Every one-cell step, orthogonal and diagonal, that leaves the board on a drawn
+      // axis.
       for (int du = -1; du <= 1; ++du) {
         for (int dv = -1; dv <= 1; ++dv) {
           if (du == 0 && dv == 0) continue;
@@ -186,8 +189,8 @@ TEST_CASE("the picture and the engine agree about what is across an edge",
   CHECK(checked >= 4);
 }
 
-// M22.2: the drawing's shared rules - the fade by order, the instance budget, and the flat
-// tokens - are pure here so the 3-D board and the flat tokens cannot disagree.
+// M22.2: the drawing's shared rules - the fade by order, the instance budget, and the
+// flat tokens - are pure here so the 3-D board and the flat tokens cannot disagree.
 
 TEST_CASE("a copy is fainter the higher its order, and only the centre is opaque",
           "[unit][view]") {
@@ -232,7 +235,8 @@ TEST_CASE("the instance budget drops whole outer rings, never a partial one",
   CHECK(fitAdjacent(three, 2 * 64, 49 * 2 * 64).size() == 49);
 }
 
-TEST_CASE("flat tokens show the source cell's piece at the copy's place", "[unit][view]") {
+TEST_CASE("flat tokens show the source cell's piece at the copy's place",
+          "[unit][view]") {
   const VariantSpec v = test::loadVariant("mobius");
   const Position pos = Position::startPosition(v);
   const PositionView snap = PositionView::capture(pos);
@@ -253,7 +257,8 @@ TEST_CASE("flat tokens show the source cell's piece at the copy's place", "[unit
     CHECK_FALSE(t.piece.empty());
   }
   // Farthest first, so translucent tokens layer back to front.
-  for (std::size_t i = 1; i < tokens.size(); ++i) CHECK(tokens[i - 1].order >= tokens[i].order);
+  for (std::size_t i = 1; i < tokens.size(); ++i)
+    CHECK(tokens[i - 1].order >= tokens[i].order);
   // Each token stands where copyPlacement puts its copy-local cell.
   const AdjacentCopy* right = find(copies, 1, 0);
   REQUIRE(right != nullptr);
@@ -261,9 +266,10 @@ TEST_CASE("flat tokens show the source cell's piece at the copy's place", "[unit
   for (const Placement& pl : central) {
     const Placement at = copyPlacement(*right, pl, v, cfg);
     if (snap.at(at.cell).empty()) continue;
-    const bool found = std::any_of(tokens.begin(), tokens.end(), [&](const AdjacentToken& t) {
-      return t.at.x == at.x && t.at.y == at.y && t.at.cell == at.cell;
-    });
+    const bool found =
+        std::any_of(tokens.begin(), tokens.end(), [&](const AdjacentToken& t) {
+          return t.at.x == at.x && t.at.y == at.y && t.at.cell == at.cell;
+        });
     CHECK(found);
     ++onRight;
   }
@@ -277,7 +283,8 @@ TEST_CASE("flat tokens show the source cell's piece at the copy's place", "[unit
   CHECK(adjacentTokens(snap, copies, central, cfg, 0.0f).empty());
   const CellId moving = central.front().cell;
   REQUIRE_FALSE(snap.at(moving).empty());
-  CHECK(adjacentTokens(snap, copies, central, cfg, 1.0f, moving).size() == 4 * (occupied - 1));
+  CHECK(adjacentTokens(snap, copies, central, cfg, 1.0f, moving).size() ==
+        4 * (occupied - 1));
 }
 
 // M22.4 the arrival: the copies come in from "infinity" as one eased number grows.
@@ -327,7 +334,8 @@ TEST_CASE("an arriving copy fades in to its ring's alpha and dims as it merges",
   CHECK(std::abs(adjacentAlpha(3) - 0.29f) < 0.005f);
 }
 
-TEST_CASE("an outer ring never starts arriving before the ring inside it", "[unit][view]") {
+TEST_CASE("an outer ring never starts arriving before the ring inside it",
+          "[unit][view]") {
   for (int order = 1; order < 3; ++order) {
     CAPTURE(order);
     float startInner = -1.0f;
@@ -398,7 +406,8 @@ TEST_CASE("arriving flat tokens follow their copy in and fade with it", "[unit][
   for (std::size_t i = 1; i < mid.size(); ++i) CHECK(mid[i - 1].order >= mid[i].order);
 }
 
-TEST_CASE("the reveal eases in on switch-on and out again on switch-off", "[unit][view]") {
+TEST_CASE("the reveal eases in on switch-on and out again on switch-off",
+          "[unit][view]") {
   constexpr float kDt = 1.0f / 60.0f;
   // Launched with the switch already on: arrived, no replay.
   AdjacentReveal r{1.0f, false, true};
@@ -527,4 +536,18 @@ TEST_CASE("the tiled view draws exactly one ring, and all of it or none (M26.1)"
   const auto dropped = fitAdjacent(ring, 2 * 129);
   REQUIRE(dropped.size() == 1);
   CHECK(dropped.front().order == 0);
+}
+
+TEST_CASE("the tiled view's leave has a stated length (M26.2)", "[unit][view]") {
+  // The copies leave at the pace their reveal eases (`advanceFormMorph`: one unit of
+  // reveal per `kFormMorphRate * formSpeed` seconds), so a stow can wait exactly that
+  // long before the board goes home. Half a second at the shipped speed.
+  CHECK(adjacentLeaveSeconds(1.0f) == Catch::Approx(0.5f));
+  CHECK(adjacentLeaveSeconds(2.0f) == Catch::Approx(0.25f));
+  CHECK(adjacentLeaveSeconds(0.25f) == Catch::Approx(2.0f));
+  CHECK(adjacentLeaveSeconds(4.0f) < adjacentLeaveSeconds(1.0f));
+  // A zero or negative speed is the engine's clamp away from a divide by zero, not an
+  // infinite wait.
+  CHECK(std::isfinite(adjacentLeaveSeconds(0.0f)));
+  CHECK(adjacentLeaveSeconds(0.0f) > 0.0f);
 }

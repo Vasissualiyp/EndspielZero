@@ -808,10 +808,9 @@ void configureRigMoves(render::Ui& ui, const app::Shell& shell) {
   const int groups = layout ? layout->slots : 1;
   gStowFxShutdown =
       on && shell.session()->endEvent().has_value() ? 0.0f : app::kStowShutdownSeconds;
-  const bool formed =
-      on && optionsFor(shell, -1).surface && shell.settings().geometryFormed > 1e-4f;
-  ui.setRigMoves(layout != nullptr, view::deployLastLock(groups),
-                 view::stowLead(gStowFxShutdown, formed),
+  // M26.2: the views' fold is part of the stow itself (the interface adds it in front of
+  // the shutdown, from the settings as they are when the leave is requested).
+  ui.setRigMoves(layout != nullptr, view::deployLastLock(groups), gStowFxShutdown,
                  view::stowTravelSeconds(groups));
 }
 
@@ -874,12 +873,12 @@ std::optional<float> deployBootAge(float deployAge, float lock) {
 }
 
 /// The stow's compressed shutdown, 0..1; a finished game is already dark (no hold fx).
-/// It runs over the board's own shutdown, not the stow's whole lead (M25.3).
+/// It runs over the board's own shutdown, not the stow's whole lead (M25.3), and starts
+/// only once the views have folded (M26.2).
 std::optional<float> stowShutdown(const RigFrame& rig) {
-  if (!rig.is(app::ScreenMove::Stow) || rig.move->shutdown <= 0 || gStowFxShutdown <= 0)
-    return std::nullopt;
-  return std::clamp(rig.move->age / std::min(gStowFxShutdown, rig.move->shutdown), 0.0f,
-                    1.0f);
+  if (!rig.is(app::ScreenMove::Stow)) return std::nullopt;
+  return view::stowShutdownProgress(rig.move->age, rig.move->fold, rig.move->shutdown,
+                                    gStowFxShutdown);
 }
 
 /// M25.3: a slab leaves and enters the rack only as a flat screen. The share of the
@@ -932,6 +931,7 @@ view::OrbitCamera rigFlightCamera(const RigFrame& rig, const view::OrbitCamera& 
   f.age = m.age;
   f.lock = m.lock;
   f.shutdown = m.shutdown;
+  f.fold = m.fold;
   return render::rigFlightCamera(*rig.layout, rig.poses, f, game, lab);
 }
 
@@ -4637,9 +4637,9 @@ int main(int argc, char** argv) {
     if (!request.loadVariant.empty()) {
       (void)shell->startGame(request.loadVariant);
       renderer->setOptions(optionsFor(*shell));
-      // A new variant is a new shape, and `geometryView` is sticky across the load, so
-      // frame unconditionally - a one-shot "did the toggle flip" check would miss this
-      // and leave the camera on the previous variant's shape, or the new one's flat board
+      // A new variant arrives flat (M26.2 clears the shape when the game starts), so the
+      // camera is put round the flat board unconditionally - a one-shot "did the toggle
+      // flip" check would miss the load and leave it on the previous variant's framing
       // (M17.14). Set `wasSurface` too so the toggle check below does not re-fire.
       frameBoard(*shell);
       wasSurface = optionsFor(*shell).surface;

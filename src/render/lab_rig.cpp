@@ -1163,13 +1163,15 @@ view::OrbitCamera flightOf(const RigLayout& layout,
         aim);
   }
   if (m.age >= m.lock) return lab;
-  // First back off the game camera, clear of the slabs' lift columns, over the shutdown
-  // and the slabs' unclamp (M24.9).
+  // M26.2: hold the game camera while the views fold, then back off the game camera,
+  // clear of the slabs' lift columns, over the shutdown and the slabs' unclamp (M24.9).
+  const float t = std::max(0.0f, m.age - m.fold);
+  const float back = std::max(0.0f, m.shutdown - m.fold);
   const auto start =
       view::blendCamera(game, clearOfLifts(layout, game),
-                        view::rigEase(m.age / (m.shutdown + kFlightSettleSeconds * .5f)));
-  if (m.age <= m.shutdown) return start;
-  const float u = m.age - m.shutdown, span = m.lock - m.shutdown;
+                        view::rigEase(t / (back + kFlightSettleSeconds * .5f)));
+  if (t <= back) return start;
+  const float u = t - back, span = m.lock - m.shutdown;
   const auto slab = layout.groups.back().slabs.front();
   // Onto the slab as it leaves its mast, off it once it is tilting into its bay.
   const float inBay = view::stowTravelSeconds(layout.slots) -

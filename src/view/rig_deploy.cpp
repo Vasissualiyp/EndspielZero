@@ -7,6 +7,7 @@
 #include <numbers>
 #include <tuple>
 
+#include "view/adjacent.hpp"
 #include "view/rig_move.hpp"
 
 namespace cb::view {
@@ -445,8 +446,21 @@ float stowFormGate(float age, float intensity) noexcept {
   return 1 - ramp(age, kRigUnformSeconds);
 }
 
-float stowLead(float shutdown, bool formed) noexcept {
-  return formed ? std::max(shutdown, kRigUnformSeconds) : shutdown;
+float stowLead(float shutdown, bool formed, bool adjacent, float formSpeed) noexcept {
+  return stowFoldSeconds(formed, adjacent, formSpeed) + shutdown;
+}
+
+float stowFoldSeconds(bool formed, bool adjacent, float formSpeed) noexcept {
+  const float shape = formed ? kRigUnformSeconds : 0.0f;
+  const float copies = adjacent ? adjacentLeaveSeconds(formSpeed) : 0.0f;
+  return std::max(shape, copies);
+}
+
+std::optional<float> stowShutdownProgress(float age, float fold, float lead,
+                                          float seconds) noexcept {
+  const float span = std::min(seconds, lead - fold);
+  if (!(span > 0.0f) || age < fold) return std::nullopt;
+  return std::clamp((age - fold) / span, 0.0f, 1.0f);
 }
 
 float relayoutFormGate(float age, float lead, float seconds, float intensity) noexcept {

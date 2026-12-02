@@ -138,11 +138,11 @@ struct ViewModeButton {
 [[nodiscard]] ViewModeButton viewModeButton(const app::Settings& settings, bool flatView,
                                             bool surfaceAvailable) noexcept;
 
-/// The ADJ button of the game dock (M22.3): the tiled view's switch. Offered only where the
-/// variant has neighbours to draw (`copiesExist`: `view::adjacentCopies` is non-empty);
-/// lit while the switch is on and actually drawn; live in 2D and 3D, greyed only while the
-/// shape stands in for the board (the same predicate as `view::adjacentDrawn`). A free
-/// function so the branch is testable with no device.
+/// The ADJ button of the game dock (M22.3): the tiled view's switch. Offered only where
+/// the variant has neighbours to draw (`copiesExist`: `view::adjacentCopies` is
+/// non-empty); lit while the switch is on and actually drawn; live in 2D and 3D, greyed
+/// only while the shape stands in for the board (the same predicate as
+/// `view::adjacentDrawn`). A free function so the branch is testable with no device.
 struct AdjacentButton {
   bool offered;
   bool enabled;
@@ -365,6 +365,10 @@ class Ui {
   struct RigMove {
     app::ScreenMove move;
     float age, total, lock, shutdown;
+    /// M26.2: seconds at the move's start spent folding the tiled view and the shape
+    /// before the shutdown begins. 0 when there is nothing to fold, so the move is
+    /// exactly as long as it was.
+    float fold;
     bool done;
     app::Screen from;  ///< the screen the move left (a deploy flies from its station)
   };
@@ -400,6 +404,8 @@ class Ui {
   bool rigEnabled_{false}, rigUnreal_{false};
   float rigDeployLock_{1.62f}, rigStowShutdown_{0}, rigStowTravel_{1.42f};
   float rigTotal_{0}, rigLock_{0}, rigShutdown_{0};
+  /// M26.2: this stow's views-fold, fixed when the move starts.
+  float rigStowFold_{0};
   std::optional<CalmRigTiming> rigCalmTiming_;
   std::optional<float> rigCalmSeconds_;  ///< snapshotted when this move starts
   app::Screen rigFrom_{app::Screen::MainMenu};

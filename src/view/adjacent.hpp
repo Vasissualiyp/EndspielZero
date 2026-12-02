@@ -13,17 +13,18 @@
 namespace cb::view {
 
 /// M22.1 the tiled view. A glued board's neighbours, seen through its edges, as a pure
-/// function of the variant: no clock, no renderer, nothing that enters a game file. A copy
-/// is a *view* of the same position, never a second game.
+/// function of the variant: no clock, no renderer, nothing that enters a game file. A
+/// copy is a *view* of the same position, never a second game.
 
 /// One board in the tiling.
 struct AdjacentCopy {
-  std::int8_t stepU{0};     ///< which neighbour: -R..+R along the first drawn axis
-  std::int8_t stepV{0};     ///< ... and along the second
-  std::uint8_t order{0};    ///< ring distance max(|stepU|, |stepV|); 0 is the centre
+  std::int8_t stepU{0};   ///< which neighbour: -R..+R along the first drawn axis
+  std::int8_t stepV{0};   ///< ... and along the second
+  std::uint8_t order{0};  ///< ring distance max(|stepU|, |stepV|); 0 is the centre
   /// Maps a copy-local coordinate (the cell's index within the copy as drawn) to the
   /// coordinate of the central-board cell it shows. Identity for the centre. It is the
-  /// face transforms of the seams crossed, composed in the order crossed (file, then rank).
+  /// face transforms of the seams crossed, composed in the order crossed (file, then
+  /// rank).
   Transform viaSeams;
 };
 
@@ -41,8 +42,9 @@ struct AdjacentCopy {
 /// ring is more projector than the board has. Every caller passes this.
 inline constexpr int kAdjacentRings = 1;
 
-/// Where a copy's cell is drawn: `central`'s placement (the copy-local cell) shifted by the
-/// board's own extent along each stepped axis, naming the central-board cell it shows.
+/// Where a copy's cell is drawn: `central`'s placement (the copy-local cell) shifted by
+/// the board's own extent along each stepped axis, naming the central-board cell it
+/// shows.
 [[nodiscard]] Placement copyPlacement(const AdjacentCopy& copy, const Placement& central,
                                       const VariantSpec& v, const ViewConfig& cfg);
 
@@ -69,10 +71,10 @@ inline constexpr float kAdjacentFalloff = 0.58f;
 inline constexpr float kAdjacentDim = 0.35f;
 /// The most copy instances one frame may draw. One ring is at most eight boards (the
 /// torus and the Klein bottle) at two instances per cell, so the ring costs 16 instances
-/// per board cell; the budget covers a ring of any 2-D board up to 128 cells (2048). Every
-/// shipped glued board is 8x8 (1024), so none loses its ring; a larger board drops the
-/// whole ring at once - with one ring, "drop whole rings, never part of one" is all or
-/// nothing (M26.1).
+/// per board cell; the budget covers a ring of any 2-D board up to 128 cells (2048).
+/// Every shipped glued board is 8x8 (1024), so none loses its ring; a larger board drops
+/// the whole ring at once - with one ring, "drop whole rings, never part of one" is all
+/// or nothing (M26.1).
 inline constexpr std::size_t kAdjacentMaxInstances = 16 * 128;
 
 /// A copy's opacity by its ring: 1 for the centre, `kAdjacentAlpha *
@@ -132,11 +134,18 @@ struct AdjacentReveal {
 [[nodiscard]] AdjacentReveal advanceAdjacentReveal(AdjacentReveal r, bool on, float dt,
                                                    float formSpeed) noexcept;
 
-/// The far plane `cam` needs so that every copy within `rings` stays inside it all the way
-/// out at `kAdjacentFar` boards (M22.4/M22.6): the camera's own `farZ`, or more - the
+/// M26.2: how long the copies take to leave once the switch goes off, at the pace their
+/// reveal eases (`advanceFormMorph`: one unit of reveal per `kFormMorphRate * formSpeed`
+/// seconds). Half a second at the shipped speed. A stow waits this long (when the copies
+/// are drawn) before the board shuts down.
+[[nodiscard]] float adjacentLeaveSeconds(float formSpeed) noexcept;
+
+/// The far plane `cam` needs so that every copy within `rings` stays inside it all the
+/// way out at `kAdjacentFar` boards (M22.4/M22.6): the camera's own `farZ`, or more - the
 /// farthest copy cell from the eye, with room for a piece standing on it. Unchanged where
 /// the variant has no copies.
-[[nodiscard]] float adjacentFarZ(const OrbitCamera& cam, const std::vector<Placement>& central,
+[[nodiscard]] float adjacentFarZ(const OrbitCamera& cam,
+                                 const std::vector<Placement>& central,
                                  const VariantSpec& v, const ViewConfig& cfg, int rings);
 
 /// `copies` with whole outer rings dropped until every copy but the centre fits
@@ -148,9 +157,9 @@ struct AdjacentReveal {
 /// One flat token on a copy: the source cell's piece, drawn at the copy's place.
 struct AdjacentToken {
   Piece piece;
-  Placement at;           ///< where it is drawn; `at.cell` is the source cell
-  std::uint8_t order{0};  ///< the copy's ring
-  float alpha{0};         ///< `reveal * adjacentAlpha(order)`
+  Placement at;             ///< where it is drawn; `at.cell` is the source cell
+  std::uint8_t order{0};    ///< the copy's ring
+  float alpha{0};           ///< `reveal * adjacentAlpha(order)`
   float dim{kAdjacentDim};  ///< how far its colours mix toward the background (M22.4)
 };
 
@@ -163,8 +172,9 @@ struct AdjacentToken {
     CellId skip = kInvalidCell);
 
 /// The flat tokens on the way in (M22.4): as `adjacentTokens`, but at the raw arrival
-/// `amount`, each copy's tokens where `copyPlacement(..., amount)` puts them, with its own
-/// ring's `adjacentRevealAlpha` and `adjacentDimAt`. At 1 these are the steady tokens.
+/// `amount`, each copy's tokens where `copyPlacement(..., amount)` puts them, with its
+/// own ring's `adjacentRevealAlpha` and `adjacentDimAt`. At 1 these are the steady
+/// tokens.
 [[nodiscard]] std::vector<AdjacentToken> arrivingTokens(
     const PositionView& snapshot, const std::vector<AdjacentCopy>& copies,
     const std::vector<Placement>& central, const ViewConfig& cfg, float amount,

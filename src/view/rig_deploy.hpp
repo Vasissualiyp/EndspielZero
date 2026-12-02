@@ -2,6 +2,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "view/camera.hpp"
@@ -177,9 +178,20 @@ inline constexpr float kRigUnformSeconds = 0.8f;
 /// Stow, `age` seconds from the move start: unformed by kRigUnformSeconds. Calm puts the
 /// slabs straight back in their bays: 0.
 [[nodiscard]] float stowFormGate(float age, float intensity) noexcept;
-/// How long a stow waits before its slabs leave: the shutdown, and at least the unform
-/// when the shape is formed.
-[[nodiscard]] float stowLead(float shutdown, bool formed) noexcept;
+/// How long a stow waits before its shutdown and its slabs leave: the views' fold
+/// (M26.2), then the shutdown. A formed shape gives `kRigUnformSeconds`; drawn copies
+/// give `adjacentLeaveSeconds`; the longer of the two wins; neither gives 0, so a leave
+/// with nothing to fold keeps exactly the timing it had.
+[[nodiscard]] float stowLead(float shutdown, bool formed, bool adjacent = false,
+                             float formSpeed = 1.0f) noexcept;
+/// M26.2: the fold itself, in seconds - how long the tiled view and the shape view take
+/// to leave before the board goes home. 0 when both are already off.
+[[nodiscard]] float stowFoldSeconds(bool formed, bool adjacent, float formSpeed) noexcept;
+/// The stow's compressed board shutdown at `age` seconds, 0..1, or nullopt before it
+/// starts. It begins once the views have folded (`age` reaches `fold`) and runs over the
+/// board's own shutdown `seconds`, not the whole lead.
+[[nodiscard]] std::optional<float> stowShutdownProgress(float age, float fold, float lead,
+                                                        float seconds) noexcept;
 /// A relayout, `age` seconds from its start: unform over `lead` (0 when the shape was
 /// flat), flat while the slabs move for `seconds`, then form again. Calm: 1.
 [[nodiscard]] float relayoutFormGate(float age, float lead, float seconds,

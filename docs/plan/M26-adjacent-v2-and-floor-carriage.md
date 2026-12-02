@@ -239,7 +239,7 @@ brackets and relayouts), each committed separately.
 
 ## Status
 
-Planned 2026-12-02; M26.1 built (entry below), M26.2–M26.6 not started.
+Planned 2026-12-02; M26.1 and M26.2 built (entries below), M26.3–M26.6 not started.
 
 ### 2026-12-02 - M26.1 built (one ring)
 
@@ -289,3 +289,84 @@ Deviations / decisions:
   raising the frame's instance cost.
 - Not header-only deviation: none (`view` has .cpp files).
 - Console `adjacent status` reports without toggling; that is the "status" the spec keeps.
+
+### 2026-12-02 - M26.2 built (the views fold before the stow; every deploy arrives flat)
+
+**The root cause of "SHAPE activated by itself".** `Shell::startGame` never touched the
+shape or tiled views, and `Shell::create` derives `geometryFormed` from the saved
+`geometry_view` (so a quit while shaped relaunches fully formed). The library's load path
+even said "geometryView is sticky across the load". A new game therefore deployed with
+`geometryView` still true: `view::deployFormGate` kept the slab flat until it locked and
+then let the shape form - the board came out of the rack and "suddenly had SHAPE
+activated". Reproduced in `tests/unit/app/test_shell.cpp` by leaving both switches on and
+starting each of the 18 shipped variants; that test was red before the fix.
+
+Built:
+- `Shell::startGame` (`src/app/shell.cpp`) clears `geometryView`, `geometryFormed`,
+  `showAdjacent`, `adjacentFormed` (back to its settled 1, not mid-arrival) and
+  `adjacentLeaving` on every start - new, loaded, restart, variant change, console. Every
+  deploy now lands flat and off, and the saved file written by that start carries neither
+  switch. Deliberate exception: the `Watch a game` showcase still forces the shape after
+  the start (`M12.8`), as it always has; that is the showcase, not a deploy of the
+  player's own game.
+- **The fold.** `Ui::build`'s Stow branch - the one place a stow is requested, so every
+  leave (menu, pause menu, result panel, console `goto`, a finished game, the VR
+  stand-in) goes through it - switches both views off and fixes the fold:
+  `view::stowFoldSeconds(formed, adjacent, formSpeed)`, the longest of the shape's
+  `kRigUnformSeconds` (0.8 s) and the copies' `view::adjacentLeaveSeconds(formSpeed)`
+  (0.5 s at the shipped speed), or 0 when neither is drawn. The shutdown, the slabs and
+  the camera flight all move back by it: `Ui::RigMove::fold` (and the same field on
+  `render::RigFlight`) carries it, `view::stowShutdownProgress` (new, pure) keeps the
+  board lit until the fold ends, and `view::stowLead` is now fold + shutdown. A leave with
+  nothing to fold therefore has exactly the old timing, and `--stow-t` ages are on the new
+  timeline. It is skippable with the rest of the stow, and calm/VR moves fold at once (one
+  cross-fade, no shutdown; the spec's "nothing to fold").
+
+Tests: `tests/unit/app/test_shell.cpp` (+1: all 18 shipped variants arrive with no shape,
+no copies and a fully eased reveal, and the file written drops both switches);
+`tests/unit/view/test_adjacent.cpp` (+1: the copies' leave length scales with
+`geometryFormSpeed`); `tests/unit/view/test_rig_deploy.cpp` (+1 and the M25.3 lead
+expectations: fold 0 when nothing is drawn, the shape's 0.8 s, the copies' 0.5 s, the
+longer one when both, the shutdown starting exactly at the fold); new
+`tests/render/test_rig_fold.cpp` (+4: a frame-by-frame 60 Hz leave with SHAPE on and with
+ADJ on whose eases are stepped exactly as `main.cpp` does, asserting the views reach 0
+before the first shutdown/stow frame; a leave with neither where the total is unchanged, and
+the switch on a board with no neighbours folding nothing); new GUI test `gui-view-fold` (`tests/check_view_fold.cmake`: a shaped leave
+folds, the shutdown starts only after it, a shaped leave at the same age is not a flat
+one, an ADJ leave is not a flat one, the frames reproduce, and both settle to the same
+menu). `[render],[app],[view]`: **832 test cases / 19,157,728 assertions pass**;
+`tools/precommit.sh` printed **`precommit: OK`**; `ctest -L gui` **62/62 passed**
+(606.62 s, serial).
+
+Verification: `out/m26.2/sheet-leave.png` - the leave of `torus` with SHAPE on (the torus
+unforming to the flat sheet by 0.8 s, then the shutdown) and with ADJ on (the copies
+leaving over the 0.5 s fold, then the same shutdown), at 0.1 s steps to 2.0 s. The
+capture path states the pose rather than easing it, so the ADJ row states each frame's
+reveal (`--adjacent-amount` = the front end's own 1 - t/0.5); the shape row is the real
+form gate. Byte identity against a HEAD build (`out/m26.2/ident/`, 21 captures): every
+lab-off frame (standard, torus, torus flat/manifold/formed 1 and 0.5, mobius, klein,
+cube5, hyper4, the menu, the lab-off shape) and every lab-on game frame with ADJ off
+(torus/standard/cube5/klein games, deploys at 1.0 and 6.0 s, flat stows at 0.5 and 1.5 s)
+is identical. The only intended changes are a shaped/ADJ leave (all three sampled ages
+differ) and the Settings rows' behaviour on the next start.
+
+Deviations / decisions:
+- The fold is computed in `Ui::build`, not in `configureRigMoves`: the interface owns the
+  one stow request and the settings it must clear, and a running move has to keep its own
+  clock (`test_rig_stations` guards that). `configureRigMoves` now passes the shutdown
+  alone; `stowLead`'s new `adjacent`/`formSpeed` parameters default to off so every
+  existing model keeps compiling.
+- `stowShutdownProgress` was lifted from `main.cpp` into `view/rig_deploy.*` so the
+  shutdown-begins-at-the-fold rule is testable without a GPU frame (the shared-clock
+  convention `tests/rig_timing.cmake` already uses).
+- `adjacentFormed` is reset to its settled 1 rather than 0: with the switch off nothing
+  draws, and an `--adjacent` capture that states no amount still draws arrived copies
+  (`gui-adjacent` caught the first version, which set 0). The next press of ADJ restarts
+  the arrival from the main board's edge anyway.
+- The copies' leave is the reveal's own travel time; the shape's is the fixed
+  `kRigUnformSeconds` gate (M25.3), so a very fast `geometryFormSpeed` finishes the shape
+  morph before the gate but the fold still waits for the gate, exactly as the M25.3 lead
+  did. Not header-only deviation: none (`view` has .cpp files).
+- The fold only counts the tiled view when the board actually has neighbours
+  (`adjacentCopies` non-empty): the console can switch ADJ on for `standard`, and a
+  picture that was never drawn must not lengthen the leave.

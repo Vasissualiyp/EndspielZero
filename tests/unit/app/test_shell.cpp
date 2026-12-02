@@ -16,6 +16,7 @@
 #include "io/game_file.hpp"
 #include "space/coord.hpp"
 #include "support/variants.hpp"
+#include "view/adjacent.hpp"
 
 using namespace cb;
 using namespace cb::app;
@@ -466,7 +467,8 @@ TEST_CASE("the tiled view's switch persists, and an old ring count is dropped (M
   // `geometryFormed`.
   const Settings defaults;
   CHECK_FALSE(defaults.showAdjacent);
-  CHECK(defaults.adjacentPick);  // M22.5: the copies answer the pointer unless told not to
+  CHECK(
+      defaults.adjacentPick);  // M22.5: the copies answer the pointer unless told not to
   const auto path = tempSettings("adjacent.conf");
   Settings s;
   s.showAdjacent = true;
@@ -491,6 +493,49 @@ TEST_CASE("the tiled view's switch persists, and an old ring count is dropped (M
                          std::istreambuf_iterator<char>());
   CHECK(text.find("adjacent_rings") == std::string::npos);
   CHECK(text.find("adjacent_boards = true") != std::string::npos);
+}
+
+TEST_CASE("a board always arrives flat, whatever the last game left on (M26.2)",
+          "[unit][app][fold]") {
+  // The shape view and the tiled view used to be sticky in the settings file, so a board
+  // could come out of the rack already formed - "it should always start as the flat
+  // board". Every game start now clears both before anything is drawn.
+  const auto settingsPath = tempSettings("fold-flat.conf");
+  auto shell = makeShell(settingsPath);
+  std::vector<std::string> names;
+  for (const auto& entry :
+       std::filesystem::directory_iterator(test::repoRoot() / "variants")) {
+    if (entry.path().extension() == ".toml")
+      names.push_back(entry.path().stem().string());
+  }
+  std::sort(names.begin(), names.end());
+  REQUIRE(names.size() >= 18);
+  for (const std::string& name : names) {
+    CAPTURE(name);
+    // Leave the previous game in SHAPE and ADJ, exactly as the player did.
+    Settings& s = shell->settings();
+    s.geometryView = true;
+    s.geometryFormed = 1.0f;
+    s.showAdjacent = true;
+    s.adjacentFormed = 1.0f;
+    s.adjacentLeaving = true;
+    REQUIRE(shell->startGame(name).has_value());
+    CHECK_FALSE(s.geometryView);
+    CHECK(s.geometryFormed == 0.0f);
+    CHECK_FALSE(s.showAdjacent);
+    // No copies are drawn (the switch is off, and nothing is leaving); the reveal keeps
+    // its settled default so a later `--adjacent` capture still draws arrived copies.
+    CHECK_FALSE(view::adjacentDrawn(s.showAdjacent, s.adjacentLeaving, false));
+    CHECK(s.adjacentFormed == 1.0f);
+    CHECK_FALSE(s.adjacentLeaving);
+  }
+  // The deploy wrote the file: a relaunch reads it back flat too.
+  std::ifstream in(settingsPath);
+  REQUIRE(in);
+  const std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  CHECK(text.find("geometry_view = true") == std::string::npos);
+  CHECK(text.find("adjacent_boards = true") == std::string::npos);
 }
 
 TEST_CASE("a missing settings file means defaults, not an error", "[unit][app]") {
