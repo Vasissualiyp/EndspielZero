@@ -18,6 +18,7 @@
 #include "render/piece_mesh.hpp"
 #include "render/post_process.hpp"
 #include "space/coord.hpp"
+#include "view/adjacent.hpp"
 #include "view/camera.hpp"
 #include "view/cell_fx.hpp"
 #include "view/layout.hpp"
@@ -225,6 +226,10 @@ struct BoardOptions {
   /// itself). Its cell showing the hovered source cell gets a faint lift.
   std::int8_t hoverCopyU{0};
   std::int8_t hoverCopyV{0};
+  /// M26.3 the selected piece's legal targets that a route reaches on a copy, as
+  /// (copy step, source cell). The copy's cell shows the same cue the centre's target
+  /// gets, at the copy's own strength; empty with `showLegalMoves` off or the switch off.
+  std::vector<view::CopyHighlight> adjacentHighlights;
 };
 
 /// Instances grouped by the shape that draws them - one draw call per shape.

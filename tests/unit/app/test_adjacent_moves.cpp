@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// M26.3: the legal moves shown through the seams. Selecting a piece marks its targets on
+// the copies the moves actually travel into, a click on such a copy plays the move, and
+// the move is drawn as one slide across the tiled plane - no portal, no cut.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <tuple>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "app/session.hpp"
+#include "io/fen.hpp"
+#include "support/variants.hpp"
+#include "view/adjacent.hpp"
+
+using namespace cb;
+using namespace cb::app;
+
+namespace {
+
+constexpr float kW = 1600.0f, kH = 900.0f;
+
+std::unique_ptr<Session> open(const char* variantName) {
+  auto s = Session::create(test::loadVariant(variantName));
+  REQUIRE(s.has_value());
+  return std::move(*s);
+}
+
+CellId cell(const Session& s, std::initializer_list<int> at) {
+  return s.variant().dims.toCell(Coord::of(at));
+}
+
+CellId cell(const Session& s, const std::array<int, 2>& at) {
+  return s.variant().dims.toCell(Coord::of({at[0], at[1]}));
+}
+
+void click(Session& s, CellId c) {
+  Action a;
+  a.kind = ActionKind::ClickCell;
+  a.cell = c;
+  REQUIRE(s.apply(a).has_value());
+}
+
+Session::AdjacentView on() {
+  Session::AdjacentView a;
+  a.on = true;
+  return a;
+}
+
+/// The pixel at which the copy at (su, sv) draws the cell whose source is `local`.
+std::pair<float, float> pixelOf(const Session& s, int su, int sv, CellId local) {
+  const auto copies =
+      view::adjacentCopies(s.variant(), s.viewConfig(), view::kAdjacentRings);
+  for (const auto& copy : copies) {
+    if (copy.stepU != su || copy.stepV != sv) continue;
+    for (const auto& pl : s.placements()) {
+      if (pl.cell != local) continue;
+      const auto at = view::copyPlacement(copy, pl, s.variant(), s.viewConfig());
+      const auto sp =
+          s.camera().project(view::Vec3{at.x, at.y, at.z}, kW / kH, kW, kH);
+      return {sp.x, sp.y};
+    }
+  }
+  FAIL("no such copy");
+  return {};
+}
+
+using Highlight = std::tuple<int, int, CellId>;
+
+std::vector<Highlight> highlights(const Session& s) {
+  std::vector<Highlight> out;
+  for (const view::CopyHighlight& h : s.copyHighlights())
+    out.emplace_back(h.stepU, h.stepV, h.source);
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+/// A route that leaves through a seam, and the copy it is drawn into: the engine's own
+/// destination and the drawable set are stated here by hand, one per gluing.
+struct Crossing {
+  const char* variant;
+  const char* fen;
+  std::array<int, 2> from;
+  int stepU;
+  int stepV;
+  std::vector<std::array<int, 2>> targets;  ///< central cells, by hand
+};
+
+}  // namespace
+
+TEST_CASE("a piece's targets are marked on the copies its moves reach (M26.3)",
+          "[unit][app]") {
+  // Each position blocks the ordinary route with the mover's own piece, so every target
+  // below has exactly one route - the one through the seam - and the expected set is the
+  // path walk's own answer, not a guess.
+  const Crossing cases[] = {
+      // A cylinder: the file seam only, so the copy to the right shows the rank. The
+      // pawn on g1 blocks the shorter way round, so every target has one route.
+      {"cylinder", "8/8/8/8/8/8/8/6PR w - - 0 1", {7, 0}, 1, 0,
+       std::vector<std::array<int, 2>>{{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}, {5, 0}}},
+      // A torus: the rank seam, up into the copy above; the pawns close both other ways
+      // round.
+      {"torus", "RP5P/P7/8/8/8/8/8/8 w - - 0 1", {0, 7}, 0, 1,
+       std::vector<std::array<int, 2>>{{0, 0}, {0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}}},
+      // A Mobius band: the seam reverses the rank, so the targets are the mirrored rank.
+      {"mobius", "8/8/8/8/7R/8/8/8 w - - 0 1", {7, 3}, 1, 0,
+       std::vector<std::array<int, 2>>{{0, 4}, {1, 4}, {2, 4}, {3, 4}, {4, 4}, {5, 4},
+                                       {6, 4}}},
+      // A Klein bottle: the seam reverses the file. The knights beside the rook close the
+      // file, which would otherwise have a tied way round.
+      {"klein", "2NRN3/8/8/8/8/8/8/8 w - - 0 1", {3, 7}, 0, 1,
+       std::vector<std::array<int, 2>>{{4, 0}, {4, 1}, {4, 2}, {4, 3}, {4, 4}, {4, 5},
+                                       {4, 6}}},
+  };
+  for (const Crossing& c : cases) {
+    CAPTURE(c.variant);
+    auto s = open(c.variant);
+    REQUIRE(s->loadFen(c.fen).has_value());
+    s->setAdjacent(on());
+    click(*s, cell(*s, c.from));
+    std::vector<Highlight> want;
+    for (const auto& t : c.targets)
+      want.emplace_back(c.stepU, c.stepV, cell(*s, t));
+    std::sort(want.begin(), want.end());
+    CHECK(highlights(*s) == want);
+  }
+}
+
+TEST_CASE("no mark on a copy the move does not reach (M26.3)", "[unit][app]") {
+  // A knight in the middle of a torus never leaves the board: not one of its targets is
+  // drawn on a copy.
+  auto s = open("torus");
+  REQUIRE(s->loadFen("8/8/8/8/3N4/8/8/8 w - - 0 1").has_value());
+  s->setAdjacent(on());
+  click(*s, cell(*s, {3, 3}));
+  CHECK(highlights(*s).empty());
+
+  // An ordinary one-step move on a box has no copies at all.
+  auto box = open("standard");
+  REQUIRE(box->loadFen("8/8/8/8/8/8/4P3/8 w - - 0 1").has_value());
+  box->setAdjacent(on());
+  click(*box, cell(*box, {4, 1}));
+  CHECK(box->copyHighlights().empty());
+
+  // A different piece whose moves stay on the board clears what was there.
+  auto cylinder = open("cylinder");
+  REQUIRE(cylinder->loadFen("8/8/8/8/8/8/8/6PR w - - 0 1").has_value());
+  cylinder->setAdjacent(on());
+  click(*cylinder, cell(*cylinder, {7, 0}));
+  REQUIRE_FALSE(cylinder->copyHighlights().empty());
+  click(*cylinder, cell(*cylinder, {6, 1}));
+  CHECK(cylinder->copyHighlights().empty());
+}
+
+TEST_CASE("the copies' marks are only shown while the copies are (M26.3)", "[unit][app]") {
+  auto s = open("cylinder");
+  REQUIRE(s->loadFen("8/8/8/8/8/8/8/6PR w - - 0 1").has_value());
+  s->setAdjacent(on());
+  click(*s, cell(*s, {7, 0}));
+  REQUIRE_FALSE(s->copyHighlights().empty());
+
+  // Switched off: nothing.
+  Session::AdjacentView off = on();
+  off.on = false;
+  s->setAdjacent(off);
+  CHECK(s->copyHighlights().empty());
+  // Mid-arrival the copies are moving ghosts; a target on them is not shown yet.
+  Session::AdjacentView reveal = on();
+  reveal.amount = 0.5f;
+  s->setAdjacent(reveal);
+  CHECK(s->copyHighlights().empty());
+  // Arrived again: shown again without the selection changing.
+  s->setAdjacent(on());
+  CHECK_FALSE(s->copyHighlights().empty());
+}
+
+TEST_CASE("clicking a marked copy cell plays the move, and it slides into the copy",
+          "[unit][app]") {
+  auto s = open("torus");
+  REQUIRE(s->loadFen("R7/P7/8/8/8/8/8/8 w - - 0 1").has_value());
+  s->setAnimationSeconds(0.3f);
+  s->setAdjacent(on());
+  const CellId from = cell(*s, {0, 7});
+  click(*s, from);
+  const CellId target = cell(*s, {0, 0});
+  const auto [x, y] = pixelOf(*s, 0, 1, cell(*s, {0, 0}));
+  CHECK(s->clickPixel(x, y, kW, kH) == cell(*s, {0, 0}));
+  // The click acted on the source cell, so the move played.
+  REQUIRE(s->game().moveHistory().size() == 1);
+  CHECK(s->game().moveHistory().back().from == from);
+  CHECK(s->game().moveHistory().back().to == target);
+  REQUIRE(s->animation().active());
+  // ...and it knows the copy it will land on, for the hand-over at the end.
+  const view::CopyHighlight landing = s->tiledLanding();
+  CHECK(landing.stepU == 0);
+  CHECK(landing.stepV == 1);
+  CHECK(landing.source == target);
+
+  // The route is one continuous run in the tiled plane: the seam steps are interior.
+  const view::MovePath& path = s->animation().path();
+  REQUIRE_FALSE(path.steps.empty());
+  for (const view::PathStep& step : path.steps)
+    CHECK(step.kind != view::StepKind::Portal);
+  // No portal ever opens.
+  bool portal = false;
+  for (int i = 0; i <= 40; ++i) {
+    s->setMoveProgress(static_cast<float>(i) / 40.0f);
+    portal = portal || !s->animation().openPortals().empty();
+  }
+  CHECK_FALSE(portal);
+
+  // The route's cells are drawn in the copy above; the flight ends on its a1 cell.
+  const auto central = s->placements();
+  const CellId localA1 = cell(*s, {0, 0});
+  const auto copies =
+      view::adjacentCopies(s->variant(), s->viewConfig(), view::kAdjacentRings);
+  const view::Placement above = view::copyPlacement(
+      *std::find_if(copies.begin(), copies.end(),
+                    [](const auto& c) { return c.stepU == 0 && c.stepV == 1; }),
+      *std::find_if(central.begin(), central.end(),
+                    [&](const auto& pl) { return pl.cell == localA1; }),
+      s->variant(), s->viewConfig());
+  s->setMoveProgress(1.0f);
+  const view::MoveAnimation::Sample at = s->animation().sample();
+  CHECK(at.x == above.x);
+  CHECK(at.y == above.y);
+  // And it is a slide, not a jump: its drawn x stays on the board and its y only ever
+  // grows from the board's last rank into the copy.
+  float last = -1.0f;
+  for (int i = 0; i <= 20; ++i) {
+    s->setMoveProgress(static_cast<float>(i) / 20.0f);
+    const auto now = s->animation().sample();
+    CHECK(now.y >= last - 1e-4f);
+    last = now.y;
+  }
+}
+
+TEST_CASE("with the copies off a seam move still opens its portal (M26.3)", "[unit][app]") {
+  auto s = open("torus");
+  REQUIRE(s->loadFen("R7/P7/8/8/8/8/8/8 w - - 0 1").has_value());
+  s->setAnimationSeconds(0.3f);
+  Session::AdjacentView off = on();
+  off.on = false;
+  s->setAdjacent(off);
+  click(*s, cell(*s, {0, 7}));
+  click(*s, cell(*s, {0, 1}));
+  REQUIRE(s->animation().active());
+  bool portalStep = false;
+  for (const view::PathStep& step : s->animation().path().steps)
+    portalStep = portalStep || step.kind == view::StepKind::Portal;
+  CHECK(portalStep);
+  bool opened = false;
+  for (int i = 0; i <= 200 && s->animation().active() && !opened; ++i) {
+    opened = !s->animation().openPortals().empty();
+    s->advanceAnimation(0.01f);
+  }
+  CHECK(opened);
+  CHECK(s->animation().routePlacements().empty());
+}
+
+TEST_CASE("every marked copy agrees with the path walk it came from (M26.3)",
+          "[unit][app]") {
+  // A queen in the middle of a torus has single-seam routes in every direction. On a
+  // torus each seam is a plain translation, so the copy a move ends in is the sum of the
+  // faces it left through - counted independently here from the traced path.
+  auto s = open("torus");
+  REQUIRE(s->loadFen("3Q4/8/8/8/8/8/8/8 w - - 0 1").has_value());
+  s->setAdjacent(on());
+  const CellId queen = cell(*s, {3, 7});
+  click(*s, queen);
+  std::vector<Highlight> want;
+  for (const Move& m : s->game().legalMoves()) {
+    if (m.from != queen) continue;
+    const view::MovePath path =
+        view::tracePath(s->variant(), s->game().position(), s->variant().findPiece("queen"),
+                        Color::White, m);
+    int su = 0;
+    int sv = 0;
+    for (const view::PathStep& step : path.steps) {
+      if (step.kind != view::StepKind::Portal) continue;
+      const int d = step.faceSide == Side::Max ? 1 : -1;
+      if (step.faceAxis == s->viewConfig().screenAxes[0]) su += d;
+      if (step.faceAxis == s->viewConfig().screenAxes[1]) sv += d;
+    }
+    if (su != 0 || sv != 0) want.emplace_back(su, sv, m.to);
+  }
+  std::sort(want.begin(), want.end());
+  want.erase(std::unique(want.begin(), want.end()), want.end());
+  REQUIRE_FALSE(want.empty());
+  CHECK(highlights(*s) == want);
+  // And nothing is marked on a copy the walk never entered.
+  for (const Highlight& h : highlights(*s)) {
+    CHECK(std::abs(std::get<0>(h)) <= 1);
+    CHECK(std::abs(std::get<1>(h)) <= 1);
+    CHECK(h != Highlight{0, 0, std::get<2>(h)});
+  }
+}

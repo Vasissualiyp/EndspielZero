@@ -100,3 +100,35 @@ foreach(view "flat;--flat" "lab;--theme;manifold;--lab;1" "vr;--theme;manifold;-
     message(FATAL_ERROR "the copies do not move on their way in (${tag})")
   endif()
 endforeach()
+# M26.3 legal moves through the seams: a selected piece's targets on the copies reproduce,
+# and a seam-crossing move is drawn through the tiled plane rather than through a portal.
+# At amount 0 nothing is drawn to walk through, so the move is the plain portal one again -
+# byte for byte (the copy-mark sheet is out/m26.3/; the cell itself is pinned by the
+# instance tests).
+set(seam_move "click b1\nclick d8")
+shot(m3-select --cinema --adjacent --script "click b1")
+shot(m3-select-b --cinema --adjacent --script "click b1")
+if(NOT hash_m3-select STREQUAL hash_m3-select-b)
+  message(FATAL_ERROR "a selection with targets on the copies is not reproducible")
+endif()
+shot(m3-move-off --cinema --script "${seam_move}" --move-t 0.6)
+shot(m3-move-zero --cinema --adjacent --adjacent-amount 0 --script "${seam_move}"
+     --move-t 0.6)
+if(NOT hash_m3-move-zero STREQUAL hash_m3-move-off)
+  message(FATAL_ERROR "at amount 0 the tiled view changed a plain seam move")
+endif()
+shot(m3-move-on --cinema --adjacent --script "${seam_move}" --move-t 0.6)
+shot(m3-move-on-b --cinema --adjacent --script "${seam_move}" --move-t 0.6)
+if(hash_m3-move-on STREQUAL hash_m3-move-off)
+  message(FATAL_ERROR "the tiled view does not draw a seam move through its copy")
+endif()
+if(NOT hash_m3-move-on STREQUAL hash_m3-move-on-b)
+  message(FATAL_ERROR "a seam move through the copies is not reproducible")
+endif()
+# The flight has landed: the tiled version still differs from the portal one (the piece is
+# in the copy), and it reproduces.
+shot(m3-land-off --cinema --script "${seam_move}" --move-t 1.0)
+shot(m3-land-on --cinema --adjacent --script "${seam_move}" --move-t 1.0)
+if(hash_m3-land-on STREQUAL hash_m3-land-off)
+  message(FATAL_ERROR "the landing on a copy drew nothing (or a portal)")
+endif()

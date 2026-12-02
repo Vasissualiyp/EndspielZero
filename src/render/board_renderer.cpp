@@ -2242,6 +2242,27 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
   // has no shadow to ground and emits none - the same cut the M18.1 flourish takes.
   std::vector<std::vector<Instance>> byShapeShadow(kShapeSlots);
   const view::Vec3 half = cellHalfExtent();
+  // M26.3 a move that lands on a copy hands over to that copy's own piece over the last
+  // stretch: the flight ends on the copy's cell, so the two are in the same place and the
+  // change is a cross-fade, never a jump. The board's own piece fades in with it, because
+  // the centre and the copy already show the same position. A move that stays on the
+  // board has no hand-over at all.
+  const view::Bounds boardBox = view::boundsOf(placements);
+  const auto outsideBoard = [&](float x, float y) {
+    return x < boardBox.minX - 0.5f || x > boardBox.maxX + 0.5f ||
+           y < boardBox.minY - 0.5f || y > boardBox.maxY + 0.5f;
+  };
+  const view::Placement* tiledEnd =
+      anim != nullptr && moving && !anim->routePlacements().empty()
+          ? &anim->routePlacements().back()
+          : nullptr;
+  const float handover =
+      tiledEnd != nullptr && outsideBoard(tiledEnd->x, tiledEnd->y)
+          ? view::tiledHandover(anim->progress(), true)
+          : 0.0f;
+  // The board's own piece arriving under a hand-over: blended, so it fades in with the
+  // copy's. Kept apart until the flourish batches exist (the travel block is later).
+  std::vector<std::vector<Instance>> byShapeHandover(kShapeSlots);
 
   // One soft decal on the cell under a piece, at the cell's own surface point.
   const auto emitShadow = [&](float x, float y, float z) {
@@ -2424,8 +2445,22 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     const Piece piece = p.at(pl.cell);
     if (piece.empty()) continue;
     // The travelling piece is drawn where it currently is, not where it has already
-    // arrived; skipping it here is what stops it being drawn twice.
-    if (anim != nullptr && anim->active() && pl.cell == anim->travellingTo()) continue;
+    // arrived; skipping it here is what stops it being drawn twice. On a tiled landing the
+    // board's own piece fades in over the same hand-over as the copy's (M26.3).
+    if (anim != nullptr && anim->active() && pl.cell == anim->travellingTo()) {
+      if (handover <= 0.0f) continue;
+      const auto sh = static_cast<std::size_t>(shape[piece.type]);
+      const std::size_t before = byShape[sh].size();
+      emitPiece(piece, pl.x, pl.y, pl.z, pl.cell == checkCell_, pl.cell, false);
+      if (byShape[sh].size() > before) {
+        Instance inst = byShape[sh].back();
+        byShape[sh].pop_back();
+        inst.color[3] = handover;
+        byShapeHandover[sh].push_back(inst);
+      }
+      if (!options_.flat) emitShadow(pl.x, pl.y, pl.z);
+      continue;
+    }
 
     emitPiece(piece, pl.x, pl.y, pl.z, pl.cell == checkCell_, pl.cell, false);
     if (!options_.flat) emitShadow(pl.x, pl.y, pl.z);
@@ -2471,6 +2506,15 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
           copy.stepV == options_.hoverCopyV) {
         fill = mix(fill, view::Rgba{1.0f, 1.0f, 1.0f, fill.a}, kHoverBrighten);
       }
+      // M26.3 a legal target the move reaches on this copy: the centre's own cue, on the
+      // cell that shows it and on that copy only - the copy does not name the move, the
+      // route does, so the same source on another copy stays plain.
+      if (options_.showLegalMoves &&
+          view::copyHighlighted(options_.adjacentHighlights, copy.stepU, copy.stepV,
+                                src)) {
+        fill = p.at(src).empty() ? mix(fill, theme_.moss, 0.72f)
+                                 : mix(fill, theme_.blood, 0.62f);
+      }
 
       Instance cell{};
       cell.fxCell = fxIndex(src, false);
@@ -2503,8 +2547,12 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       if (options_.flat) continue;
       const Piece piece = p.at(src);
       if (piece.empty()) continue;
-      // The piece in flight is drawn once, on the centre; its copies wait for it.
-      if (moving && src == anim->travellingTo()) continue;
+      // The piece in flight is drawn once, on the centre; its copies wait for it - except
+      // the copy it lands on, whose own piece fades in as the flight fades out (M26.3).
+      const bool landing = moving && src == anim->travellingTo() && handover > 0.0f &&
+                           tiledEnd != nullptr && src == tiledEnd->cell &&
+                           pl.x == tiledEnd->x && pl.y == tiledEnd->y;
+      if (moving && src == anim->travellingTo() && !landing) continue;
       Instance body{};
       body.fxCell = fxIndex(src, true);
       body.center[0] = pl.x;
@@ -2515,7 +2563,7 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       body.scale[1] = 0.8f;
       body.scale[2] = 0.8f * h;
       dimmed(piece.colorOf() == Color::White ? theme_.whitePiece : theme_.blackPiece, body,
-             alpha);
+             alpha * (landing ? handover : 1.0f));
       body.material = pieceMaterial(theme_, piece, options_.vrLight);
       const auto sh = static_cast<std::size_t>(shape[piece.type]);
       byShapeAdjacent[sh].push_back(body);
@@ -2816,10 +2864,14 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     // glide (`anim->sample()`) is still what the camera follows.
     const Piece mover = p.at(anim->travellingTo());
     if (!mover.empty() && !options_.flat) {
+      // M26.3: through the tiled plane the route's cells are drawn in the copies the
+      // move travels into, so the handoff copies stand there rather than on the board.
+      const std::vector<view::Placement>& routeAt = anim->routePlacements();
+      const std::vector<view::Placement>& inPlane = routeAt.empty() ? placements : routeAt;
       std::unordered_map<CellId, const view::Placement*> at;
       for (const view::HandoffCopy& copy : handoff.copies) {
         if (at.count(copy.cell) != 0) continue;
-        for (const view::Placement& pl : placements)
+        for (const view::Placement& pl : inPlane)
           if (pl.cell == copy.cell) {
             at[copy.cell] = &pl;
             break;
@@ -2837,10 +2889,14 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
           Instance inst = group.back();
           group.pop_back();
           inst.panelSignal[3] = copy.scan;
-          if (copy.opacity >= 0.999f && copy.scan <= 0.001f) {
+          // M26.3 the flight fades out over the last stretch as the copy's own piece
+          // fades in: the hand-over at the landing cell is a cross-fade.
+          const float opacity =
+              copy.destination ? copy.opacity * (1.0f - handover) : copy.opacity;
+          if (opacity >= 0.999f && copy.scan <= 0.001f) {
             group.push_back(inst);
           } else {
-            inst.color[3] = copy.opacity;
+            inst.color[3] = opacity;
             byShapeFlourish[sh].push_back(inst);
           }
         }
@@ -2848,7 +2904,9 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
         auto& shadows = byShapeShadow[static_cast<std::size_t>(Archetype::Disc)];
         const std::size_t shadowsBefore = shadows.size();
         emitShadow(pl.x, pl.y, pl.z);
-        if (shadows.size() > shadowsBefore) shadows.back().color[3] *= copy.opacity;
+        if (shadows.size() > shadowsBefore)
+          shadows.back().color[3] *=
+              copy.destination ? copy.opacity * (1.0f - handover) : copy.opacity;
       }
     }
     // A piece on a light bridge (M24.6) travels as a hologram: scan lines only,
@@ -2988,6 +3046,9 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     for (auto& target : *panelTargets) target.first += offset;
   }
   for (std::size_t s = 0; s < byShapeFlourish.size(); ++s) {
+    // M26.3 the board's own piece arriving under a hand-over, blended with the flourish.
+    byShapeFlourish[s].insert(byShapeFlourish[s].end(), byShapeHandover[s].begin(),
+                              byShapeHandover[s].end());
     out.flourishBatches[s].first = static_cast<std::uint32_t>(out.flourish.size());
     out.flourishBatches[s].count = static_cast<std::uint32_t>(byShapeFlourish[s].size());
     out.flourish.insert(out.flourish.end(), byShapeFlourish[s].begin(),

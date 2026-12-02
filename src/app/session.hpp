@@ -16,6 +16,7 @@
 #include "app/hotseat.hpp"
 #include "game/game.hpp"
 #include "io/game_file.hpp"
+#include "view/adjacent.hpp"
 #include "view/camera.hpp"
 #include "view/game_end_fx.hpp"
 #include "view/layout.hpp"
@@ -233,6 +234,18 @@ class Session {
   void setTheme(const view::Theme& t);
   /// The move currently being drawn, if any.
   [[nodiscard]] const view::MoveAnimation& animation() const noexcept { return anim_; }
+  /// M26.3 the selected piece's legal targets that a route reaches on a copy, as (copy
+  /// step, central source cell). The renderer marks exactly those cells; empty while the
+  /// tiled view is off or the copies are still arriving.
+  [[nodiscard]] const std::vector<view::CopyHighlight>& copyHighlights() const noexcept {
+    return copyHighlights_;
+  }
+  /// M26.3 the copy the running move lands on, as its step and the central cell it shows
+  /// (step 0,0 when the move stays on the board or no tiled route is drawn). The flight
+  /// ends there, so the copy's own piece hands over to it with a cross-fade.
+  [[nodiscard]] const view::CopyHighlight& tiledLanding() const noexcept {
+    return tiledLanding_;
+  }
 
   /// How the camera follows a move: "off" (the player's own orbit), "piece" or "route".
   /// Set from `Settings::cameraMode`; anything unrecognised means "off", which is the
@@ -413,7 +426,7 @@ class Session {
     float amount{1.0f};
     bool pick{true};
   };
-  void setAdjacent(const AdjacentView& a) noexcept { adjacent_ = a; }
+  void setAdjacent(const AdjacentView& a) noexcept;
   /// What is under a pixel: the central cell it shows and the copy it is on.
   struct Pick {
     CellId cell{kInvalidCell};
@@ -555,6 +568,21 @@ class Session {
   /// from the same trace the animation draws. Valid only while `anim_` is active.
   view::MovePath lastPath_;
   bool pathValid_{false};
+  /// M26.3 where the running move's route cells are drawn when it crosses into a copy
+  /// (the tiled plane); empty when it is the board's own route. Kept beside `lastPath_`
+  /// so the camera follows the same plane the piece does.
+  std::vector<view::Placement> lastRoute_;
+  /// M26.3 the marks on the copies, rebuilt with the snapshot or when the tiled view
+  /// comes or goes.
+  std::vector<view::CopyHighlight> copyHighlights_;
+  /// M26.3 the copy the running tiled move lands on; source kInvalidCell when it stays on
+  /// the board.
+  view::CopyHighlight tiledLanding_{};
+  /// Rebuild `copyHighlights_` from the selection and the legal moves.
+  void refreshCopyHighlights();
+  /// Start drawing `path`, through the tiled plane when the copies are on and arrived
+  /// (M26.3). `playChecked` and the review's step forward both use this one entry point.
+  void beginAnimation(const view::MovePath& path);
   /// Off until a setting says otherwise: `CameraPolicy`'s own default follows the route,
   /// but the shipped look is the player's own camera, so the session starts there and
   /// `Shell::applySettings` moves it. Aggregate init keeps the rest of the record's

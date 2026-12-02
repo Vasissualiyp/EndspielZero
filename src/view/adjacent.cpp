@@ -202,6 +202,131 @@ std::vector<AdjacentCopy> fitAdjacent(std::vector<AdjacentCopy> copies,
   return copies;
 }
 
+bool copyHighlighted(const std::vector<CopyHighlight>& highlights, int stepU, int stepV,
+                     CellId source) noexcept {
+  for (const CopyHighlight& h : highlights) {
+    if (h.stepU == stepU && h.stepV == stepV && h.source == source) return true;
+  }
+  return false;
+}
+
+CellId copyLocalCell(const AdjacentCopy& copy, CellId central, const VariantSpec& v) {
+  if (central == kInvalidCell || central >= v.dims.cellCount()) return kInvalidCell;
+  const Coord local = copy.viaSeams.inverse().applyToCoord(v.dims.toCoord(central));
+  for (std::uint8_t a = 0; a < v.dims.dims(); ++a) {
+    if (local.c[a] < 0 || local.c[a] >= v.dims.extent(a)) return kInvalidCell;
+  }
+  return v.dims.toCell(local);
+}
+
+namespace {
+
+const AdjacentCopy* copyAt(const std::vector<AdjacentCopy>& copies, int u, int v) {
+  for (const AdjacentCopy& c : copies) {
+    if (c.stepU == u && c.stepV == v) return &c;
+  }
+  return nullptr;
+}
+
+const Placement* placementAt(const std::vector<Placement>& placements, CellId cell) {
+  for (const Placement& p : placements) {
+    if (p.cell == cell) return &p;
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+float tiledHandover(float progress, bool landsOnCopy) noexcept {
+  if (!landsOnCopy) return 0.0f;
+  const float begin = 1.0f - kTiledHandover;
+  const float t = std::clamp((progress - begin) / kTiledHandover, 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+TiledPath tiledPath(const VariantSpec& v, const ViewConfig& cfg,
+                    const std::vector<AdjacentCopy>& copies,
+                    const std::vector<Placement>& central, const MovePath& path) {
+  TiledPath out;
+  out.path = path;
+  if (copies.empty() || cfg.screenAxes.size() != 2 || central.empty()) return out;
+  if (path.from == kInvalidCell || path.to == kInvalidCell) return out;
+  const Placement* first = placementAt(central, path.from);
+  const AdjacentCopy* centre = copyAt(copies, 0, 0);
+  if (first == nullptr || centre == nullptr) return out;
+  const std::uint8_t au = cfg.screenAxes[0];
+  const std::uint8_t av = cfg.screenAxes[1];
+  const int eu = v.dims.extent(au);
+  const int ev = v.dims.extent(av);
+  int minU = 0;
+  int maxU = 0;
+  int minV = 0;
+  int maxV = 0;
+  for (std::size_t i = 0; i < central.size(); ++i) {
+    const int x = static_cast<int>(std::lround(central[i].x));
+    const int y = static_cast<int>(std::lround(central[i].y));
+    if (i == 0 || x < minU) minU = x;
+    if (i == 0 || x > maxU) maxU = x;
+    if (i == 0 || y < minV) minV = y;
+    if (i == 0 || y > maxV) maxV = y;
+  }
+
+  std::vector<Placement> route;
+  route.push_back(*first);
+  const AdjacentCopy* cur = centre;
+  int su = 0;
+  int sv = 0;
+  int px = static_cast<int>(std::lround(first->x));
+  int py = static_cast<int>(std::lround(first->y));
+  // The copy-local cell of the current copy that shows `cell`, drawn in the plane: the
+  // one place a route cell can be while the piece is in that copy.
+  const auto drawn = [&](CellId cell, int u, int w, int& x, int& y) {
+    const CellId local = copyLocalCell(*cur, cell, v);
+    const Placement* home = local == kInvalidCell ? nullptr : placementAt(central, local);
+    if (home == nullptr) return false;
+    x = static_cast<int>(std::lround(home->x)) + u * eu;
+    y = static_cast<int>(std::lround(home->y)) + w * ev;
+    return true;
+  };
+
+  for (std::size_t i = 0; i < path.steps.size(); ++i) {
+    const PathStep& step = path.steps[i];
+    const Placement* dst = placementAt(central, step.to);
+    if (dst == nullptr) return TiledPath{path, {}, 0, 0};
+    if (step.kind == StepKind::Portal) {
+      // The direction the piece left in; its image in the copy's own frame is the
+      // displacement the plane sees. Off the drawn plane there is nothing to walk.
+      const Direction pre = i == 0 ? path.startDir : path.steps[i - 1].dir;
+      const Direction local = cur->viaSeams.inverse().applyToDir(pre);
+      for (std::uint8_t a = 0; a < v.dims.dims(); ++a) {
+        if (a != au && a != av && local.v[a] != 0) return TiledPath{path, {}, 0, 0};
+      }
+      px += local.v[au];
+      py += local.v[av];
+      while (px < minU + su * eu) --su;
+      while (px > maxU + su * eu) ++su;
+      while (py < minV + sv * ev) --sv;
+      while (py > maxV + sv * ev) ++sv;
+      const AdjacentCopy* next = copyAt(copies, su, sv);
+      if (next == nullptr) return TiledPath{path, {}, 0, 0};  // off the one ring
+      cur = next;
+      out.path.steps[i].kind = StepKind::Interior;  // on the plane there is no portal
+    }
+    // Interior, bounce or the far side of a crossing: the piece is in `cur`'s copy, on
+    // the cell that shows the board's own destination. (A bounce leads nowhere, so the
+    // copies never contain one.)
+    if (!drawn(step.to, su, sv, px, py)) return TiledPath{path, {}, 0, 0};
+    Placement at = *dst;
+    at.x = static_cast<float>(px);
+    at.y = static_cast<float>(py);
+    route.push_back(at);
+  }
+  out.route = std::move(route);
+  out.stepU = static_cast<std::int8_t>(su);
+  out.stepV = static_cast<std::int8_t>(sv);
+  return out;
+}
+
 std::vector<AdjacentToken> adjacentTokens(const PositionView& snapshot,
                                           const std::vector<AdjacentCopy>& copies,
                                           const std::vector<Placement>& central,

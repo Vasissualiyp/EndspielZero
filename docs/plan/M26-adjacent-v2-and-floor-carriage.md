@@ -239,7 +239,7 @@ brackets and relayouts), each committed separately.
 
 ## Status
 
-Planned 2026-12-02; M26.1 and M26.2 built (entries below), M26.3–M26.6 not started.
+Planned 2026-12-02; M26.1, M26.2 and M26.3 built (entries below), M26.4–M26.6 not started.
 
 ### 2026-12-02 - M26.1 built (one ring)
 
@@ -370,3 +370,114 @@ Deviations / decisions:
 - The fold only counts the tiled view when the board actually has neighbours
   (`adjacentCopies` non-empty): the console can switch ADJ on for `standard`, and a
   picture that was never drawn must not lengthen the leave.
+
+### 2026-12-02 - M26.3 built (moves shown through the seams; no portal with ADJ on)
+
+Built:
+- **The tiled route, as a pure function.** `view::tiledPath(v, cfg, copies, central,
+  path)` walks the path `tracePath` already produced and places its cells in the tiled
+  plane: a portal step is folded to an interior one (on the plane nothing is crossed), the
+  copy step is accumulated from the step's own direction expressed in the current copy's
+  frame (`AdjacentCopy::viaSeams`, inverted), and the route ends at the copy-local cell
+  that shows the target (`view::copyLocalCell`, the inverse of `sourceCell`). A route that
+  leaves the plane or the ring returns an empty route, so it is shown on the central
+  board's cell only, exactly as before. `MovePath` semantics are untouched.
+- **The marks on the copies.** `Session::refreshCopyHighlights` traces each legal move of
+  the selected piece (with the mover's orientation, as `playChecked` does), asks
+  `view::tiledPath` where it lands, and records `(stepU, stepV, target)` - one entry per
+  route that ends on a copy. The central highlight stays exactly what it was; the copy's
+  cell gets the same cue (`moss` for an empty target, `blood` for a capture) at the copy's
+  own dimming and strength, so the reached copy is marked and the same source on any other
+  copy is not. `copyHighlighted` is the one predicate the renderer reads
+  (`BoardOptions::adjacentHighlights`). Marks exist only while the tiled view is drawn and
+  the copies have arrived - the same gate picking uses (M22.5) - and are rebuilt when the
+  switch comes or goes.
+- **The flight.** `MoveAnimation::start` takes optional route placements
+  (`routeAt`/`routePlacements`); `Session::beginAnimation` is the one entry point for
+  `playChecked` and the review's step forward, and with the copies arrived it starts the
+  move with the tiled path and the tiled placements. The piece therefore has no portal to
+  open and no run to break: the projector's handoff copies are anchored on the tiled cells
+  (`BoardRenderer::buildInstances` reads `routePlacements()`), and the move camera follows
+  the same continuous plane (`Session::lastRoute_`, passed to `cameraOver` with the board's
+  own scene bounds so the settled framing is unchanged).
+- **The hand-over.** The flight ends on the copy's own cell, so the last `kTiledHandover`
+  (0.12) of the move cross-fades it against the copy's piece *and* the board's own piece
+  (`view::tiledHandover`, `Session::tiledLanding`, the renderer's blended handover batch,
+  the flat token path): at the landing the same position is shown on the copy and on the
+  centre, with no positional jump.
+- **The capture path sees the tiled view.** Found by looking at the first sheets: `--shot`
+  and `--clip` never fed `Session::setAdjacent` (only the interactive frame loop did), so a
+  selected piece had no marks and a scripted seam move still opened its portal. `main.cpp`
+  now has one `syncAdjacent`, called by the frame loop, by every capture frame, and before
+  a capture's script runs (the flags that change what a click *means* are applied first).
+
+Tests: `tests/unit/view/test_adjacent.cpp` (+6: the four gluings' hand-stated crossings,
+including a Möbius rank reversal, a Klein file reversal and a leaping knight; a route that
+stays on the board equals the board's own placements and a ring-less copy list yields the
+ordinary route; a `[property][view]` over every shipped glued board and every one-cell
+step out of a glued face whose drawn destination is the unwrapped step and whose copy-local
+end is the cell `sourceCell` names; every central cell on exactly one cell of every copy;
+the mark predicate, and the hand-over curve); new `tests/unit/app/test_adjacent_moves.cpp`
+(+6: exact mark sets for cylinder, torus, Möbius and Klein positions whose other route is
+blocked so the expectation is unambiguous; no marks on a copy a move does not reach and
+marks following the selection; marks only with the copies arrived; clicking a marked copy
+plays the move, whose path has no portal step, whose route placements are the copy's, and
+whose flight ends on the copy's cell in a monotone slide; ADJ off keeps the portal and
+`routePlacements` empty; a torus queen's whole mark set equals the independently counted
+face crossings of its traced paths); `tests/render/test_offscreen_render.cpp` (+1 section,
++1 case: a marked copy cell's exact colour and that only the named copy/cell differs, and
+no marks with `showLegalMoves` off or the switch off; a seam move with the copies on draws
+no portal instance at any progress, the copy's own piece is skipped until the hand-over and
+present at the copy's strength at the landing, and the board's piece fades in with it, while
+the same move with the copies off still opens its portal); `tests/check_adjacent.cmake`
+(+5 checks over 8 captures: the selected-copies capture reproduces; `--adjacent --adjacent-amount 0` is
+byte-identical to ADJ off for a seam move; the ADJ-on move differs from the portal one at
+mid-flight and at the landing and reproduces). `[render],[app],[view]`: **840 test cases /
+19,165,687 assertions pass**; `tools/precommit.sh` printed **`precommit: OK`**;
+`ctest -L gui` **62/62 passed** (623.88 s, serial).
+
+Verification: `out/m26.3/sheet-copies.png` - a knight beside the file/rank seam on
+cylinder, torus, Möbius and Klein (solid), each against the same selection with ADJ off,
+then torus flat and lab (on/off): every variant marks the copy its moves reach, Möbius and
+Klein at the mirrored cell. `out/m26.3/sheet-move.png` - torus b1-d8, a knight leap across
+the rank seam, ADJ on over 0.10/0.80/0.92/1.00 against ADJ off at the same ages and the
+lab at 0.40: with the copies on there is no portal at the seam, the piece is in the copy,
+and at the landing both the copy and the centre show it; with them off the portal is
+unchanged. Byte identity of existing captures: no ADJ-off code path changed (the copies,
+the flight's tiled route and the hand-over all branch on the tiled view being drawn and
+arrived; `--adjacent --adjacent-amount 0` is now checked byte-for-byte against ADJ off in
+`gui-adjacent`); the ADJ-on captures that change are the selection and the seam flight by
+design, and `gui-adjacent`'s existing hover/arrival captures are unchanged.
+
+Deviations / decisions:
+- The copy step is accumulated with the *pre-step direction* of each portal step
+  (`path.startDir` or the previous step's `dir`) mapped through the current copy's frame,
+  not from `firstCrossedFace`: one engine step can cross two faces at once (a bishop or
+  knight through a corner) and the `PathStep` records only the first, so the face alone
+  cannot name the copy. The trace and `viaSeams` are reused; no gluing is re-derived.
+- The cross-fade is a fade of the flight against the *copy's* piece and the *board's*
+  piece over the last 12% of the move (`kTiledHandover`), implemented as a blended batch in
+  the renderer and a strength on the flat token rather than by un-skipping the destination
+  for the whole move. The flight is still ember-tinted while it travels (the move cue every
+  move already has); at the hand-over it fades into the projected piece's own colours.
+- The solid board keeps M23.9's projector handoff as the way a piece moves - one blended
+  copy per route cell, with the continuous sampler being what the camera and the flat token
+  follow - so through the tiled plane those copies are anchored in the copy and the piece
+  crosses cell by cell instead of through a portal. A literal continuous mesh slide over
+  the solid board was not added; that would be a second way of drawing a piece, and the
+  brief's "plain slide" is about the picture (no portal, no cut), not about the technique.
+- A destination in a copy is marked and flown only when the copies are *arrived*
+  (`amount >= 1`), the same rule picking has had since M22.5: a mid-arrival copy is a
+  moving ghost, and its cell is displaced. Mid-arrival therefore keeps the portal move (and
+  `--adjacent --adjacent-amount 0` is the ADJ-off picture byte for byte).
+- The marks use today's per-ring copy strength; M26.4 replaces that with the per-cell
+  projection strength `s(d)` and nothing else changes (`adjacentHighlights` is a cell list,
+  not an alpha).
+- `refreshCopyHighlights` traces the selected piece's legal moves on every snapshot
+  rebuild while the copies are arrived; that is bounded by one piece's moves and only with
+  ADJ on. The camera's tiled route is kept beside `lastPath_` and cleared with it, so a
+  shot can never follow a stale plane.
+- A capture's `--script` now runs with the tiled view already stated (`syncAdjacent`), which
+  is a small change in what a scripted click means when `--adjacent` is given - the same
+  thing it means interactively. Without `--adjacent` it is the previous state.
+- Not header-only deviation: none (`view` has .cpp files).

@@ -170,10 +170,13 @@ class MoveAnimation {
 
   /// Begin drawing `m`, whose route is `path`. `placements` supplies world positions
   /// and `seams` the colour of any portal on the way, so the portal that opens is the
-  /// same colour as the edge the piece left through.
+  /// same colour as the edge the piece left through. `routeAt`, when given, is where the
+  /// route's own cells are drawn instead (M26.3: the tiled plane, when the copies are
+  /// on); the path must already have its portal steps folded, so nothing opens or cuts.
   void start(const ViewConfig& cfg, const std::vector<Placement>& placements,
              const SeamMap& seams, const Theme& theme, const MovePath& path,
-             float secondsPerCell);
+             float secondsPerCell,
+             const std::vector<Placement>* routeAt = nullptr);
   void clear();
 
   void advance(float dt);
@@ -204,6 +207,13 @@ class MoveAnimation {
   /// *different* placement of the same move - the geometry view's surface sampler, which
   /// cannot reconstruct the route itself (M17.15).
   [[nodiscard]] const MovePath& path() const noexcept { return path_; }
+  /// M26.3: where this move's route cells are drawn, when it runs through the tiled plane
+  /// (the copies are on and the move travels into one). Empty when the route is the
+  /// board's own; the renderer anchors the projector's handoff copies on these, so the
+  /// piece crosses into the copy rather than popping across the seam.
+  [[nodiscard]] const std::vector<Placement>& routePlacements() const noexcept {
+    return routeAt_;
+  }
   [[nodiscard]] Sample sample() const;
   /// M24.6: the running move crosses a light bridge, so the piece rides `ride` instead of
   /// sinking through the seam (`view::bridgeRide`). Cleared by `start` and `clear`.
@@ -235,6 +245,8 @@ class MoveAnimation {
   Piece captured_{};
   MovePath path_;
   std::vector<Run> runs_;
+  /// M26.3 the tiled plane's route placements; empty when the route is the board's own.
+  std::vector<Placement> routeAt_;
   std::vector<float> runStart_;  ///< normalised time each run begins at
   std::vector<float> runEnd_;
   std::vector<Portal> portals_;

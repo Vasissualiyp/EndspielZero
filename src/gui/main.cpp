@@ -2061,6 +2061,8 @@ render::BoardOptions optionsFor(const app::Shell& shell, int seamHighlight = -1)
   if (o.showAdjacent && session != nullptr) {
     o.hoverCopyU = session->hoverCopyU();
     o.hoverCopyV = session->hoverCopyV();
+    // M26.3: the selected piece's targets on the copies the routes reach.
+    o.adjacentHighlights = session->copyHighlights();
   }
   // The slab skin (M24.5b) lives on the lab game path only.
   o.slabSkin = gSkinOn && o.surface && labGame(shell, true);
@@ -2078,6 +2080,17 @@ render::BoardOptions optionsFor(const app::Shell& shell, int seamHighlight = -1)
   (void)shell;
 #endif
   return o;
+}
+
+/// M22.5/M26.3: the tiled view as the session sees it - the same predicate and reveal the
+/// renderer draws with. Picking, the marks on the copies and the tiled move all read it, so
+/// the frame loop and every capture path feed it from the one place.
+void syncAdjacent(app::Shell& shell) {
+  if (shell.session() == nullptr) return;
+  const app::Settings& st = shell.settings();
+  shell.session()->setAdjacent(
+      {view::adjacentDrawn(st.showAdjacent, optionsFor(shell).surface), st.adjacentFormed,
+       st.adjacentPick});
 }
 
 /// Resolve a run-only legend pin once the command-line session has loaded.
@@ -2438,6 +2451,12 @@ int captureFrame(const std::string& variantName, const std::string& path,
     shell->session()->setLightBridges(gLab == 1);
   }
   if (!playing && !script.empty()) {
+    // M22.5/M26.3: the flags that change what a scripted click *means* are applied first.
+    // A click in the tiled view selects through a copy, and a move it plays is drawn
+    // through the copies rather than through a portal.
+    if (gAdjacent) shell->settings().showAdjacent = true;
+    if (gAdjacentAmount >= 0.0f) shell->settings().adjacentFormed = gAdjacentAmount;
+    syncAdjacent(*shell);
     if (auto ok = shell->session()->applyScript(script); !ok.has_value()) {
       std::fprintf(stderr, "script: %s\n", ok.error().format().c_str());
       return 1;
@@ -2677,6 +2696,10 @@ int captureFrame(const std::string& variantName, const std::string& path,
   const auto renderFrame = [&](float dt, VisualSample sample = {0},
                                const render::ShapeMoveSequence* playSeq =
                                    nullptr) -> std::optional<render::Image> {
+    // M26.3: a capture has no frame loop to feed the session, so every frame states the
+    // tiled view for it - a scripted selection's targets on the copies need it as much as
+    // a played game does.
+    syncAdjacent(*shell);
     // An explicit end age includes the final move landing. A frozen handoff copy would
     // otherwise show the mover at its starting position in --shot/--play.
     // Keep an explicitly requested intermediate --move-t for animation inspection.
@@ -3987,12 +4010,7 @@ int main(int argc, char** argv) {
 #endif
     // M22.5: picking sees the tiled view the renderer is drawing - the same predicate
     // and the same reveal - so a click lands on what is under the pointer.
-    if (shell->session() != nullptr) {
-      const app::Settings& st = shell->settings();
-      shell->session()->setAdjacent(
-          {view::adjacentDrawn(st.showAdjacent, optionsFor(*shell).surface),
-           st.adjacentFormed, st.adjacentPick});
-    }
+    syncAdjacent(*shell);
     SDL_Event e;
     // A board game has nothing to animate most of the time, so the loop waits for
     // input rather than spinning. While a piece is actually moving it wants frames, so

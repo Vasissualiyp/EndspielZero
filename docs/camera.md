@@ -71,6 +71,16 @@ own orbit, pan and zoom survive, and the move camera only leads them.
 
 Settings: `cameraMode` (`off`/`piece`/`route`) and `followStrength`.
 
+## Through the tiled view (M26.3)
+
+With the tiled view on, a seam-crossing move is handed to the camera in the **tiled plane**
+instead of the board's own: its path has its portal steps folded to interior ones and its
+route cells placed in the copy the move travels into (`view::tiledPath`), and `Session`
+keeps those placements beside `lastPath_` for `cameraOver`. `routeRuns` therefore sees one
+continuous run and the camera follows the same slide the player watches - no break at the
+seam, no portal transition. A move that stays on the board, or a board whose copies are not
+drawn, is exactly as before.
+
 ## Capturing a shot
 
 `--shot FILE [--screen NAME] [--t]` renders one frame and `--clip DIR [--frames N --t0 a

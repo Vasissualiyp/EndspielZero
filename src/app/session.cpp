@@ -122,12 +122,11 @@ Result<void> Session::reviewTo(std::size_t ply, bool animate) {
   pending_ = PendingPromotion{};
   pendingMove_ = PendingMove{};
   if (animating) {
-    anim_.start(viewCfg_, placements_, seams_, theme_, path, animSeconds_);
-    attachBridge(path);
-    lastPath_ = path;
-    pathValid_ = true;
+    beginAnimation(path);
   } else {
     anim_.clear();
+    lastRoute_.clear();
+    tiledLanding_ = view::CopyHighlight{};
     pathValid_ = false;
   }
   message_ =
@@ -141,6 +140,8 @@ void Session::endReview() {
   reviewPly_.reset();
   reviewPos_.reset();
   anim_.clear();
+  lastRoute_.clear();
+  tiledLanding_ = view::CopyHighlight{};
   pathValid_ = false;
   message_ = "review ended";
   refreshSnapshot();
@@ -413,6 +414,38 @@ void Session::attachBridge(const view::MovePath& path) {
   }
 }
 
+void Session::beginAnimation(const view::MovePath& path) {
+  lastRoute_.clear();
+  tiledLanding_ = view::CopyHighlight{};
+  // M26.3: with the copies drawn and arrived, a move is walked through the tiled plane -
+  // one continuous slide into the copy it lands in, with no portal and no cut. Its own
+  // route is what the camera follows too, so the two agree by construction.
+  if (adjacent_.on && adjacent_.amount >= 1.0f) {
+    const auto copies = view::fitAdjacent(
+        view::adjacentCopies(*variant_, viewCfg_, view::kAdjacentRings),
+        2 * placements_.size());
+    if (!copies.empty()) {
+      const view::TiledPath tiled =
+          view::tiledPath(*variant_, viewCfg_, copies, placements_, path);
+      if (!tiled.route.empty()) {
+        anim_.start(viewCfg_, tiled.route, seams_, theme_, tiled.path, animSeconds_,
+                    &tiled.route);
+        // The board's own route still names the light bridge a temporal move rides.
+        attachBridge(path);
+        lastPath_ = tiled.path;
+        lastRoute_ = tiled.route;
+        tiledLanding_ = view::CopyHighlight{tiled.stepU, tiled.stepV, path.to};
+        pathValid_ = true;
+        return;
+      }
+    }
+  }
+  anim_.start(viewCfg_, placements_, seams_, theme_, path, animSeconds_);
+  attachBridge(path);
+  lastPath_ = path;
+  pathValid_ = true;
+}
+
 void Session::refreshTemporalView() {
   if (game_ == nullptr || !game_->isTemporal()) return;
   const float yaw = camera_.yaw;
@@ -490,6 +523,11 @@ void Session::applyViewMode() {
 }
 
 view::OrbitCamera Session::camera() const noexcept {
+  // M26.3 while a move runs through the tiled plane, the camera plans its shot from that
+  // same plane - the widest scene is still the board's own, so the settled pose and the
+  // player's framing are unchanged.
+  if (!lastRoute_.empty())
+    return cameraOver(lastRoute_, view::boundsOf(placements_), viewCfg_);
   return cameraOver(placements_, view::boundsOf(placements_), viewCfg_);
 }
 
@@ -533,7 +571,11 @@ view::OrbitCamera Session::cameraOver(const std::vector<view::Placement>& placem
 
 bool Session::advanceAnimation(float dt) {
   anim_.advance(dt);
-  if (!anim_.active()) pathValid_ = false;
+  if (!anim_.active()) {
+    pathValid_ = false;
+    lastRoute_.clear();
+    tiledLanding_ = view::CopyHighlight{};
+  }
   return anim_.active();
 }
 
@@ -668,14 +710,11 @@ Result<void> Session::playChecked(const Move& m) {
   audio::play(chosen.isCapture() ? audio::Sound::Capture : audio::Sound::Move);
   if (game_->inCheck()) audio::play(audio::Sound::Check);
   if (animating) {
-    anim_.start(viewCfg_, placements_, seams_, theme_, path, animSeconds_);
-    attachBridge(path);
-    // The camera reads the same route the animation draws, so the two cannot disagree
-    // about which way round a glued board the piece went.
-    lastPath_ = path;
-    pathValid_ = true;
+    beginAnimation(path);
   } else {
     anim_.clear();
+    lastRoute_.clear();
+    tiledLanding_ = view::CopyHighlight{};
     pathValid_ = false;
   }
   message_ = moveText(*variant_, chosen);
@@ -758,6 +797,45 @@ void Session::refreshSnapshot() {
   snapshot_.setHighlighted(std::move(targets));
   refreshHints();
   trackEvents();
+  refreshCopyHighlights();
+}
+
+void Session::refreshCopyHighlights() {
+  copyHighlights_.clear();
+  if (game_ == nullptr || reviewPly_ || selected_ == kInvalidCell) return;
+  // Only copies that are actually drawn and arrived carry a mark: a ghost in flight is
+  // not a target, the same rule picking uses (M22.5).
+  if (!adjacent_.on || adjacent_.amount < 1.0f) return;
+  const auto copies = view::fitAdjacent(
+      view::adjacentCopies(*variant_, viewCfg_, view::kAdjacentRings),
+      2 * placements_.size());
+  if (copies.empty()) return;
+  for (const Move& m : game_->legalMoves()) {
+    if (m.from != selected_) continue;
+    const Piece mover = game_->position().at(m.from);
+    if (mover.empty()) continue;
+    // The route is traced against the position before the move, exactly as the animation
+    // traces it, so the mark and the flight cannot disagree about which way round a glued
+    // board the piece goes.
+    const view::MovePath path = view::tracePath(
+        *variant_, game_->position(), mover.type, mover.orientation(), m);
+    if (path.unexplained || path.steps.empty()) continue;
+    const view::TiledPath tiled =
+        view::tiledPath(*variant_, viewCfg_, copies, placements_, path);
+    if (tiled.route.empty() || !tiled.onCopy()) continue;
+    const view::CopyHighlight hit{tiled.stepU, tiled.stepV, m.to};
+    if (!view::copyHighlighted(copyHighlights_, hit.stepU, hit.stepV, hit.source))
+      copyHighlights_.push_back(hit);
+  }
+}
+
+void Session::setAdjacent(const AdjacentView& a) noexcept {
+  // The marks live on the copies, so they come and go with them: switched off, or back to
+  // mid-arrival, there is nowhere to draw them (M26.3).
+  const bool was = adjacent_.on && adjacent_.amount >= 1.0f;
+  adjacent_ = a;
+  const bool now = adjacent_.on && adjacent_.amount >= 1.0f;
+  if (was != now) refreshCopyHighlights();
 }
 
 void Session::trackEvents() {
@@ -1241,6 +1319,8 @@ Result<void> Session::loadFen(std::string_view fen) {
   // A position entry replaces the game, so no move can still be in flight: a stale
   // animation would otherwise let the move camera keep shooting the old route.
   anim_.clear();
+  lastRoute_.clear();
+  tiledLanding_ = view::CopyHighlight{};
   pathValid_ = false;
   message_ = "position set";
   refreshSnapshot();

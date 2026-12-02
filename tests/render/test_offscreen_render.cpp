@@ -1568,10 +1568,206 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     renderer.setOptions(off);
     CHECK(sameSet(set, renderer.buildInstances(bs, box.cfg, &box.seams)));
   }
+
+  SECTION("a legal target is marked on the copy its move reaches (M26.3)") {
+    // The copies are the same board shown again, so a target is marked on the copy the
+    // route travels into - named by (step, source), never on every copy that happens to
+    // show that source.
+    const CellId target = t.v.dims.toCell(Coord::of({0, 7}));
+    const CellId other = t.v.dims.toCell(Coord::of({2, 3}));
+    const auto central = view::layout(t.v.dims, t.cfg);
+    const auto homeOf = [&](CellId c) {
+      for (const view::Placement& pl : central)
+        if (pl.cell == c) return pl;
+      FAIL("no such cell");
+      return view::Placement{};
+    };
+    const float w = static_cast<float>(t.v.dims.extent(t.cfg.screenAxes[0]));
+    const float h = static_cast<float>(t.v.dims.extent(t.cfg.screenAxes[1]));
+
+    renderer.setOptions(on);
+    const InstanceSet plain = renderer.buildInstances(snap, t.cfg, &t.seams);
+    BoardOptions lit = on;
+    lit.adjacentHighlights = {{0, 1, target}, {1, 0, other}};
+    renderer.setOptions(lit);
+    const InstanceSet set = renderer.buildInstances(snap, t.cfg, &t.seams);
+    renderer.setOptions(on);
+    REQUIRE(set.adjacent.size() == plain.adjacent.size());
+
+    // The target's whole colour: the centre's own cue (the parity fill mixed with moss,
+    // exactly as a legal destination is drawn) and then the copy's dimming and strength.
+    const view::Theme& theme = renderer.theme();
+    const auto expected = [&](CellId source) {
+      const Coord co = t.v.dims.toCoord(source);
+      std::uint8_t drawn[3] = {};
+      std::size_t count = 0;
+      for (std::uint8_t a : t.cfg.screenAxes) drawn[count++] = a;
+      const int parity = squareParity(co, drawn, count, false);
+      view::Rgba c = (parity % 2 == 0) ? theme.boardDark : theme.boardLight;
+      // A target that would take something is marked as a capture, as on the centre.
+      const view::Rgba cue = snap.at(source).empty() ? theme.moss : theme.blood;
+      const float k = snap.at(source).empty() ? 0.72f : 0.62f;
+      c = {c.r + (cue.r - c.r) * k, c.g + (cue.g - c.g) * k, c.b + (cue.b - c.b) * k,
+           c.a};
+      c = {c.r + (theme.ink.r - c.r) * view::kAdjacentDim,
+           c.g + (theme.ink.g - c.g) * view::kAdjacentDim,
+           c.b + (theme.ink.b - c.b) * view::kAdjacentDim,
+           view::adjacentAlpha(1)};
+      return c;
+    };
+    const view::Placement& homeTarget = homeOf(target);
+    const view::Placement& homeOther = homeOf(other);
+    int marked = 0;
+    int onTargetCopy = 0;
+    int onOtherCopy = 0;
+    for (std::size_t i = 0; i < set.adjacent.size(); ++i) {
+      if (std::memcmp(&set.adjacent[i], &plain.adjacent[i], sizeof(Instance)) == 0)
+        continue;
+      ++marked;
+      const Instance& now = set.adjacent[i];
+      const auto& meta = set.adjacentCells[i];
+      REQUIRE(meta.order == 1);
+      CellId markedSource = kInvalidCell;
+      if (meta.source == target && now.center[0] == homeTarget.x &&
+          now.center[1] == homeTarget.y + h && now.center[2] == homeTarget.z) {
+        ++onTargetCopy;
+        markedSource = target;
+      } else if (meta.source == other && now.center[0] == homeOther.x + w &&
+                 now.center[1] == homeOther.y && now.center[2] == homeOther.z) {
+        ++onOtherCopy;
+        markedSource = other;
+      } else {
+        FAIL("a copy cell other than the route's own is marked");
+      }
+      const view::Rgba want = expected(markedSource);
+      CHECK(std::abs(now.color[0] - want.r) < 1e-5f);
+      CHECK(std::abs(now.color[1] - want.g) < 1e-5f);
+      CHECK(std::abs(now.color[2] - want.b) < 1e-5f);
+      CHECK(std::abs(now.color[3] - want.a) < 1e-6f);
+    }
+    CHECK(marked == 2);
+    CHECK(onTargetCopy == 1);
+    CHECK(onOtherCopy == 1);
+
+    // No legal-move marks at all means no copy changes.
+    BoardOptions quiet = lit;
+    quiet.showLegalMoves = false;
+    renderer.setOptions(quiet);
+    CHECK(sameInstances(renderer.buildInstances(snap, t.cfg, &t.seams).adjacent,
+                        plain.adjacent));
+    renderer.setOptions(on);
+    // And with the switch off the marks change nothing, exactly as every other option.
+    BoardOptions off = on;
+    off.showAdjacent = false;
+    renderer.setOptions(off);
+    const InstanceSet offPlain = renderer.buildInstances(snap, t.cfg, &t.seams);
+    off.adjacentHighlights = lit.adjacentHighlights;
+    renderer.setOptions(off);
+    CHECK(sameInstances(renderer.buildInstances(snap, t.cfg, &t.seams).adjacent,
+                        offPlain.adjacent));
+    renderer.setOptions(on);
+  }
 }
 
-TEST_CASE("a portal is a doorway standing across its seam", "[render]") {
-  // The portal used to be drawn with the flat cell slab, which lies on the board however
+TEST_CASE("a seam crossing with the copies on draws no portal (M26.3)", "[render]") {
+  // With the tiled view drawn the piece slides across the tiled plane into the copy it
+  // lands in, so there is no portal to open - and no cut for the move camera to make.
+  // With the copies off the portal is exactly what it always was.
+  const VariantSpec v = test::loadVariant("cylinder");
+  const view::ViewConfig cfg = view::ViewConfig::forBoard(v.dims);
+  const view::Theme theme = BoardRenderer{}.theme();
+  const view::SeamMap seams = view::SeamMap::build(v, cfg, theme);
+  auto pos = fromFen(v, "8/8/8/8/8/8/8/7R w - - 0 1");
+  REQUIRE(pos.has_value());
+  const auto central = view::layout(v.dims, cfg);
+  const auto copies = view::adjacentCopies(v, cfg, view::kAdjacentRings);
+  Move m;
+  m.from = v.dims.toCell(Coord::of({7, 0}));  // h1
+  m.to = v.dims.toCell(Coord::of({0, 0}));    // a1, one step across the file seam
+  const view::MovePath path =
+      view::tracePath(v, *pos, v.findPiece("rook"), Color::White, m);
+  REQUIRE(path.steps.back().kind == view::StepKind::Portal);
+  const view::TiledPath tiled = view::tiledPath(v, cfg, copies, central, path);
+  REQUIRE(tiled.onCopy());
+  // The position the move has already produced: the handoff draws the mover from here.
+  auto after = fromFen(v, "8/8/8/8/8/8/8/R7 w - - 0 1");
+  REQUIRE(after.has_value());
+  const view::PositionView snap = view::PositionView::capture(*after);
+  const auto portals = [](const InstanceSet& set) {
+    return set.batches[static_cast<std::size_t>(Archetype::Portal)].count;
+  };
+
+  view::MoveAnimation plain;
+  plain.start(cfg, central, seams, theme, path, 0.12f);
+  for (int i = 0; i < 500 && plain.active() && plain.openPortals().empty(); ++i)
+    plain.advance(0.005f);
+  REQUIRE_FALSE(plain.openPortals().empty());
+  CHECK(portals(BoardRenderer{}.buildInstances(snap, cfg, &seams, &plain)) > 0);
+
+  view::MoveAnimation moved;
+  moved.start(cfg, tiled.route, seams, theme, tiled.path, 0.12f, &tiled.route);
+  REQUIRE(moved.active());
+  REQUIRE(moved.routePlacements().size() == tiled.route.size());
+  for (int i = 0; i <= 40; ++i) {
+    moved.setProgress(static_cast<float>(i) / 40.0f);
+    CHECK(moved.openPortals().empty());
+  }
+  // Mid-flight the piece is drawn where the copies put the cell it is on, and the copy it
+  // will land on still waits for it.
+  const view::Placement& end = tiled.route.back();
+  const std::size_t tower = static_cast<std::size_t>(Archetype::Tower);
+  const auto towersAtEnd = [&](const InstanceSet& s) {
+    int n = 0;
+    const auto& batch = s.adjacentBatches[tower];
+    for (std::uint32_t i = 0; i < batch.count; ++i) {
+      const Instance& in = s.adjacent[batch.first + i];
+      if (in.center[0] == end.x && in.center[1] == end.y) ++n;
+    }
+    return n;
+  };
+  // The copies are drawn, as they are while such a move plays.
+  BoardRenderer drawn;
+  BoardOptions tiledOn = drawn.options();
+  tiledOn.showAdjacent = true;
+  tiledOn.adjacentAmount = 1.0f;
+  drawn.setOptions(tiledOn);
+  moved.setProgress(0.5f);
+  const InstanceSet mid = drawn.buildInstances(snap, cfg, &seams, &moved);
+  CHECK(portals(mid) == 0);
+  CHECK(towersAtEnd(mid) == 0);
+
+  // At the landing the flight has faded out (M26.3's cross-fade) and the copy's own piece
+  // is there, at the copy's strength: nothing to jump to when the animation ends.
+  moved.setProgress(1.0f);
+  const InstanceSet set = drawn.buildInstances(snap, cfg, &seams, &moved);
+  CHECK(portals(set) == 0);
+  CHECK(set.batches[tower].count == 0);  // no opaque mover left standing on the board
+  REQUIRE(towersAtEnd(set) == 1);
+  const auto& batch = set.adjacentBatches[tower];
+  for (std::uint32_t i = 0; i < batch.count; ++i) {
+    const Instance& in = set.adjacent[batch.first + i];
+    if (in.center[0] != end.x || in.center[1] != end.y) continue;
+    CHECK(std::abs(in.color[3] - view::adjacentAlpha(1)) < 1e-6f);
+  }
+  // And the piece is shown on its central-board cell as the flight reaches the copy: the
+  // real board holds the position too, so the hand-over is the same square twice.
+  const view::Placement* home = nullptr;
+  for (const view::Placement& pl : central)
+    if (pl.cell == tiled.path.to) home = &pl;
+  REQUIRE(home != nullptr);
+  bool onBoard = false;
+  const auto& fb = set.flourishBatches[tower];
+  for (std::uint32_t i = 0; i < fb.count; ++i) {
+    const Instance& in = set.flourish[fb.first + i];
+    if (in.center[0] == home->x && in.center[1] == home->y) {
+      onBoard = true;
+      CHECK(std::abs(in.color[3] - 1.0f) < 1e-5f);
+    }
+  }
+  CHECK(onBoard);
+}
+
+TEST_CASE("a portal is a doorway standing across its seam", "[render]") {  // The portal used to be drawn with the flat cell slab, which lies on the board however
   // it is scaled - so a portal on a vertical file seam came out horizontal. It is a cube
   // now, scaled thin on the axis it faces.
   const VariantSpec v = test::loadVariant("cylinder");

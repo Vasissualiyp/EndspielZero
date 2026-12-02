@@ -540,3 +540,10 @@ and the `--adjacent-rings` CLI flag are gone; every caller passes
 so a ring is drawn whole or not at all). The `adjacentCopies(v, cfg, rings)` pure
 function keeps its ring parameter. See
 `docs/plan/M26-adjacent-v2-and-floor-carriage.md` section M26.1.
+
+### 2026-12-02 - M26.3 adds the moves through the seams
+
+The selection now marks a target on the copy the move's route reaches, and a seam-crossing
+move is drawn through the tiled plane with no portal while the copies are on.
+`view::tiledPath` walks the traced path with each copy's `viaSeams`; see
+`docs/plan/M26-adjacent-v2-and-floor-carriage.md` section M26.3.

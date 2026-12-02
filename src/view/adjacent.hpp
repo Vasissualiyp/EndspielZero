@@ -8,6 +8,7 @@
 #include "variant/variant.hpp"
 #include "view/camera.hpp"
 #include "view/layout.hpp"
+#include "view/move_anim.hpp"
 #include "view/snapshot.hpp"
 
 namespace cb::view {
@@ -153,6 +154,64 @@ struct AdjacentReveal {
 [[nodiscard]] std::vector<AdjacentCopy> fitAdjacent(
     std::vector<AdjacentCopy> copies, std::size_t perBoard,
     std::size_t maxInstances = kAdjacentMaxInstances);
+
+// M26.3 legal moves through the seams. A target is marked on the copy the move's route
+// actually travels into, and the move is drawn as one slide across the tiled plane.
+
+/// One highlighted cell on a copy: a target of the selected piece whose route ends there.
+/// `source` is the central-board cell the copy's cell shows; the copy is named by its
+/// step, so the same source on another copy is not marked.
+struct CopyHighlight {
+  std::int8_t stepU{0};
+  std::int8_t stepV{0};
+  CellId source{kInvalidCell};
+};
+
+/// Is `source` marked on the copy at (stepU, stepV)?
+[[nodiscard]] bool copyHighlighted(const std::vector<CopyHighlight>& highlights,
+                                   int stepU, int stepV, CellId source) noexcept;
+
+/// The copy-local cell of `copy` that shows central-board cell `central`, or
+/// kInvalidCell when that central cell is not to be found on this copy. The inverse of
+/// `sourceCell`: a copy shows every cell exactly once, in its own (possibly reflected)
+/// frame.
+[[nodiscard]] CellId copyLocalCell(const AdjacentCopy& copy, CellId central,
+                                   const VariantSpec& v);
+
+/// Where a move's route is drawn when the tiled view is on (M26.3). A seam is not a cut
+/// on the tiled plane: the route continues into the copy the move travels into, and the
+/// piece is drawn there. Pure - it walks the path the engine traced (`tracePath`) and
+/// never re-derives a gluing.
+struct TiledPath {
+  /// The route with its portal steps folded to interior ones: on the tiled plane nothing
+  /// is crossed, so there is no portal to open and no run to break.
+  MovePath path;
+  /// The cells the route touches (`path.from` first, then one per step), each drawn where
+  /// it is in the tiled plane - the central cell's own placement, in its copy's frame.
+  std::vector<Placement> route;
+  /// The copy the route ends in (0, 0: it stays on the central board).
+  std::int8_t stepU{0};
+  std::int8_t stepV{0};
+  [[nodiscard]] bool onCopy() const noexcept { return stepU != 0 || stepV != 0; }
+};
+
+/// The tiled route for `path`. `route` is empty - and `path` the ordinary route - when
+/// there is nothing to walk in the plane: no copies are drawn, a step leaves the drawn
+/// plane, or the route leaves the one ring (then it is shown on the central board's cell
+/// only, as before).
+[[nodiscard]] TiledPath tiledPath(const VariantSpec& v, const ViewConfig& cfg,
+                                  const std::vector<AdjacentCopy>& copies,
+                                  const std::vector<Placement>& central,
+                                  const MovePath& path);
+
+/// M26.3 the last stretch of a move that lands on a copy: over this share of the move the
+/// flight fades out as the copy's own piece fades in. The two are at the same place (the
+/// flight ends on the copy's cell), so the hand-over is a cross-fade, never a jump.
+inline constexpr float kTiledHandover = 0.12f;
+/// The share of the copy's piece that is drawn at `progress` (0..1) for a move that lands
+/// on a copy: 0 before the last `kTiledHandover`, rising smoothly to 1 at the end. Always
+/// 0 for a move that stays on the board.
+[[nodiscard]] float tiledHandover(float progress, bool landsOnCopy) noexcept;
 
 /// One flat token on a copy: the source cell's piece, drawn at the copy's place.
 struct AdjacentToken {

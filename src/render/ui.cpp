@@ -3795,38 +3795,46 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     const float radius = cellPx * 0.34f;
 
     const auto drawToken = [&](const Piece& piece, const view::Vec3& world, CellId cell,
-                               bool travelling) {
+                               bool travelling, float strength = 1.0f) {
       if (piece.empty()) return;
       const view::OrbitCamera::ScreenPoint sp = cam.project(world, w / h, w, h);
       if (!sp.visible) return;
       const bool white = piece.colorOf() == Color::White;
       const ImVec2 centre(sp.x, sp.y);
-      if (focus <= 0.01f) return;
+      const float a = focus * strength;
+      if (a <= 0.01f) return;
       // One token colour for both sides, with the figure in its own. The disc is
       // furniture - it lifts the piece off the square and gives the outline something
       // to sit on - and the thing being read is the figure.
-      dl->AddCircleFilled(centre, radius, u32(t.pieceToken, focus), 24);
-      dl->AddCircle(centre, radius, u32(t.boardRim, focus), 24, px(1.5f));
+      dl->AddCircleFilled(centre, radius, u32(t.pieceToken, a), 24);
+      dl->AddCircle(centre, radius, u32(t.boardRim, a), 24, px(1.5f));
       const view::Rgba figure = view::tintedPiece(
           white ? t.whitePiece : t.blackPiece, session.snapshot(), cell, travelling, t);
-      drawPieceOf(dl, centre, radius * 0.82f, u32(figure, focus),
-                  u32(t.pieceToken, focus), v.pieces[piece.type], iconStyle_,
-                  piece.flipped());
+      drawPieceOf(dl, centre, radius * 0.82f, u32(figure, a), u32(t.pieceToken, a),
+                  v.pieces[piece.type], iconStyle_, piece.flipped());
     };
 
     const view::MoveAnimation& anim = session.animation();
     const CellId movingTo = anim.active() ? anim.travellingTo() : kInvalidCell;
+    // M26.3: a flight that lands on a copy hands over to that copy's own token over the
+    // last stretch of the move - the same place, so a cross-fade rather than a jump.
+    const view::CopyHighlight landing = session.tiledLanding();
+    const bool landsOnCopy =
+        movingTo != kInvalidCell && landing.source != kInvalidCell &&
+        (landing.stepU != 0 || landing.stepV != 0);
+    const float handover = view::tiledHandover(anim.progress(), landsOnCopy);
     // M22.2 the tiled view: the copies' tokens first, farthest ring first, under the
     // centre's. The same copies, cap and fade as the renderer's cells
     // (`view::adjacentTokens`), so the two cannot disagree. No cue tints; the figure and
     // the disc are mixed toward the background and fade with their board.
     const app::Settings& st = shell.settings();
-    if (view::adjacentDrawn(st.showAdjacent, st.adjacentLeaving, surfaceView) &&
-        focus > 0.01f) {
-      const auto& central = session.placements();
-      const auto copies = view::fitAdjacent(
+    const auto& central = session.placements();
+    std::vector<view::AdjacentCopy> copies;
+    if (view::adjacentDrawn(st.showAdjacent, st.adjacentLeaving, surfaceView))
+      copies = view::fitAdjacent(
           view::adjacentCopies(v, session.viewConfig(), view::kAdjacentRings),
           2 * central.size());
+    if (!copies.empty() && focus > 0.01f) {
       // M22.4: on the way in or out, each token follows its copy, fading and dimming
       // with its own ring (`view::arrivingTokens`, the renderer's same numbers).
       for (const view::AdjacentToken& tok :
@@ -3852,8 +3860,53 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
                     tok.piece.flipped());
       }
     }
+    if (handover > 0.0f && landsOnCopy) {
+      // The copy the flight lands on fades its own token in as the flight fades out, both
+      // at the copy cell the flight ends on. It carries the copy's own dimming.
+      for (const view::Placement& pl : central) {
+        if (pl.cell != landing.source) continue;
+        const auto found = std::find_if(copies.begin(), copies.end(), [&](const auto& c) {
+          return c.stepU == landing.stepU && c.stepV == landing.stepV;
+        });
+        if (found == copies.end()) continue;
+        const view::Placement at = view::copyPlacement(*found, pl, v, session.viewConfig());
+        const float dimBy = view::adjacentDimAt(
+            std::clamp(st.adjacentFormed, 0.0f, 1.0f), found->order);
+        const float a = focus * view::adjacentRevealAlpha(
+                                    std::clamp(st.adjacentFormed, 0.0f, 1.0f),
+                                    found->order) *
+                        handover;
+        const auto dim = [&](view::Rgba c) {
+          c.r += (t.ink.r - c.r) * dimBy;
+          c.g += (t.ink.g - c.g) * dimBy;
+          c.b += (t.ink.b - c.b) * dimBy;
+          return c;
+        };
+        const view::OrbitCamera::ScreenPoint sp =
+            cam.project(view::Vec3{at.x, at.y, at.z}, w / h, w, h);
+        if (!sp.visible) continue;
+        const Piece piece = session.snapshot().at(at.cell);
+        if (piece.empty()) continue;
+        const ImVec2 centre(sp.x, sp.y);
+        dl->AddCircleFilled(centre, radius, u32(dim(t.pieceToken), a), 24);
+        dl->AddCircle(centre, radius, u32(dim(t.boardRim), a), 24, px(1.5f));
+        const bool white = piece.colorOf() == Color::White;
+        drawPieceOf(dl, centre, radius * 0.82f,
+                    u32(dim(white ? t.whitePiece : t.blackPiece), a),
+                    u32(dim(t.pieceToken), a), v.pieces[piece.type], iconStyle_,
+                    piece.flipped());
+        break;
+      }
+    }
     for (const view::Placement& pl : session.placements()) {
-      if (pl.cell == movingTo) continue;  // the moving piece is drawn at its own point
+      if (pl.cell == movingTo) {
+        // The moving piece is drawn at its own point - except on a tiled landing, where
+        // the board's own token fades in with the copy's (M26.3).
+        if (handover > 0.0f)
+          drawToken(session.snapshot().at(pl.cell), view::Vec3{pl.x, pl.y, pl.z}, pl.cell,
+                    false, handover);
+        continue;
+      }
       drawToken(session.snapshot().at(pl.cell), view::Vec3{pl.x, pl.y, pl.z}, pl.cell,
                 false);
     }
@@ -3861,7 +3914,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       const view::MoveAnimation::Sample at = anim.sample();
       if (at.moving) {
         drawToken(session.snapshot().at(movingTo), view::Vec3{at.x, at.y, at.z},
-                  kInvalidCell, true);
+                  kInvalidCell, true, 1.0f - handover);
       }
     }
   }

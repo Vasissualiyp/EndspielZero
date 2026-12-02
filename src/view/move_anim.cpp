@@ -175,6 +175,7 @@ void MoveAnimation::clear() {
   runStart_.clear();
   runEnd_.clear();
   portals_.clear();
+  routeAt_.clear();
   to_ = kInvalidCell;
   captureCell_ = kInvalidCell;
   captured_ = Piece{};
@@ -183,11 +184,16 @@ void MoveAnimation::clear() {
 
 void MoveAnimation::start(const ViewConfig& cfg, const std::vector<Placement>& placements,
                           const SeamMap& seams, const Theme& theme, const MovePath& path,
-                          float secondsPerCell) {
+                          float secondsPerCell, const std::vector<Placement>* routeAt) {
   clear();
   if (path.from == kInvalidCell || path.to == kInvalidCell) return;
   if (secondsPerCell <= 0.0f) return;
   path_ = path;  // the route, for anything that samples it on another placement (M17.15)
+  // M26.3: with the copies drawn the route is walked in the tiled plane, where the cells
+  // its steps land on are already placed; the board's own placements then only measure
+  // the box a portal or a bounce is put on.
+  const std::vector<Placement>& routeIn = routeAt != nullptr ? *routeAt : placements;
+  if (routeAt != nullptr) routeAt_ = *routeAt;
   captureCell_ = path.captureCell;
   captured_ = path.captured;
 
@@ -207,6 +213,8 @@ void MoveAnimation::start(const ViewConfig& cfg, const std::vector<Placement>& p
     maxX = std::max(maxX, p.x);
     minY = std::min(minY, p.y);
     maxY = std::max(maxY, p.y);
+  }
+  for (const Placement& p : routeIn) {
     for (std::size_t i = 0; i < wanted.size(); ++i) {
       if (!got[i] && p.cell == wanted[i]) {
         found[i] = p;
