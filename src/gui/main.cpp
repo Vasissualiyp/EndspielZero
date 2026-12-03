@@ -2619,8 +2619,9 @@ int captureFrame(const std::string& variantName, const std::string& path,
 
   // A capture can show the watching state itself (M12.8): start a bundled game and render
   // its board with the STOP WATCHING control, so the mode is reviewable the way every
-  // screen is. A glued variant is shown as its shape with the follow choreography, the
-  // same showcase the interactive action gives it.
+  // screen is. A glued variant gets the follow choreography, the same showcase the
+  // interactive action gives it. The board arrives flat like every other start (M26.2b);
+  // only an explicit `--geometry` states the shape, after the start has cleared it.
   if (!watchName.empty()) {
     if (auto ok = shell->startWatching(watchName); !ok.has_value()) {
       std::fprintf(stderr, "watch: %s\n", ok.error().format().c_str());
@@ -2629,8 +2630,6 @@ int captureFrame(const std::string& variantName, const std::string& path,
     const app::Session* session = shell->session();
 #ifdef CB_HAVE_IMGUI
     if (session != nullptr && render::hasPlaySurface(session->variant())) {
-      shell->settings().geometryView = true;
-      shell->settings().geometryFormed = 1.0f;
       shell->settings().cameraMode = "route";
       shell->session()->setCameraMode("route");
       shell->session()->setFollowStrength(1.0f);
@@ -2638,6 +2637,10 @@ int captureFrame(const std::string& variantName, const std::string& path,
 #else
     (void)session;
 #endif
+    if (geometry) {
+      shell->settings().geometryView = true;
+      shell->settings().geometryFormed = formed;
+    }
   }
 
   // Attract review (M13.9): a main-menu capture with an explicit `--t` shows the
@@ -4759,14 +4762,12 @@ int main(int argc, char** argv) {
     }
     if (!request.watchGame.empty()) {
       if (shell->startWatching(request.watchGame).has_value()) {
-        // The showcase gives a glued board its shape and the follow choreography, so the
-        // first-time watcher sees what the geometry view is for. A flat game is left
-        // alone; nothing is forced there. This is presentation only - the game and its
-        // variant are untouched (M12.8).
+        // The showcase gives a glued board the follow choreography. The shape is the
+        // player's to press: the board deploys flat like every other start, and nothing
+        // here writes `geometryView` into their settings (M26.2b). A flat game is left
+        // alone. This is presentation only - the game and its variant are untouched (M12.8).
         const app::Session* session = shell->session();
         if (session != nullptr && render::hasPlaySurface(session->variant())) {
-          shell->settings().geometryView = true;
-          shell->settings().geometryFormed = 1.0f;
           shell->settings().cameraMode = "route";
           shell->session()->setCameraMode("route");
           shell->session()->setFollowStrength(1.0f);

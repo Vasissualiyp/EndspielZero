@@ -799,6 +799,36 @@ TEST_CASE("a watch ends on its own and returns to the menu", "[unit][app][watch]
   CHECK(shell->session()->game().moveHistory().size() == 2);
 }
 
+TEST_CASE("a watched game arrives flat too and never saves the shape (M26.2b)",
+          "[unit][app][watch][fold]") {
+  // Watch a game used to force the shape, fully formed, right after the start. The start
+  // itself must already leave SHAPE and ADJ off, whatever the last game left on, for every
+  // glued showcase game, and the settings file it writes must not carry either switch.
+  const auto settingsPath = tempSettings("watch-flat.conf");
+  auto shell = makeShell(settingsPath);
+  shell->setBundledGames({
+      watchGame("flat-demo", "standard", kStandardFen, {"e2e4"}),
+      watchGame("glued-demo", "torus", kTorusFen, {"a2a4"}),
+  });
+  for (const char* name : {"flat-demo", "glued-demo"}) {
+    CAPTURE(name);
+    Settings& s = shell->settings();
+    s.geometryView = true;
+    s.geometryFormed = 1.0f;
+    s.showAdjacent = true;
+    REQUIRE(shell->startWatching(name).has_value());
+    CHECK_FALSE(s.geometryView);
+    CHECK(s.geometryFormed == 0.0f);
+    CHECK_FALSE(s.showAdjacent);
+  }
+  std::ifstream in(settingsPath);
+  REQUIRE(in);
+  const std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  CHECK(text.find("geometry_view = true") == std::string::npos);
+  CHECK(text.find("adjacent_boards = true") == std::string::npos);
+}
+
 TEST_CASE("watching an unknown bundled game is refused", "[unit][app][watch]") {
   auto shell = makeShell(tempSettings("watch-bad.conf"));
   shell->setBundledGames({watchGame("flat-demo", "standard", kStandardFen, {"e2e4"})});

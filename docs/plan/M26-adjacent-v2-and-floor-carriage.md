@@ -478,6 +478,35 @@ Deviations / decisions:
   (`adjacentCopies` non-empty): the console can switch ADJ on for `standard`, and a
   picture that was never drawn must not lengthen the leave.
 
+### 2026-12-03 - M26.2b built (Watch a game arrives flat too)
+
+M26.2 kept one exception: the `Watch a game` showcase (M12.8) forced `geometryView = true`
+and `geometryFormed = 1.0` right after `Shell::startWatching`, in `src/gui/main.cpp` twice
+(the interactive `request.watchGame` block and the `--watch` capture path). That sent the
+physically deployed board out of the rack already in SHAPE, which the user forbids
+("the board NEVER has SHAPE activated by itself when it comes from the rack") and M25.4
+forbids too. Both writes are gone. The showcase keeps its follow choreography (route camera,
+follow strength 1.0) on a glued board; the shape is the player's to press. Nothing in the
+Watch path writes `geometryView` any more, so it cannot reach the saved settings;
+`applyAttractLook` (the trailer/attract board, not physical) is unchanged. A `--watch ...
+--geometry` capture still states the shape explicitly (re-applied after the start, since the
+start clears it).
+
+Tests (red first: `gui-watch-flat` failed with "the watch forces the shape" against the old
+`main.cpp`): `tests/unit/app/test_shell.cpp` (+1: a watched flat and glued game start with
+`geometryView` off, `formed == 0` and ADJ off after a game left both on, and the file written
+carries neither switch); new GUI test `gui-watch-flat` (`tests/check_watch_flat.cmake`: a
+watch capture is reproducible, differs from the explicit `--geometry` one flat and settled in
+the lab). Sheet: `out/m26.2b/sheet-watch.png` - `--watch torus-wrap` in the lab at
+0.5/2/4/6/9/20 s of the deploy (flat on arrival and settled), the explicit `--geometry`
+shape, and the lab-off flat watch.
+
+Deviations / decisions: the stored `cameraMode = "route"` the showcase sets is unchanged
+(the spec asked only for `geometryView`). The "formed == 0 throughout the deploy" check is
+the shell-level start (the form gate then keeps any state flat); the interactive loop cannot
+be driven from a test, so the GUI test pins the settled frame by hash. The only bundled glued
+game is `torus-wrap`; the unit test also runs every start path through a glued game.
+
 ### 2026-12-02 - M26.3 built (moves shown through the seams; no portal with ADJ on)
 
 Built:
