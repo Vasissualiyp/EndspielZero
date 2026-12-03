@@ -3868,7 +3868,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         });
         if (found == copies.end()) continue;
         const view::Placement at = view::copyPlacement(*found, pl, v, session.viewConfig());
-        const float strength = view::copyStrength(edge, at.x, at.y);
+        const float strength = view::copyStrength(edge, at.x, at.y) *
+                               view::projectionMask(edge, at.x, at.y);
         const float a = focus *
                         view::adjacentReveal(std::clamp(st.adjacentFormed, 0.0f, 1.0f),
                                              found->order) *

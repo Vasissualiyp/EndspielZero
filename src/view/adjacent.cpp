@@ -163,6 +163,14 @@ float copyStrength(const BoardEdge& edge, float x, float y) noexcept {
   return projectionStrength(edgeDistance(edge, x, y), edge);
 }
 
+float projectionMask(const BoardEdge& edge, float x, float y) noexcept {
+  const float d = edgeDistance(edge, x, y);
+  if (d <= 0.0f) return 0.0f;
+  if (d >= kProjectionEdgeFade) return 1.0f;
+  const float t = d / kProjectionEdgeFade;
+  return t * t * (3.0f - 2.0f * t);
+}
+
 Rgba projectedLight(const Rgba& c) noexcept {
   const auto lift = [](float v) {
     return std::clamp(v * kProjectionGain + kProjectionFloor, 0.0f, 1.0f);
@@ -375,7 +383,10 @@ std::vector<AdjacentToken> adjacentTokens(const PositionView& snapshot,
       const Piece piece = snapshot.at(at.cell);
       if (piece.empty()) continue;
       const float strength = copyStrength(edge, at.x, at.y);
-      out.push_back({piece, at, copy.order, strength, reveal * strength});
+      // M26.4 round 1 the aperture: nothing is drawn over the board itself.
+      const float mask = projectionMask(edge, at.x, at.y);
+      if (mask <= 0.0f) continue;
+      out.push_back({piece, at, copy.order, strength, reveal * strength * mask});
     }
   }
   return out;
@@ -399,10 +410,13 @@ std::vector<AdjacentToken> arrivingTokens(const PositionView& snapshot,
       if (at.cell == skip) continue;
       const Piece piece = snapshot.at(at.cell);
       if (piece.empty()) continue;
-      // The strength is the settled cell's; the reveal is what is warming up.
+      // The strength is the settled cell's; the reveal is what is warming up, and the
+      // aperture hides a token that is still over the main board (M26.4 round 1).
       const Placement home = copyPlacement(copy, pl, v, cfg);
       const float strength = copyStrength(edge, home.x, home.y);
-      out.push_back({piece, at, copy.order, strength, reveal * strength});
+      const float mask = projectionMask(edge, at.x, at.y);
+      if (mask <= 0.0f) continue;
+      out.push_back({piece, at, copy.order, strength, reveal * strength * mask});
     }
   }
   return out;

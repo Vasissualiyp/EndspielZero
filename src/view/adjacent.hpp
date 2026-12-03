@@ -81,12 +81,16 @@ inline constexpr std::size_t kAdjacentMaxInstances = 16 * 128;
 /// A copy cell's opacity at the board's own edge ...
 inline constexpr float kProjectionNear = 0.85f;
 /// ... and at the far corner of a diagonal copy: still readable as light, but clearly
-/// weaker than the squares touching the board.
-inline constexpr float kProjectionFar = 0.42f;
+/// weaker than the squares touching the board. 0.34 rather than M26.4's first 0.42: at
+/// 0.42 the ramp read mostly on the pieces, because a light square is already bright
+/// enough that a half-strength one still looks near-white (round-1 review).
+inline constexpr float kProjectionFar = 0.34f;
 /// The lift that turns the board's paint into light: each channel gains
 /// `kProjectionGain * c + kProjectionFloor`, so the console theme's wood reads as a warm
-/// glow rather than as grain and a black piece is a dim light, never a hole.
-inline constexpr float kProjectionGain = 1.5f;
+/// glow rather than as grain and a black piece is a dim light, never a hole. 1.3 keeps
+/// the console theme's light square (0.663) below the clamp: 0.663 * 1.3 + 0.12 = 0.982,
+/// where 1.5 clipped it to a flat white and hid the falloff (round-1 review).
+inline constexpr float kProjectionGain = 1.3f;
 inline constexpr float kProjectionFloor = 0.12f;
 
 /// The central board's outer edge in the drawn plane, in board units (one unit is one
@@ -115,6 +119,19 @@ struct BoardEdge {
 /// arrival does not move the strength with the cell; the reveal scales it (a projector
 /// warming up).
 [[nodiscard]] float copyStrength(const BoardEdge& edge, float x, float y) noexcept;
+
+/// How far past the board's edge the projector's light has to land before it is drawn: a
+/// copy cell (or its piece, or its flat token) whose centre is still over the main board is
+/// not visible at all, and it fades in over the first half cell beyond the edge. At the
+/// start of the arrival every copy is exactly on the board, so this is what makes the
+/// copies grow out of the board's edge instead of painting over the board itself.
+inline constexpr float kProjectionEdgeFade = 0.5f;
+
+/// The projector's aperture at a drawn position: 0 for a point inside the board's
+/// footprint, rising smoothly to exactly 1 at `kProjectionEdgeFade` beyond its edge and
+/// staying there. Multiplied into a copy cell's, piece's or token's alpha at the place it
+/// is *drawn*, so a copy still over the board contributes nothing.
+[[nodiscard]] float projectionMask(const BoardEdge& edge, float x, float y) noexcept;
 
 /// A colour carried into the projector's light, for both views: the board's own colours
 /// and a piece's own colour, lifted so a copy reads as light thrown on the page. The

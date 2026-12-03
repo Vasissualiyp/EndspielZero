@@ -222,7 +222,7 @@ TEST_CASE("the projector is strongest at the board's edge and weakest at a far c
                                edge.maxY - edge.minY - 0.5f);
   CHECK(std::abs(far - std::hypot(7.5f, 7.5f)) < 1e-4f);
   CHECK(std::abs(projectionStrength(far, edge) - kProjectionFar) < 1e-6f);
-  CHECK(projectionStrength(far + 100.0f, edge) == kProjectionFar);
+  CHECK(std::abs(projectionStrength(far + 100.0f, edge) - kProjectionFar) < 1e-6f);
   CHECK(kProjectionFar < kProjectionNear);
 
   // Every cell of the ring is somewhere on that ramp, and the cell of a side copy that
@@ -249,7 +249,7 @@ TEST_CASE("the projector is strongest at the board's edge and weakest at a far c
   CHECK(sideNearest == kProjectionNear);
   CHECK(sideNearest > diagonalNearest);
   CHECK(diagonalNearest > kProjectionFar);
-  CHECK(diagonalFarthest == kProjectionFar);
+  CHECK(std::abs(diagonalFarthest - kProjectionFar) < 1e-6f);
   // The far corner square of a diagonal copy is the weakest cell of the tiling.
   const AdjacentCopy* diag = find(adjacentCopies(v, cfg, kAdjacentRings), 1, 1);
   REQUIRE(diag != nullptr);
@@ -259,7 +259,7 @@ TEST_CASE("the projector is strongest at the board's edge and weakest at a far c
       corner = &pl;
   REQUIRE(corner != nullptr);
   const Placement farCell = copyPlacement(*diag, *corner, v, cfg);
-  CHECK(copyStrength(edge, farCell.x, farCell.y) == kProjectionFar);
+  CHECK(std::abs(copyStrength(edge, farCell.x, farCell.y) - kProjectionFar) < 1e-6f);
 
   // The edge is half a cell beyond the outermost cell centres, and a cell centre inside
   // the board is at distance zero.
@@ -282,6 +282,59 @@ TEST_CASE("the projector is strongest at the board's edge and weakest at a far c
   CHECK(std::abs(edgeDistance(edge, maxX + 3.0f, maxY) - 2.5f) < 1e-6f);
   CHECK(std::abs(edgeDistance(edge, maxX + 3.0f, maxY + 4.0f) -
                  std::hypot(2.5f, 3.5f)) < 1e-5f);
+}
+
+TEST_CASE("the projector only throws light past the board's edge", "[unit][view]") {
+  const VariantSpec v = test::loadVariant("torus");
+  const ViewConfig cfg = ViewConfig::forBoard(v.dims);
+  const auto central = layout(v.dims, cfg);
+  const BoardEdge edge = boardEdge(central);
+
+  // The aperture: a copy cell (or the piece on it) is completely hidden while it is over
+  // the main board, and fully visible once it is half a cell beyond the board's edge. So
+  // the arrival grows the copies *out of* the edge instead of painting them over the
+  // board the player is looking at (M26.4 round 1).
+  CHECK(projectionMask(edge, 0.0f, 0.0f) == 0.0f);
+  CHECK(projectionMask(edge, edge.minX + 2.0f, edge.minY + 2.0f) == 0.0f);
+  CHECK(projectionMask(edge, edge.maxX, edge.maxY) == 0.0f);
+  CHECK(projectionMask(edge, edge.maxX + 0.5f, edge.maxY) == 1.0f);
+  CHECK(projectionMask(edge, edge.maxX + 3.0f, edge.maxY - 2.0f) == 1.0f);
+  float last = 0.0f;
+  for (int i = 0; i <= 100; ++i) {
+    const float d = static_cast<float>(i) * 0.01f;
+    const float now = projectionMask(edge, edge.maxX + d, edge.maxY);
+    CHECK(now >= last);
+    CHECK(now >= 0.0f);
+    CHECK(now <= 1.0f);
+    last = now;
+  }
+
+  // Every settled copy cell already sits at least half a cell outside the board, so the
+  // aperture never dims the steady picture - it is exactly the arrival that it shapes.
+  for (const AdjacentCopy& copy : adjacentCopies(v, cfg, kAdjacentRings)) {
+    if (copy.order == 0) continue;
+    for (const Placement& pl : central) {
+      const Placement at = copyPlacement(copy, pl, v, cfg);
+      CHECK(projectionMask(edge, at.x, at.y) == 1.0f);
+    }
+  }
+
+  // On the way in, no drawn copy cell is ever over the board: the mask is zero exactly
+  // where the cell's own centre is still inside the footprint.
+  for (int i = 1; i < 100; ++i) {
+    const float amount = static_cast<float>(i) / 100.0f;
+    CAPTURE(amount);
+    for (const AdjacentCopy& copy : adjacentCopies(v, cfg, kAdjacentRings)) {
+      if (copy.order == 0) continue;
+      for (const Placement& pl : central) {
+        const Placement at = copyPlacement(copy, pl, v, cfg, amount);
+        const float alpha =
+            adjacentReveal(amount, copy.order) * projectionMask(edge, at.x, at.y);
+        if (edgeDistance(edge, at.x, at.y) <= 0.0f) CHECK(alpha == 0.0f);
+        CHECK(alpha <= 1.0f);
+      }
+    }
+  }
 }
 
 TEST_CASE("a copy's light keeps the board's colours and lifts them", "[unit][view]") {
@@ -538,14 +591,29 @@ TEST_CASE("arriving flat tokens follow their copy in and fade with it", "[unit][
   }
   CHECK(arrivingTokens(snap, copies, central, cfg, 0.0f).empty());
   // Mid-way the projector is warming up: each token is out on its copy's way in, at its
-  // own cell's strength scaled by the reveal - never beyond the settled token.
+  // own cell's strength scaled by the reveal - never beyond the settled token - and a
+  // token still over the main board is not drawn at all (the same aperture as the
+  // renderer's copies).
   const auto mid = arrivingTokens(snap, copies, central, cfg, 0.5f);
   REQUIRE_FALSE(mid.empty());
-  for (std::size_t i = 0; i < mid.size(); ++i) {
-    const AdjacentToken& t = mid[i];
-    CHECK(t.strength == copyStrength(edge, steady[i].at.x, steady[i].at.y));
-    CHECK(std::abs(t.alpha - adjacentReveal(0.5f, t.order) * t.strength) < 1e-6f);
-    CHECK(t.alpha < steady[i].alpha);
+  CHECK(mid.size() < steady.size());
+  const auto placementOf = [&](CellId cell) {
+    for (const Placement& pl : central)
+      if (pl.cell == cell) return pl;
+    FAIL("no such central cell");
+    return central.front();
+  };
+  for (const AdjacentToken& t : mid) {
+    CHECK(edgeDistance(edge, t.at.x, t.at.y) > 0.0f);
+    CHECK(std::abs(t.alpha - adjacentReveal(0.5f, t.order) * t.strength *
+                                 projectionMask(edge, t.at.x, t.at.y)) < 1e-6f);
+    CHECK(t.alpha > 0.0f);
+    CHECK(t.alpha < t.strength);
+    const Placement pl = placementOf(t.at.cell);
+    const float e = adjacentReveal(0.5f, t.order);
+    const float homeX = pl.x + (t.at.x - pl.x) / e;
+    const float homeY = pl.y + (t.at.y - pl.y) / e;
+    CHECK(t.strength == copyStrength(edge, homeX, homeY));
   }
   for (std::size_t i = 1; i < mid.size(); ++i) CHECK(mid[i - 1].order >= mid[i].order);
 }

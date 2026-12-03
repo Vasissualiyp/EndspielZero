@@ -239,8 +239,8 @@ brackets and relayouts), each committed separately.
 
 ## Status
 
-Planned 2026-12-02; M26.1, M26.2, M26.3 and M26.4 built (entries below), M26.5–M26.6 not
-started.
+Planned 2026-12-02; M26.1, M26.2, M26.3 and M26.4 built (entries below), M26.4's first
+review fixed in round 1, M26.5–M26.6 not started.
 
 ### 2026-12-02 - M26.1 built (one ring)
 
@@ -543,7 +543,8 @@ Klein solid and flat, Möbius and cylinder, and a low grazing close-up that show
 (manifold and console), Klein in the lab and the lab's flat view: no LED dot grid on any
 copy in either theme, pieces as ghosts, the checkering visible on both. `out/m26.4/
 sheet-arrival.png` - torus at amounts 0.0 to 1.0 in 0.1 steps: nothing at 0, copies emerging
-from under the board's rim by 0.3-0.5, separated and warming by 0.7, settled at 1.0;
+from the board's edge by 0.3-0.5 (nothing is drawn over the board itself; round-1 fix),
+separated and warming by 0.7, settled at 1.0;
 `sheet-arrival-lab.png` the same in the lab. `sel.png`/`labsel.png` show the M26.3 target
 marks on the copies still reading (pale moss) under the light treatment, `vr.png` the
 implant's copies. Byte identity of ADJ-off output against the M26.3 binary (`out/m26.4/
@@ -570,3 +571,73 @@ Deviations / decisions:
   `--adjacent-amount` reach all of it (`docs/debug-console.md` now describes the arrival as
   growing out of the board instead of "from 12 boards out").
 - Not header-only deviation: none (`view` has .cpp files).
+
+### 2026-12-02 - M26.4 review fixes (round 1)
+
+The review of commit 04b3958 (verdict FIX) found one blocking defect and three minor
+points. All four are answered; nothing was rejected.
+
+- **Blocking: mid-arrival the copies were painted over the real board.** With
+  `copyPlacement(..., amount)` every copy starts exactly on a main-board cell, in its plane
+  and at its height, and its strength was `reveal * s(home)` - so for roughly 0.3-0.6 s of
+  every ADJ toggle cream squares were drawn over the board's wood, every piece appeared
+  twice, and the overlapping copies z-fought in bands (`out/m26.4/arr-0.3/0.4.ppm` before
+  the fix). Fixed at the source with the projector's aperture:
+  `view::projectionMask(edge, x, y)` (`src/view/adjacent.*`, after `edgeDistance`) is 0
+  inside the board's footprint and rises smoothly to exactly 1 at
+  `kProjectionEdgeFade = 0.5` of a cell beyond its edge. `BoardRenderer::buildInstances`
+  multiplies it into a copy cell's **and its piece's** strength at the position the copy is
+  *drawn* now (not its settled place), skipping the instance when it is 0; the flat token
+  path applies the same factor in `view::arrivingTokens`/`adjacentTokens` (and to the
+  landing token in `src/render/ui.cpp`), so 2-D and 3-D keep parity. Every settled copy
+  cell is at least half a cell outside the board, so `projectionMask(home) == 1` exactly:
+  the settled picture and the M26.4 strength tests are unchanged, and the aperture only
+  shapes the arrival (and the leave, which is the same curve reversed).
+- **The review's test**, in `tests/render/test_offscreen_render.cpp`: at every amount from
+  0.05 to 1.0, no drawn copy cell or piece (order >= 1) has a centre inside `boardEdge`,
+  none has zero alpha, the drawn count never falls back as the amount rises, and the
+  mid-arrival section now states each cell's position as `central + e * (home - central)`
+  with `alpha = e * s(home) * projectionMask(drawn)`. `tests/unit/view/test_adjacent.cpp`
+  adds the mask's own case (0 inside, exactly 1 half a cell out, monotone, 1 at every
+  settled cell, 0 alpha over the board at every amount) and the token test now asserts the
+  same aperture for `arrivingTokens` (some tokens hidden inside the board, each drawn
+  token's alpha carries the mask, its strength is its settled cell's).
+- **Minor 2 (2-D arrival not reviewed):** `out/m26.4/sheet-arrival-flat.png` is new - the
+  flat view at amounts 0.0 to 1.0 in 0.1 s steps with its tokens (the interface is kept:
+  the flat pieces *are* the tokens), no token on the board while the copies are over it.
+- **Minor 3 (falloff too weak):** the light square clipped. `kProjectionGain` 1.5 -> 1.30
+  (the console theme's light square is 0.663, so 0.663 * 1.30 + 0.12 = 0.982, no clip) and
+  `kProjectionFar` 0.42 -> 0.34; the ramp now reads across a side copy and on the cells as
+  well as the pieces, and a far corner is still readable light over the dark page. Both
+  constants are recorded in `src/view/adjacent.hpp` with the reason. The unit and render
+  tests that compared a ramp value against the constant by `==` now allow 1e-6: with 0.34
+  the ramp's end lands at `0.340000033` after the float arithmetic.
+- **Minor 4 (lab-off identity evidence):** accepted as adequate, no change; the round-1
+  work re-checks it anyway - 6 ADJ-off captures (torus selection solid, flat and lab, a
+  seam move at 0.8, a lab seam move at 0.4, klein plain) are byte-identical to the six
+  `out/m26.4/ident/` captures made by the 04b3958 binary (`*.fix.ppm` beside them).
+
+Tests: `tests/unit/view/test_adjacent.cpp` (+1 case, the token and ramp cases reworked);
+`tests/render/test_offscreen_render.cpp` (the mid-arrival section reworked, +1 section with
+the review's all-amounts check). `[render],[app],[view]`: **842 test cases / 19,444,394
+assertions pass**; `tools/precommit.sh` printed **`precommit: OK`**; `ctest -L gui`
+**62/62 passed** (620.03 s, serial).
+
+Sheets, all re-taken with the new constants and looked at: `out/m26.4/sheet-arrival.png`
+(solid), `sheet-arrival-flat.png` (new, flat tokens), `sheet-arrival-lab.png` (lab),
+`sheet-copies-a.png` (solid, flat, both themes, the grazing close-up) and
+`sheet-copies-b.png` (lab). `torus-close.png` shows the falloff reading on the cells now
+(near cream, far dimmer), not only on the pieces.
+
+Deviations / decisions:
+- The aperture is a separate pure function rather than folded into `copyStrength`: the
+  strength is the projector's `s(d)` at the cell's *settled* place (the spec's number,
+  pinned by the tests), while visibility depends on where the cell is *drawn*. Keeping
+  them apart is what lets the settled picture stay exactly the recorded strengths.
+- The mask fades over half a cell (the review's "~0.5 cell") rather than skipping whole
+  cells: a copy square whose centre is just outside the edge is half over the board's rim,
+  and a hard cut there would pop as it crossed.
+- `adjacentTokens` (the settled token list) also carries the mask: at settled positions it
+  is exactly 1, so nothing changes, and the two token paths cannot drift apart.
+- Not header-only deviation: none (`view` has .cpp files).
+

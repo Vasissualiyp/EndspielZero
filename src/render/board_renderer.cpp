@@ -2495,9 +2495,13 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       const view::Placement pl = view::copyPlacement(copy, central, v, cfg, adjacentAmount);
       const CellId src = pl.cell;
       // The projector's strength at the cell's own place: the near squares of a side copy
-      // are the brightest, a diagonal copy's far corner the faintest.
+      // are the brightest, a diagonal copy's far corner the faintest. The aperture caps it
+      // to the light that lands past the board's edge: while a copy is still over the main
+      // board (the start of the arrival) neither its cell nor its piece is drawn at all, so
+      // the copies grow out of the board's edge instead of painting over it (M26.4 r1).
       const view::Placement home = view::copyPlacement(copy, central, v, cfg);
-      const float strength = reveal * view::copyStrength(boardEdge, home.x, home.y);
+      const float strength = reveal * view::copyStrength(boardEdge, home.x, home.y) *
+                             view::projectionMask(boardEdge, pl.x, pl.y);
       if (strength <= 0.0f) continue;
       const Coord c = v.dims.toCoord(src);
       std::uint8_t drawn[3] = {};

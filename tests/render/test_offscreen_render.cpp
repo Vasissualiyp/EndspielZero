@@ -1536,8 +1536,8 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     CHECK(copies == static_cast<int>(8 * cells));
     // The cell of a side copy touching the board is the brightest, a diagonal copy's far
     // corner the faintest - the projector, not a ring.
-    CHECK(nearest == view::kProjectionNear);
-    CHECK(farthest == view::kProjectionFar);
+    CHECK(std::abs(nearest - view::kProjectionNear) < 1e-6f);
+    CHECK(std::abs(farthest - view::kProjectionFar) < 1e-6f);
     // Farthest first within each batch: the blended pass draws back to front.
     for (const auto& batch : set.adjacentBatches) {
       int last = 255;
@@ -1559,39 +1559,82 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     const InstanceSet set = renderer.buildInstances(snap, t.cfg, &t.seams);
     // The centre does not move: the arrival is the motion.
     CHECK(sameInstances(set.shadows, home.shadows));
-    const auto& hb = home.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
-    const auto& mb = set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
-    REQUIRE(mb.count == hb.count);
+    const auto central = view::layout(t.v.dims, t.cfg);
+    const view::BoardEdge edge = view::boardEdge(central);
     float cx = 0.0f;
     float cy = 0.0f;
-    const auto central = view::layout(t.v.dims, t.cfg);
     for (const view::Placement& pl : central) {
       cx += pl.x / static_cast<float>(central.size());
       cy += pl.y / static_cast<float>(central.size());
     }
+    const auto placementOf = [&](CellId cell) {
+      for (const view::Placement& pl : central)
+        if (pl.cell == cell) return pl;
+      FAIL("no such central cell");
+      return central.front();
+    };
+    const auto& mb = set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
     int ring1 = 0;
     for (std::uint32_t i = 0; i < mb.count; ++i) {
       const auto& meta = set.adjacentCells[mb.first + i];
       if (meta.order == 0) continue;
       const Instance& now = set.adjacent[mb.first + i];
-      const Instance& was = home.adjacent[hb.first + i];
-      REQUIRE(home.adjacentCells[hb.first + i].source == meta.source);
-      // Every cell of the copy moved out from the board's edge together, and none has
-      // passed its place: the copies grow out of the main board (M26.4).
-      const float dNow = std::hypot(now.center[0] - cx, now.center[1] - cy);
-      const float dWas = std::hypot(was.center[0] - cx, was.center[1] - cy);
-      CHECK(dNow < dWas);
-      CHECK(now.center[2] == was.center[2]);
-      // The projector is warming up: fainter than its settled cell.
-      CHECK(now.color[3] > 0.0f);
-      CHECK(now.color[3] < was.color[3]);
-      CHECK(std::abs(now.color[3] - view::adjacentReveal(0.5f, meta.order) *
-                                          view::copyStrength(
-                                              view::boardEdge(central), was.center[0],
-                                              was.center[1])) < 1e-6f);
+      const view::Placement pl = placementOf(meta.source);
+      // M26.4 round 1: a copy still over the main board is not drawn - only its light
+      // past the board's edge is - so the copies never paint over the real board.
+      CHECK(view::edgeDistance(edge, now.center[0], now.center[1]) > 0.0f);
+      // It is on its copy's way in: the same cell is drawn between the board and its
+      // settled place, and the projector is fainter than it will be there.
+      const float e = view::adjacentReveal(0.5f, meta.order);
+      const float homeX = pl.x + (now.center[0] - pl.x) / e;
+      const float homeY = pl.y + (now.center[1] - pl.y) / e;
+      CHECK(std::hypot(now.center[0] - cx, now.center[1] - cy) <
+            std::hypot(homeX - cx, homeY - cy));
+      CHECK(now.center[2] == pl.z);
+      const float strength = view::copyStrength(edge, homeX, homeY);
+      CHECK(now.color[3] < strength);
+      CHECK(std::abs(now.color[3] - e * strength *
+                                        view::projectionMask(edge, now.center[0],
+                                                             now.center[1])) < 1e-6f);
       if (meta.order == 1) ++ring1;
     }
-    CHECK(ring1 == static_cast<int>(8 * cells));
+    // Half the ring is still hidden over the board, the half past its edge has appeared.
+    CHECK(mb.count <
+          home.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)].count);
+    CHECK(ring1 > 0);
+  }
+
+  SECTION("at every amount, no copy light is drawn over the main board (M26.4 round 1)") {
+    // The review's test: for every amount in (0, 1), no drawn copy cell or piece has
+    // non-zero alpha while its centre is inside the board's footprint. The aperture is
+    // applied where the copy is drawn now, not at its settled place.
+    const auto central = view::layout(t.v.dims, t.cfg);
+    const view::BoardEdge edge = view::boardEdge(central);
+    renderer.setOptions(on);
+    std::size_t lastDrawn = 0;
+    for (int k = 1; k <= 20; ++k) {
+      const float amount = static_cast<float>(k) / 20.0f;
+      CAPTURE(amount);
+      BoardOptions mid = on;
+      mid.adjacentAmount = amount;
+      renderer.setOptions(mid);
+      const InstanceSet set = renderer.buildInstances(snap, t.cfg, &t.seams);
+      std::size_t drawn = 0;
+      for (std::size_t i = 0; i < set.adjacent.size(); ++i) {
+        // The centre's faded glued rails ride the same batch and are not copy light.
+        if (set.adjacentCells[i].order == 0) continue;
+        const Instance& in = set.adjacent[i];
+        ++drawn;
+        CHECK(in.color[3] > 0.0f);
+        CHECK(view::edgeDistance(edge, in.center[0], in.center[1]) > 0.0f);
+      }
+      // The arrival is visible from early on (it grows out of the edge), only ever shows
+      // more of the ring as it travels, and draws all of it once arrived.
+      if (amount >= 0.5f) CHECK(drawn > 0);
+      CHECK(drawn >= lastDrawn);
+      lastDrawn = drawn;
+    }
+    renderer.setOptions(on);
   }
 
   SECTION("every glued 2-D board copies whole boards: cells and pieces") {
