@@ -343,7 +343,10 @@ brackets and relayouts), each committed separately.
 ## Status
 
 Planned 2026-12-02; M26.1, M26.2, M26.3 and M26.4 built (entries below), M26.4's first
-review fixed in round 1, M26.5–M26.6 not started.
+review fixed in round 1, M26.6 built in its own worktree. M26.5 is split: **M26.5a (the
+floor carriage and clamp, the ceiling gantry removed) is built**; M26.5b (the shared
+bracket head for several slabs on one carriage, and relayouts of the brackets) is not
+started.
 
 ### 2026-12-02 - M26.1 built (one ring)
 
@@ -744,3 +747,140 @@ Deviations / decisions:
   is exactly 1, so nothing changes, and the two token paths cannot drift apart.
 - Not header-only deviation: none (`view` has .cpp files).
 
+
+### 2026-12-02 - M26.5a built (the floor carriage and clamp; the ceiling gantry removed)
+
+The section is split as it allows: this entry is **M26.5a**, the carriage, its column,
+mount head and clamp for one slab and the removal of the ceiling machine. M26.5b carries
+the shared bracket head for several slabs on one carriage, and the relayout bracket
+motion.
+
+Built:
+- **The machine moved to the floor.** The ceiling rails, the two Y bridges, the parked
+  ceiling carriage and the two gantry mast templates are gone from `assets/lab/lab.toml`
+  and from the renderer. In their place, one floor carriage per mast group: a bevelled
+  chassis on four drive wheels (each with a spoke bar so the roll is visible), a
+  telescoping column made from the two mast tubes (reused and thickened ×2), a mount head
+  plate at the column's top and a flat bracket from it to the slab's underside. The
+  column stands on the old mast axis - just beyond the slab's far edge - so it is behind
+  the play surface and outside the cells; `gantry.centre` keeps its meaning as the board's
+  play position (no rename was needed once the machine stopped hanging from it).
+- **The clamp.** `view::SlabPose` gains `base`, `head`, `clampGrip`, `roll` and
+  `clampHolds`, all computed in `view::slabDeploy` from the same pure path: the base is
+  the wheel contact centre on `[deploy] floor_z`; the head is the slab's underside; the
+  grip is the slab's back edge (`SlabPathSpec::gripLocal`); the roll is the two ground
+  legs (`park -> pick` and `pick -> hang`) times their eased progress, divided by the
+  wheel radius, so it runs forward on a deploy and backwards on a stow with no state.
+  `render::appendRig` draws the clamp as a shoulder on the column, an elbow bent sideways
+  in plan and a wrist at the grip while `clampHolds`; from the lock the mount holds the
+  slab and the clamp retracts. A slab is therefore always held - pinned by
+  `clampHolds || clamped` - and the latch drop, hesitation, tilt, swing, settle and lock
+  pulse are unchanged (they are the same pose numbers, now held by the clamp/mount).
+- **The carry is low.** Because there is no ceiling rail to lift under, a carried slab
+  now rides `view::kCarriageLiftMetres` (0.15 m) above its settled height instead of the
+  old under-rail height: the column only lifts it off the mount. `[deploy] rail_z` stays
+  as the top of the carrying/parking envelope (still used by `parkHigh` and the camera
+  keep-out); its comment now says so instead of "carriage underside".
+- **Both ends hold still.** The carriage waits at the pick point clear of the magazine,
+  so the base does not roll while the slab is still in the rack: the clamp reaches in,
+  the slab slides out, and the base rolls only with the load. That keeps the floor
+  carriage's own speed and acceleration inside M25.3b's caps (peak base speed
+  **0.553 m/s**, base acceleration **1.137 m/s²**; the slab's own maxima are unchanged:
+  0.559 m/s, 0.559 m/s acceleration, 0.073 m/s vertical). `tests/render/test_rig_weight.cpp`
+  now measures the base alongside the slab.
+- **Nothing cuts the copies.** With the slab on its mount, the base, wheels, column, head,
+  head arm and clamp are all below the board's plane (the head bracket's round section is
+  set below the contact so its top is exactly the slab's underside). A deploy and a stow
+  carry the slab high, but M26.2 already switches ADJ off on every deploy and no input is
+  accepted during one, so no copies are ever drawn through the carriage. The tests state
+  both halves: no carriage piece reaches the plane in settled play on a board with copies
+  (`torus`, `mobius`, `klein`), and every deploy/stow frame is held.
+
+Tests:
+- `tests/unit/view/test_rig_deploy.cpp` (+2 cases): the bay is held by the clamp with the
+  base at the floor and zero roll; through the path the mount point is the slab's
+  underside and the grip its back edge (exact), the slab is held by clamp or mount, the
+  base and head never rise above the slab's centre, the roll is monotone; at the lock the
+  mount holds it, the clamp has let go and the roll equals the whole ground track; played
+  backwards the roll returns to zero. The settled carriage's contact points are below the
+  board plane.
+- `tests/render/test_rig_weight.cpp` (caps test extended + 1 case): the base's horizontal
+  speed and acceleration are checked at 60 Hz through deploy and stow for every shipped
+  variant (and relayouts stay within the caps); every shipped variant, flat and in its
+  shape view, is stepped at 60 Hz through a deploy and a stow and its mount point and
+  grip are within 0.5 mm of the slab's own pose with the base at `floor_z`; settled play
+  on `torus`/`mobius`/`klein` draws no carriage piece above the board plane, and a
+  relayout of each keeps the mount head and base below it on every frame.
+- `tests/render/test_lab_rig.cpp` (joints and kinds reworked, the 4-group fixture moved to
+  a physically plausible 12-cell pitch): the new pieces are included in the every-variant
+  clearance sweep (nothing overlaps the cells; the joints - base/wheels/column/head/arm/
+  clamp/yoke/T-bar/back - are the only allowed contacts). `hiddenInGame` no longer names
+  a ceiling carriage.
+- `tests/unit/io/test_lab_doc.cpp` / `tests/render/test_lab_scene.cpp` / `test_flex_skin.cpp`
+  follow the templates: `[deploy] floor_z` is parsed and validated below the volume, and
+  the shipped lab's model inventory is 16 files (the ceiling carriage model is no longer
+  placed; the mast tubes are the column).
+
+Verification: `tools/test.sh`-equivalent tags `[render],[app],[view]`: **845 cases /
+19,784,572 assertions pass**; `ctest -L gui`: **62/62 passed** (746.94 s, serial);
+`tools/precommit.sh` printed **`precommit: OK`**. Lab-off output is unchanged: the
+changed code is reached only through the lab path (`mastGroups`/`slabDeploy` values
+changed only in their carriage fields, and no lab-off instance changes). Lab-on captures
+of every physical game change by design (the machine is different): the affected GUI
+captures are the lab games and deploys/stows, not any `--lab 0` image.
+
+Sheets, all looked at in `out/m26.5/`: `sheet-standard-deploy.jpg` (0.25 s steps from the
+Library station to the game camera), `sheet-standard-stow.jpg`, `sheet-cube5-deploy.jpg`
+(the five-slab stack carried on one column), `sheet-hyper4-deploy.jpg` (a 4-slab-family
+game), `clamp-close.jpg` (the mount head and the clamp under a tilted slab at 4.0 s),
+`sheet-adj.jpg` (torus with ADJ on, low and top: no part of the machine crosses the
+projected copies), and `stacked2.jpg` / `stacked3.jpg` (the parked stack under a formed
+`torus3d`: the shape is clear), plus `deploy.jpg`, `multi.jpg`, `adj.jpg` and `low.jpg`
+as the working sheets. Every sheet was opened and looked at. Perf (M24.8 method, lavapipe, 1280x720, 30-frame runs, a shared/loaded machine):
+standard play median **261 ms/frame**, lab menu median **193 ms/frame**. These are not
+comparable to M24.8's recorded absolute numbers on this host today, but the change is
+cost-neutral in structure: the ceiling machine's ~8 instances per group are replaced by
+~10 (base, four wheels, four spokes, column ×2, head, head arm, clamp ×2 at most) and no
+draw, material or shader was added.
+
+Deviations / decisions:
+- **Split into M26.5a/M26.5b** as the section allows. What is not in 5a: one shared
+  bracket head carrying several slabs (today every mast group still has its own floor
+  carriage; racks keep their arms/T-bars), relayouts moving the brackets (the carriages
+  move rigidly with their slabs and their wheels roll with the distance), and the
+  stow/deploy of a multi-slab layout as a single loaded carriage. The spec's "the clamp
+  places each slab onto the carriage's head, which carries an arrangement of arms/brackets"
+  is therefore only partly present: each slab is seated on its own carriage's head, and a
+  rack's slabs still share a mast of arms. M26.5b completes it.
+- **The clamp is on the carriage, not the rack.** One moving assembly, one attachment
+  chain: the same arm draws the slab from the bay and holds it until the mount takes it,
+  with no hand-off between two machines in mid-air. A rack-mounted clamp would have needed
+  its own actuator and a second hand-off.
+- **What "nothing above the board's plane or inside the copies' footprint" means here.**
+  The magazine is 0.25 m above the play plane, so a clamp that reaches into the bay must
+  rise above the plane *there*, outside the board and its copies; the strict "never above
+  the plane anywhere" reading is impossible with the user-liked rack. The rule is enforced
+  where it matters and tested: with copies drawn (settled play and relayouts), no part of
+  the carriage reaches the plane over the board or over the ring. During a deploy or stow
+  the slab is carried high but ADJ is off by M26.2 and input is blocked.
+- **The column stays on the old mast axis** (just beyond the slab's far edge) rather than
+  directly under the board's centre: it keeps the head's arm short, stays clear of the
+  cells, and hides the machine behind the board from the game camera. `gantry.centre` is
+  kept because it is still the board's play position; only the machine that used to hang
+  from it changed.
+- **The carry height changed** from the old under-rail lift to `kCarriageLiftMetres`
+  (0.15 m): a floor carriage has no rail to lift to, and the low carry is what keeps the
+  column under the board in play. The pose windows, easing, swing and caps are untouched.
+- **The parked shape clears the light.** A stacked shape view used to lift the slabs to the
+  gantry's top on a 0.15 m mast. A floor carriage cannot do that without its column
+  crossing the projected shape (the first capture of `torus3d --formed 1` showed exactly
+  that). `render::parkHigh` became **`parkClear`**: a parked group lowers rigidly until
+  its lowest slab's underside is `kParkUnderMetres` (0.15 m) above the floor, the column
+  retracts to a short pedestal, and the shape above is clear. The names changed with the
+  meaning (`kParkMastMetres` -> `kParkUnderMetres`) and the two parking tests state the
+  new rule; `out/m26.5/stacked2.jpg` and `stacked3.jpg` are the re-taken check.
+- **Fixtures:** `test_lab_rig.cpp`'s synthetic 2×2 grid moved from a 7-cell pitch (which
+  overlaps the 8.8-cell slabs themselves) to 12 cells, so the four carriages stand clear
+  like a real layout; the test still exercises four independent groups. The ceiling
+  machine's joint table and piece kinds were replaced by the new machine's.
+- Not header-only deviation: none (`view` and `render` have .cpp files).

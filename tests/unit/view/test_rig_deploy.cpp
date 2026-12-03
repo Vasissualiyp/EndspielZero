@@ -22,6 +22,7 @@ DeployVolume shippedVolume() {
   v.railZ = (2.46f - 1.05f) * 20;
   v.mastEdgeGap = .06f * 20;
   v.yokeDrop = .035f * 20;
+  v.floorZ = (0.0f - 1.05f) * 20;
   return v;
 }
 /// An n x n board as one slice at the given origin and face height.
@@ -60,7 +61,9 @@ SlabPathSpec samplePath() {
   s.yokeBelow = kSlabBelowFace + .7f;
   s.railZ = 28.2f;
   s.liftZ = 15.f;
-  s.parkCarriage = {0, 0, 28.2f};
+  s.parkCarriage = {29.f, 16.3f, 28.2f};
+  s.gripLocal = {0, 3.95f, -kSlabHalfThickness + .05f};
+  s.floorZ = (0.0f - 1.05f) * 20;
   return s;
 }
 }  // namespace
@@ -564,6 +567,82 @@ TEST_CASE("the slab's speed never jumps and peaks late in its travel (M25.3)",
   CHECK(worst < 700.0f);
   CHECK(worstCarriage < 700.0f);
   CHECK(peakAt > kSlabTravelStart + .55f * (kSlabTravelEnd - kSlabTravelStart));
+}
+
+TEST_CASE("the floor carriage holds its slab through its whole path (M26.5)",
+          "[unit][view][rig][carriage]") {
+  const auto s = samplePath();
+  const float wheel = kCarriageWheelRadiusMetres * 20.0f * s.labScale;
+  const auto rotate = [](const std::array<float, 4>& q, const Vec3& v) {
+    const Vec3 axis{q[0], q[1], q[2]};
+    const auto t = cross(axis, v) * 2;
+    return v + t * q[3] + cross(axis, t);
+  };
+  // The bay: the clamp holds the slab, its base has not rolled, and the column stands on
+  // the floor under it.
+  auto path = s;
+  path.departure = 0;
+  const auto bay = slabDeploy(path, -0.01f, 1);
+  CHECK(bay.inBay);
+  CHECK(bay.clampHolds);
+  CHECK(bay.base.z == Approx(path.floorZ));
+  CHECK(bay.roll == Approx(0).margin(1e-5));
+  CHECK(bay.base.z == Approx(path.floorZ));
+  // Through the path: the slab is never free, every contact is on the slab, and the base
+  // and mount head never rise above the slab's own centre (so nothing enters the board
+  // plane from the carriage).
+  float lastRoll = 0;
+  for (int i = 0; i <= static_cast<int>(kSlabLockSeconds * 60); ++i) {
+    const float u = static_cast<float>(i) / 60;
+    const auto p = slabDeploy(path, u, 1);
+    CAPTURE(u);
+    CHECK((p.clampHolds || p.clamped));
+    CHECK(p.clampHolds == !p.clamped);
+    CHECK(length(p.head - (p.centre + rotate(p.quat, {0, 0, -kSlabHalfThickness}))) <
+          1e-5f);
+    CHECK(length(p.clampGrip - (p.centre + rotate(p.quat, path.gripLocal))) < 1e-5f);
+    CHECK(p.base.z == Approx(path.floorZ));
+    CHECK(p.head.z <= p.centre.z + 1e-5f);
+    CHECK(p.base.z <= p.head.z);
+    CHECK(p.roll >= lastRoll - 1e-4f);  // forward: the wheels only roll on
+    lastRoll = p.roll;
+  }
+  // The lock: the mount holds it, the clamp has let go, and the wheels have rolled the
+  // whole ground track from the park to the hang.
+  const auto locked = slabDeploy(path, kSlabLockSeconds, 1);
+  CHECK(locked.clamped);
+  CHECK_FALSE(locked.clampHolds);
+  const float leg1 = std::hypot(s.pickCentre.x + s.mastOffset.x - s.parkCarriage.x,
+                                s.pickCentre.y + s.mastOffset.y - s.parkCarriage.y);
+  const float leg2 =
+      std::hypot(s.hangCentre.x - s.pickCentre.x, s.hangCentre.y - s.pickCentre.y);
+  CHECK(locked.roll == Approx((leg1 + leg2) / wheel).margin(1e-3));
+  // Played backwards (a stow) the same path rolls back: the roll falls to zero.
+  float previous = locked.roll;
+  for (int i = static_cast<int>(kSlabLockSeconds * 60); i >= 0; --i) {
+    const auto p = slabDeploy(path, static_cast<float>(i) / 60, 1);
+    CAPTURE(i);
+    CHECK(p.roll <= previous + 1e-4f);
+    previous = p.roll;
+  }
+  // Beyond the lock the mount holds it for good.
+  const auto after = slabDeploy(path, kSlabLockSeconds + .5f, 1);
+  CHECK(after.clamped);
+  CHECK_FALSE(after.clampHolds);
+  CHECK(after.roll == Approx(locked.roll));
+}
+
+TEST_CASE("the floor carriage and clamp clear the adjacent copies when settled (M26.5)",
+          "[unit][view][rig][carriage]") {
+  // The board plane is the slab face at z; nothing of the settled carriage (base, wheels,
+  // column, head, arm or clamp) rises to it, let alone above it, so the projected copies
+  // cannot be cut. The clamp only reaches up while it is carrying a slab.
+  const auto s = samplePath();
+  const auto p = slabDeploy(s, s.departure + kSlabLockSeconds + .2f, 1);
+  CHECK(p.clamped);
+  CHECK(p.base.z < p.centre.z);
+  CHECK(p.head.z < p.centre.z);
+  CHECK(p.clampGrip.z < p.centre.z);
 }
 
 TEST_CASE("the slab lags its carriage by a few degrees, critically damped (M25.3)",

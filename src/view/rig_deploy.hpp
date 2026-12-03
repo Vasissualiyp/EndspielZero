@@ -13,14 +13,22 @@ namespace cb::view {
 /// plinth's full depth (`BoardRenderer::cellHalfExtent().z` + 2 x 0.13; a render test
 /// pins the two together).
 inline constexpr float kSlabBelowFace = 0.315f;
+/// The slab's centre (which `slabDeploy` poses) to its underside (M26.5: the mount head's
+/// contact point). The slab body's half thickness; `render::kBodyHalf` pins it.
+inline constexpr float kSlabHalfThickness = 0.185f;
 
 /// The `[deploy]` table of lab.toml (M24.5), in lab-world cells (`LabScene::toWorld`
 /// for points; metres x 20 for the gap and drop).
 struct DeployVolume {
   Vec3 min{}, max{};
-  float railZ{0};        ///< carriage underside
-  float mastEdgeGap{0};  ///< slab's far bezel edge to the mast axis
+  /// The top of the carrying envelope (M24.5's `rail_z`; M26.5 removed the ceiling rail,
+  /// so this is where the carriage lifts a slab to before lowering it onto its mount).
+  float railZ{0};
+  float mastEdgeGap{0};  ///< slab's far bezel edge to the carriage's column axis
   float yokeDrop{0};     ///< the yoke's centre below the slab's back face
+  /// M26.5: the lab floor (board space, `LabScene::toWorld` z): the floor carriage's
+  /// wheels stand on it.
+  float floorZ{0};
 };
 using DeployInfo = DeployVolume;
 
@@ -135,24 +143,48 @@ struct SlabPathSpec {
   Vec3 pickCentre{};    ///< where the carriage takes it: bay slid out to x = rail limit
   Vec3 hangCentre{};    ///< the deployed slab centre at its face height
   float departure{0};   ///< seconds after the move starts that this slab leaves
-  Vec3 mastOffset{};    ///< mast axis minus slab centre (x, y), board units
+  Vec3 mastOffset{};    ///< column axis minus slab centre (x, y), board units
   float yokeBelow{0};   ///< slab centre z minus its yoke z
-  float railZ{0};       ///< board space: the carriage underside
-  float liftZ{0};       ///< slab centre z while it is carried just under the rail
+  float railZ{0};       ///< board space: the top of the carrying envelope (M25.3b)
+  float liftZ{0};       ///< slab centre z while it is carried up under that envelope
   Vec3 parkCarriage{};  ///< the parked carriage (x, y) the move starts from
+  /// M26.5: the clamp's grip point in the slab's own frame (its back edge, toward the
+  /// column). The floor carriage's arm holds the slab here until the mount takes it.
+  Vec3 gripLocal{};
+  float floorZ{0};  ///< board space: the floor the carriage's wheels stand on
   /// M25.3: the path is played backwards in time (a stow), so the slab's inertia answers
   /// the reversed motion: its swing is causal in the stow's own time.
   bool reversed{false};
   float labScale{1};  ///< board units per lab unit, for physical acceleration/swing
 };
+/// M26.5: the floor carriage that carries a slab in the lab. A low wheeled base rolls on
+/// the floor; a telescoping column rises from it to a mount head under the slab, and an
+/// articulated clamp arm (shoulder on the column, elbow, wrist at the grip) reaches into
+/// the rack bay, holds the slab and draws it out until the mount takes it.
+inline constexpr float kCarriageWheelRadiusMetres = 0.05f;
+inline constexpr float kCarriageBaseHalfXMetres = 0.15f;
+inline constexpr float kCarriageBaseHalfYMetres = 0.13f;
+inline constexpr float kCarriageBaseHeightMetres = 0.09f;
+/// How high above its settled height a carried slab rides on the floor carriage: a low
+/// lift, not the old ceiling gantry's rail height (M26.5).
+inline constexpr float kCarriageLiftMetres = 0.15f;
 struct SlabPose {
   Vec3 centre{};
   std::array<float, 4> quat{};  ///< slab orientation
-  Vec3 carriage{};              ///< carriage underside centre (x, y; z = rail)
-  float mastLength{0};          ///< from the carriage to the yoke
+  Vec3 carriage{};              ///< the column axis at the top of the carrying envelope
+  float mastLength{0};          ///< from the envelope top to the yoke
   float clampPulse{0};          ///< 0..1, the short glow when it locks
   bool clamped{false};          ///< true from the lock on (deploy)
   bool inBay{true};
+  /// M26.5: the floor carriage under this slab. `base` is its wheel contact centre on
+  /// the floor, `head` the mount's contact on the slab's underside and `clampGrip` where
+  /// the clamp holds it. The slab is always held: `clampHolds` through the whole path,
+  /// then `clamped` (the mount) from the lock on.
+  Vec3 base{};
+  Vec3 head{};
+  Vec3 clampGrip{};
+  float roll{0};            ///< the wheels' roll, radians (arc travelled / wheel radius)
+  bool clampHolds{false};   ///< held by the clamp rather than the mount
 };
 /// Deploy pose at `t` seconds after the move start. Stow is the same path reversed
 /// in time with its own departure order.

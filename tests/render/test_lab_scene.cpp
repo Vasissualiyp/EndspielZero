@@ -258,8 +258,9 @@ TEST_CASE("every lab station renders a nonuniform room", "[render][lab]") {
   REQUIRE(doc.has_value());
   auto lab = LabScene::create(*doc);
   REQUIRE(lab.has_value());
-  // 14 room models plus the three rig templates of M24.5 (masts, slab back).
-  REQUIRE(lab->fileMeshes().size() == 17);
+  // 14 room models plus the two rig templates of M26.5 (the column tubes; the slab back
+  // is the third rig file).
+  REQUIRE(lab->fileMeshes().size() == 16);
   auto ctx = VulkanContext::create();
   REQUIRE(ctx.has_value());
   auto renderer = BoardRenderer::create(*ctx);
@@ -538,7 +539,7 @@ LabScene shippedLab() {
   return std::move(*lab);
 }
 }  // namespace
-TEST_CASE("a carriage copy reuses the template's mesh and material (M24.5)",
+TEST_CASE("a lab part copy reuses the template's mesh and material (M24.5)",
           "[unit][render][lab][rig]") {
   const auto lab = shippedLab();
   InstanceSet set;
@@ -547,9 +548,9 @@ TEST_CASE("a carriage copy reuses the template's mesh and material (M24.5)",
   const auto beforeFiles = set.labFileBatches;
   const auto beforeShapes = set.labBatches;
   InstanceSet only;
-  lab.appendCopy(only, "gantry.carriage.0", {0.5f, 0.2f, 2.46f}, {0, 0, 0, 1}, {1, 1, 1});
+  lab.appendCopy(only, "lamp.body", {0.5f, 0.2f, 2.46f}, {0, 0, 0, 1}, {1, 1, 1});
   REQUIRE(only.lab.size() == 1);
-  lab.appendCopy(set, "gantry.carriage.0", {0.5f, 0.2f, 2.46f}, {0, 0, 0, 1}, {1, 1, 1});
+  lab.appendCopy(set, "lamp.body", {0.5f, 0.2f, 2.46f}, {0, 0, 0, 1}, {1, 1, 1});
   REQUIRE(set.lab.size() == before + 1);
   // Exactly one batch grew by one, and every batch is still contiguous.
   int grown = 0;
@@ -579,7 +580,7 @@ TEST_CASE("a carriage copy reuses the template's mesh and material (M24.5)",
   CHECK(copy.center[1] == Catch::Approx(want.y));
   CHECK(copy.center[2] == Catch::Approx(want.z));
   // The parked template is drawn at its own place with the same material.
-  const auto parked = lab.toWorld({0, 0.6f, 2.46f});
+  const auto parked = lab.toWorld({0.7f, 2.75f, 0.925f});
   bool found = false;
   for (std::size_t i = set.labFileBatches[0].first; i < set.lab.size(); ++i)
     if (i != at && set.lab[i].center[0] == parked.x && set.lab[i].center[1] == parked.y &&

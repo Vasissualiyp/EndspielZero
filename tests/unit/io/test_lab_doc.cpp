@@ -134,7 +134,8 @@ TEST_CASE("the shipped lab uses the authored OBJ assemblies at their base origin
         Model{"lamp.head.emitter", "lamp_head_emitter.obj", io::LabMaterial::Glow},
         Model{"magazine.frame", "magazine.obj", io::LabMaterial::Metal},
         Model{"magazine.bayleds", "magazine_leds.obj", io::LabMaterial::Glow},
-        Model{"gantry.carriage.0", "gantry_carriage.obj", io::LabMaterial::Metal},
+        Model{"rig.column.outer", "gantry_mast_outer.obj", io::LabMaterial::Metal},
+        Model{"rig.column.inner", "gantry_mast_inner.obj", io::LabMaterial::Metal},
         Model{"door.panel", "door_roller.obj", io::LabMaterial::Metal},
         Model{"screen.old", "bench_monitor.obj", io::LabMaterial::Matte},
         Model{"tools.mug", "clutter_mug.obj", io::LabMaterial::Matte},
@@ -170,16 +171,18 @@ TEST_CASE("the shipped lab uses the authored OBJ assemblies at their base origin
   CHECK(part("magazine.frame").pos == part("magazine.bayleds").pos);
   CHECK(part("magazine.frame").pos[0] == Catch::Approx(2.5f));
   CHECK(part("door.panel").pos[2] == 0);
-  const auto& carriage = part("gantry.carriage.0");
-  // The model's bearing wheels reach 84 mm above its bottom-face origin.
-  // The parked Y bridges touch those wheels and meet the perimeter X rails.
-  for (auto name : {"gantry.bridge.a", "gantry.bridge.b"}) {
-    const auto& bridge = part(name);
-    CHECK(std::abs(bridge.pos[0] - carriage.pos[0]) == Catch::Approx(.112f));
-    CHECK(bridge.pos[1] == carriage.pos[1]);
-    CHECK(bridge.size[1] == Catch::Approx(2.4f));
-    CHECK(bridge.pos[2] - bridge.size[2] / 2 == Catch::Approx(carriage.pos[2] + .084f));
-  }
+  // M26.5: the floor carriage's templates - a bevelled chassis, round wheels, a
+  // telescoping column, a bevelled mount head and a round clamp.
+  const auto& base = part("rig.carriage.base");
+  CHECK(base.mesh == io::LabMesh::Bevel);
+  CHECK(base.pos[2] - base.size[2] / 2 == Catch::Approx(0.0f));  // on the floor
+  const auto& wheel = part("rig.carriage.wheel");
+  CHECK(wheel.mesh == io::LabMesh::Cylinder);
+  CHECK(wheel.size[0] == Catch::Approx(.05f));
+  CHECK(part("rig.carriage.spoke").mesh == io::LabMesh::Bevel);
+  CHECK(part("rig.carriage.head").mesh == io::LabMesh::Bevel);
+  CHECK(part("rig.carriage.clamp").mesh == io::LabMesh::Cylinder);
+  CHECK(part("rig.yoke").mesh == io::LabMesh::Cylinder);
   for (const auto& p : d->parts) {
     CHECK_FALSE(p.name.starts_with("door.slats."));
     CHECK_FALSE(p.name.starts_with("projector.leds."));
@@ -373,6 +376,7 @@ max = [ 1.45,  1.60, 2.05]
 rail_z = 2.46
 mast_edge_gap = 0.06
 yoke_drop = 0.035
+floor_z = 0.0
 slab_bay = "magazine.slab"
 )";
 }
@@ -389,6 +393,7 @@ TEST_CASE("the deploy table parses into metres (M24.5)", "[unit][io][lab][rig]")
   CHECK(d->deploy->railZ == 2.46f);
   CHECK(d->deploy->mastEdgeGap == .06f);
   CHECK(d->deploy->yokeDrop == .035f);
+  CHECK(d->deploy->floorZ == 0.0f);
   CHECK(d->deploy->slabBay == "magazine.slab");
 }
 
@@ -447,8 +452,8 @@ TEST_CASE("the shipped lab has a deploy volume around gantry.centre",
   }
   CHECK(d->deploy->railZ > d->deploy->max[2]);
   // The carriage template and the rig hardware the deploy copies (M24.5 Step 1.2).
-  for (const auto* name : {"gantry.carriage.0", "gantry.bridge.a", "gantry.bridge.b",
-                           "rig.mast.outer", "rig.mast.inner", "rig.yoke",
+  for (const auto* name : {"rig.carriage.base", "rig.carriage.wheel", "rig.column.outer",
+                           "rig.column.inner", "rig.carriage.head", "rig.yoke",
                            "rig.slab.back", "rig.clamp.glow", "magazine.slab.0"}) {
     CAPTURE(name);
     CHECK(std::any_of(d->parts.begin(), d->parts.end(),

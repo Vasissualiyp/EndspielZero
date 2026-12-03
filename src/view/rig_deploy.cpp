@@ -238,6 +238,23 @@ SlabPose slabDeploy(const SlabPathSpec& s, float t, float intensity) noexcept {
   const auto carriageAt = [&](const Vec3& centre) {
     return Vec3{centre.x + s.mastOffset.x, centre.y + s.mastOffset.y, s.railZ};
   };
+  // M26.5: the floor carriage under the slab. Its base rolls along the column's own
+  // ground track; its mount head touches the slab's underside and its clamp holds the
+  // slab's back edge until the mount takes it. `take` and `railProgress` are the two
+  // horizontal phases of the base's travel, so the wheels' roll is their arc length.
+  const float wheel = kCarriageWheelRadiusMetres * kCellsPerMetre * std::max(1e-3f, s.labScale);
+  const Vec3 pickCarriage = carriageAt(s.pickCentre);
+  const float leg1 = std::hypot(pickCarriage.x - s.parkCarriage.x,
+                                pickCarriage.y - s.parkCarriage.y);
+  const float leg2 = std::hypot(s.hangCentre.x - s.pickCentre.x,
+                                s.hangCentre.y - s.pickCentre.y);
+  const auto finish = [&](float take, float railProgress) {
+    p.base = {p.carriage.x, p.carriage.y, s.floorZ};
+    p.head = p.centre + qrotate(p.quat, {0, 0, -kSlabHalfThickness});
+    p.clampGrip = p.centre + qrotate(p.quat, s.gripLocal);
+    p.roll = (leg1 * take + leg2 * railProgress) / wheel;
+    p.clampHolds = !p.clamped;
+  };
   if (intensity < .5f || t - s.departure >= kSlabLockSeconds) {
     p.centre = s.hangCentre;
     p.quat = kIdentity;
@@ -246,6 +263,7 @@ SlabPose slabDeploy(const SlabPathSpec& s, float t, float intensity) noexcept {
     p.clamped = true;
     p.inBay = false;
     if (intensity >= .5f) p.clampPulse = clampPulse(t - s.departure - kSlabLockSeconds);
+    finish(1, 1);
     return p;
   }
   const float u = t - s.departure;
@@ -288,6 +306,7 @@ SlabPose slabDeploy(const SlabPathSpec& s, float t, float intensity) noexcept {
       p.quat = qmul(q, p.quat);
     }
   }
+  finish(take, railProgress);
   return p;
 }
 

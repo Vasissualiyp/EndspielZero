@@ -39,6 +39,7 @@ struct RigLayout {
   float lastLock{0};
   view::Bounds room;  ///< the room's inner box
   view::Bounds layoutBounds;
+  float floorZ{0};  ///< board space: the lab floor the carriages roll on (M26.5)
   std::string bayPrefix;
   float bayWidth{0},
       bayDepth{0};  ///< a parked slab's face, board units (edge-on in its bay)
@@ -64,24 +65,28 @@ enum class RigPhase : std::uint8_t { Rest, Deploy, Stow };
 /// One piece of rig hardware drawn, for tests and the `rig` console dump.
 struct RigPiece {
   enum class Kind : std::uint8_t {
-    Carriage,
-    Bridge,
-    MastOuter,
-    MastInner,
-    Clamp,
+    Base,         ///< M26.5: the floor carriage's chassis
+    Wheel,        ///< a drive wheel (and its visible spoke)
+    ColumnOuter,  ///< the telescoping column's outer tube
+    ColumnInner,  ///< its inner tube
+    Head,         ///< the mount head at the column's top
+    HeadArm,      ///< the arm from the head to the mount point under the slab
+    Clamp,        ///< the clamp's lock glow
+    ClampArm,     ///< the articulated clamp: shoulder, elbow, wrist
     Yoke,
     Back,
-    TBar,   ///< a rack's horizontal bar from the mast to a slab's arm (M24.6)
+    TBar,   ///< a rack's horizontal bar from the column to a slab's arm (M24.6)
     Cable,  ///< a 5D light-guide cable segment (M24.6)
   } kind;
   int group{-1};
   int slab{-1};
   view::Bounds bounds;
 };
-/// Carriages, bridges, masts, clamps, yokes and slab backs, appended to the
-/// lab batches as copies of their templates. The yoke and a rack's T-bars are round
-/// tubes (the `rig.yoke` cylinder, its axis turned onto the bar; M25.4). `backFade` dims
-/// the slab backs through the screen door as a shape's skin lifts off them
+/// M26.5: the floor carriage - its wheeled base, drive wheels and spokes, telescoping
+/// column, mount head, head arm and articulated clamp - appended to the lab batches as
+/// copies of their templates, with the yokes, T-bars and slab backs. The yoke and a rack's
+/// T-bars are round tubes (the `rig.yoke` cylinder, its axis turned onto the bar; M25.4).
+/// `backFade` dims the slab backs through the screen door as a shape's skin lifts off them
 /// (`slabBackFade`, M25.4); at 0 they are not drawn.
 std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
                                 const RigLayout& layout,
@@ -213,16 +218,18 @@ struct RigCable {
 std::size_t appendCables(InstanceSet& set, const std::vector<RigCable>& cables,
                          float seconds, float power);
 
-/// M24.6: a stacked shape view cannot hang on slabs, so they rise to the gantry's top -
-/// each group lifted rigidly until its top slab's mast is 0.15 m long - by `f` (0 at
-/// their hang, 1 parked), and stand by.
-inline constexpr float kParkMastMetres = 0.15f;
+/// M24.6: a stacked shape view cannot hang on slabs, so the physical slabs stand by out
+/// of its way. M26.5 re-expresses this for the floor carriage: with no ceiling to lift
+/// to, a parked group *lowers* until its lowest slab's underside is `kParkUnderMetres`
+/// above the floor, its column retracts to a short pedestal, and the projected shape
+/// above is clear. `f` is 0 at the hang and 1 parked.
+inline constexpr float kParkUnderMetres = 0.15f;
 /// The stacked shape's tiles as light (`BoardOptions::stackedLight`).
 inline constexpr float kStackedLightOpacity = 0.8f;
 /// How far the slabs have risen for a stacked shape view at morph point `formed`: they
 /// leave as the shape starts to form and are parked by a third of the way.
 [[nodiscard]] float parkFraction(float formed) noexcept;
-void parkHigh(const RigLayout& layout, std::vector<view::SlabPose>& poses, float f);
+void parkClear(const RigLayout& layout, std::vector<view::SlabPose>& poses, float f);
 /// The standby light of each parked slab (amber, at its near-left corner).
 std::size_t appendStandby(InstanceSet& set, const RigLayout& layout,
                           const std::vector<view::SlabPose>& poses);

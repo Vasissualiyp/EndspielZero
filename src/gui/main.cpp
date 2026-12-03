@@ -784,7 +784,7 @@ bool stackedShapeView(const app::Shell& shell) {
 float gStowFxShutdown = app::kStowShutdownSeconds;
 
 /// Before the interface builds: on the lab path, menu to game becomes Deploy and game to
-/// menu Stow, timed by this game's mast groups. A finished game has already shut down.
+/// menu Stow, timed by this game's carriage groups. A finished game has already shut down.
 /// M25.3: a stow from the shape view waits for the shape to unform before any slab
 /// leaves.
 void configureRigMoves(render::Ui& ui, const app::Shell& shell) {
@@ -857,10 +857,10 @@ RigFrame rigFrame(app::Shell& shell, const render::Ui& ui, bool hold, float inte
     age = f.move->age - f.move->shutdown;
   }
   f.poses = render::rigPoses(*f.layout, phase, age, intensity);
-  // A stacked shape view: the slabs rise to the gantry's top as the shape forms.
+  // A stacked shape view: the carriages lower the slabs clear as the shape forms.
   if (!f.move && stackedShapeView(shell)) {
     f.parked = render::parkFraction(shell.settings().geometryFormed);
-    render::parkHigh(*f.layout, f.poses, f.parked);
+    render::parkClear(*f.layout, f.poses, f.parked);
   }
   return f;
 }
@@ -1151,7 +1151,7 @@ std::string rigReport(const app::Shell& shell, const render::Ui& ui) {
   std::ostringstream out;
   out.precision(3);
   out << "labScale " << layout->xform.labScale << ", " << layout->groups.size()
-      << " mast group(s), " << layout->slots << " departure slot(s), last lock "
+      << " carriage group(s), " << layout->slots << " departure slot(s), last lock "
       << layout->lastLock << " s";
   if (rig.move)
     out << ", " << (rig.is(app::ScreenMove::Deploy) ? "deploy" : "stow") << " at "
@@ -1167,7 +1167,7 @@ std::string rigReport(const app::Shell& shell, const render::Ui& ui) {
   if (rig.parked > 0) out << "\nparked high for the shape view: " << rig.parked;
   for (std::size_t g = 0; g < layout->groups.size(); ++g) {
     const auto& group = layout->groups[g];
-    out << "\ngroup " << g << (group.rack() ? " (rack)" : "") << ": mast ("
+    out << "\ngroup " << g << (group.rack() ? " (rack)" : "") << ": column ("
         << group.mastFoot.x << ", " << group.mastFoot.y << ") foot z " << group.mastFoot.z
         << " top z " << group.mastTopZ << ", departure slot "
         << (g < layout->groupSlot.size() ? layout->groupSlot[g] : 0);
@@ -1178,7 +1178,7 @@ std::string rigReport(const app::Shell& shell, const render::Ui& ui) {
       out << "\n  slab " << s << " slice " << layout->slabs[s].slice << ": hang ("
           << path.hangCentre.x << ", " << path.hangCentre.y << ", " << path.hangCentre.z
           << ") now (" << pose.centre.x << ", " << pose.centre.y << ", " << pose.centre.z
-          << ") mast " << pose.mastLength << (pose.clamped ? " clamped" : "")
+          << ") column " << pose.mastLength << (pose.clamped ? " clamped" : "")
           << (pose.inBay ? " in bay" : "");
     }
   }
@@ -3405,7 +3405,7 @@ int main(int argc, char** argv) {
           "--deploy-t / --stow-t SECONDS pin a lab game's slab deploy (menu to game) or\n"
           "stow (live game to menu), with --lab 1; --focus 0..1 pins the room focus.\n"
           "--relayout-t SECONDS pins the layout change a --script makes (axes ...) in a\n"
-          "lab game: the gantry carrying the slabs (M24.6), with --lab 1.\n"
+          "lab game: the floor carriage carrying the slabs (M26.5), with --lab 1.\n"
           "--vr 0|1 keeps a lab game on the rig or starts it in the implant's space\n"
           "(M25.5; default: more slabs than the rack's 8 bays go to VR); --vr-t SECONDS\n"
           "pins the entering handoff (a VR deploy); --stow-t pins the leaving one.\n"

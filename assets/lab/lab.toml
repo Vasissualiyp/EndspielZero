@@ -12,14 +12,16 @@ version = 1
 "bench.top" = [-0.3, 2.65, 0.925]
 
 
-# The gantry's deployment volume (M24.5): where slabs can hang, in metres. The
-# board's layout centre is placed at "gantry.centre".
+# The carriage's deployment volume (M24.5; M26.5 moved the carriage to the floor): the
+# board's layout centre is placed at "gantry.centre". rail_z is now only the top of the
+# carrying envelope the lift peaks at, and floor_z where the wheels stand.
 [deploy]
 min = [-1.45, -0.40, 0.45]
 max = [ 1.45,  1.60, 2.05]
-rail_z = 2.46            # carriage underside: masts start here
-mast_edge_gap = 0.06     # metres between the slab's far bezel edge and the mast axis
+rail_z = 2.46            # top of the carrying envelope: the lift peaks here
+mast_edge_gap = 0.06     # metres between the slab's far bezel edge and the column axis
 yoke_drop = 0.035        # the yoke's centre below the slab's back face
+floor_z = 0.0            # the lab floor the carriage's wheels stand on
 slab_bay = "magazine.slab"   # prefix of the parked stand-ins, 0..7
 
 [[part]]
@@ -465,81 +467,40 @@ group = "rig"
 rot = [90, 90, 0]
 ao = 0.1
 
+# M26.5: the floor carriage. A low wheeled base rolls on the lab floor; a telescoping
+# column rises from it to a mount head under the slab. The templates' origins are their
+# own centres (the column tubes' origins are their tops, as the gantry masts were).
 [[part]]
-name = "gantry.rail.x.a"
+name = "rig.carriage.base"
 mesh = "bevel"
-pos = [0, -0.6, 2.55]
-size = [3.4, 0.06, 0.06]
+pos = [0, 0.6, 0.045]
+size = [0.30, 0.26, 0.09]
 material = "metal"
 color = "#3A3F47"
-group = "rig"
-ao = 0.1
+group = "template"
 
 [[part]]
-name = "gantry.rail.x.b"
+name = "rig.carriage.wheel"
+mesh = "cylinder"
+pos = [0, 0.6, 0.05]
+size = [0.05, 0.05, 0.035]
+material = "matte"
+color = "#15171B"
+group = "template"
+
+# A spoke bar across the wheel's outer face: a plain cylinder is rotationally symmetric,
+# so this is what visibly rolls with the distance travelled.
+[[part]]
+name = "rig.carriage.spoke"
 mesh = "bevel"
-pos = [0, 1.8, 2.55]
-size = [3.4, 0.06, 0.06]
+pos = [0, 0.6, 0.05]
+size = [0.07, 0.014, 0.04]
 material = "metal"
-color = "#3A3F47"
-group = "rig"
-ao = 0.1
+color = "#5A6069"
+group = "template"
 
 [[part]]
-name = "gantry.rail.y.a"
-mesh = "bevel"
-pos = [-1.7, 0.6, 2.55]
-size = [0.06, 2.5, 0.06]
-material = "metal"
-color = "#3A3F47"
-group = "rig"
-ao = 0.1
-
-[[part]]
-name = "gantry.rail.y.b"
-mesh = "bevel"
-pos = [1.7, 0.6, 2.55]
-size = [0.06, 2.5, 0.06]
-material = "metal"
-color = "#3A3F47"
-group = "rig"
-ao = 0.1
-
-# The parked carriage hangs from two Y bridges joining the perimeter X rails.
-# Their undersides touch the model bearing wheels at local z = 0.084 m.
-[[part]]
-name = "gantry.bridge.a"
-mesh = "bevel"
-pos = [-0.112, 0.6, 2.574]
-size = [0.04, 2.4, 0.06]
-material = "metal"
-color = "#3A3F47"
-group = "rig"
-
-[[part]]
-name = "gantry.bridge.b"
-mesh = "bevel"
-pos = [0.112, 0.6, 2.574]
-size = [0.04, 2.4, 0.06]
-material = "metal"
-color = "#3A3F47"
-group = "rig"
-
-# Bottom-face origin; the parked carriage motor reaches the 2.55 m rail height.
-[[part]]
-name = "gantry.carriage.0"
-mesh = "file:models/gantry_carriage.obj"
-pos = [0, 0.6, 2.46]
-size = [1, 1, 1]
-material = "metal"
-color = "#3A3F47"
-group = "rig"
-
-
-# Rig hardware templates (M24.5): group "template" parts are never drawn where they
-# stand; the deploy copies them per mast group with LabScene::appendCopy.
-[[part]]
-name = "rig.mast.outer"
+name = "rig.column.outer"
 mesh = "file:models/gantry_mast_outer.obj"
 pos = [0, 0.6, 2.46]
 size = [1, 1, 1]
@@ -548,10 +509,28 @@ color = "#3A3F47"
 group = "template"
 
 [[part]]
-name = "rig.mast.inner"
+name = "rig.column.inner"
 mesh = "file:models/gantry_mast_inner.obj"
 pos = [0, 0.6, 1.86]
 size = [1, 1, 1]
+material = "metal"
+color = "#4A5059"
+group = "template"
+
+[[part]]
+name = "rig.carriage.head"
+mesh = "bevel"
+pos = [0, 0.6, 1.0]
+size = [0.16, 0.14, 0.05]
+material = "metal"
+color = "#4A5059"
+group = "template"
+
+[[part]]
+name = "rig.carriage.clamp"
+mesh = "cylinder"
+pos = [0, 0.6, 1.0]
+size = [0.03, 0.03, 0.03]
 material = "metal"
 color = "#4A5059"
 group = "template"

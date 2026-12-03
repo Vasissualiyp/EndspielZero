@@ -212,17 +212,21 @@ Result<LabDoc> parseLabDoc(std::string_view text, std::string_view sourceName) {
       r.context = std::string(sourceName) + " deploy";
       const auto* t = n->as_table();
       if (!t) r.bad(*n, "deploy must be a table");
-      r.keys(*t, {"min", "max", "rail_z", "mast_edge_gap", "yoke_drop", "slab_bay"});
+      r.keys(*t, {"min", "max", "rail_z", "mast_edge_gap", "yoke_drop", "floor_z",
+                  "slab_bay"});
       LabDeploy d;
       d.min = r.triple(r.need(*t, "min"));
       d.max = r.triple(r.need(*t, "max"));
       d.railZ = r.number(r.need(*t, "rail_z"));
       d.mastEdgeGap = r.number(r.need(*t, "mast_edge_gap"));
       d.yokeDrop = r.number(r.need(*t, "yoke_drop"));
+      d.floorZ = r.number(r.need(*t, "floor_z"));
       d.slabBay = r.string(r.need(*t, "slab_bay"));
       for (std::size_t a = 0; a < 3; ++a)
         if (!(d.min[a] < d.max[a])) r.bad(r.need(*t, "max"), "min must be below max");
       if (!(d.railZ > d.max[2])) r.bad(r.need(*t, "rail_z"), "rail_z must be above max");
+      if (d.floorZ >= d.min[2])
+        r.bad(r.need(*t, "floor_z"), "floor_z must be below the volume");
       if (d.mastEdgeGap < 0 || d.yokeDrop < 0)
         r.bad(*n, "mast_edge_gap and yoke_drop must be nonnegative");
       if (d.slabBay.empty()) r.bad(r.need(*t, "slab_bay"), "slab_bay must be named");

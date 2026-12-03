@@ -407,7 +407,7 @@ TEST_CASE("rig hardware in play has round sections and bevelled bars",
   const auto lab = shippedLab();
   REQUIRE(lab.part("rig.yoke"));
   CHECK(lab.part("rig.yoke")->mesh == io::LabMesh::Cylinder);
-  for (const char* bar : {"gantry.bridge.a", "gantry.bridge.b"}) {
+  for (const char* bar : {"rig.carriage.head", "rig.carriage.base"}) {
     CAPTURE(bar);
     REQUIRE(lab.part(bar));
     CHECK(lab.part(bar)->mesh == io::LabMesh::Bevel);

@@ -16,9 +16,7 @@ namespace cb::render {
 namespace {
 constexpr float kBodyBelowFace = 0.13f;  ///< cell centre to the slab body's centre
 constexpr float kBodyHalf = 0.185f;      ///< half the slab's thickness, back to cell top
-constexpr float kMinMastCells = 0.62f * kCellsPerMetre;
-constexpr float kTubeCells = 0.6f * kCellsPerMetre;    ///< one tube's length
-constexpr float kReachCells = 1.15f * kCellsPerMetre;  ///< both tubes, overlapped
+constexpr float kTubeCells = 0.6f * kCellsPerMetre;    ///< one column tube's length
 constexpr float kGlowLiftCells = 0.12f * kCellsPerMetre;
 constexpr float kGlowRadiusMetres = 2.5f;
 constexpr std::array<float, 4> kIdentity{0, 0, 0, 1};
@@ -35,6 +33,13 @@ view::Vec3 rotate(const std::array<float, 4>& q, const view::Vec3& v) noexcept {
 }
 float radians(float d) noexcept {
   return d * std::numbers::pi_v<float> / 180;
+}
+std::array<float, 4> qmul(const std::array<float, 4>& a,
+                          const std::array<float, 4>& b) noexcept {
+  return {a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+          a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+          a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+          a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]};
 }
 view::Bounds boardBounds(const view::Bounds& lab, const view::RigXform& x) noexcept {
   const auto lo = x.toBoard({lab.minX, lab.minY, lab.minZ});
@@ -88,6 +93,8 @@ std::optional<RigLayout> build(const LabScene& lab,
   out.volume.railZ = lab.toWorld({0, 0, d.railZ}).z;
   out.volume.mastEdgeGap = d.mastEdgeGap * kCellsPerMetre;
   out.volume.yokeDrop = d.yokeDrop * kCellsPerMetre;
+  out.volume.floorZ = lab.toWorld({0, 0, d.floorZ}).z;
+  out.floorZ = out.volume.floorZ;
   out.layoutBounds = view::boundsOf(placements);
   out.xform = xform ? *xform : view::placeLayout(out.layoutBounds, out.volume);
   out.slabs = view::slabsOf(placements, kBezelMargin);
@@ -133,12 +140,10 @@ std::optional<RigLayout> build(const LabScene& lab,
   // Rails: the frame's x extent from the Y rails, its y extent from the X rails.
   const auto& x = out.xform;
   float railMinY = x.toBoard(out.volume.min).y, railMaxY = x.toBoard(out.volume.max).y;
-  if (lab.part("gantry.rail.x.a") && lab.part("gantry.rail.x.b")) {
-    railMinY = partCentre(lab, x, "gantry.rail.x.a").y;
-    railMaxY = partCentre(lab, x, "gantry.rail.x.b").y;
-  }
   const float pickX = x.toBoard(out.volume.max).x;
-  const auto park = partCentre(lab, x, "gantry.carriage.0");
+  // M26.5: the floor carriage waits at the pick point, clear of the magazine: its clamp
+  // arm reaches into the bay and draws the slab out, so the base itself never has to
+  // move while the slab is still in the rack. It only rolls once the load is out.
   const float yokeBelow = view::kSlabBelowFace - kBodyBelowFace + out.volume.yokeDrop;
 
   // A rack's frame runs in the gaps between its slabs: each slab's arm stands beyond its
@@ -207,7 +212,10 @@ std::optional<RigLayout> build(const LabScene& lab,
     const auto topBay = partCentre(lab, x, bayName(lab, topSlot));
     // The lowest slab's yoke rides just under the rail; the stack keeps its spacing.
     const float bottomZ = out.slabs[group.slabs.back()].z;
-    const float liftBottom = group.mastTopZ - kMinMastCells + yokeBelow;
+    // M26.5: a floor carriage carries a slab just clear of its mount, not up at the old
+    // gantry rail; the column only has to lift it off the mount.
+    const float liftBottom =
+        bottomZ - kBodyBelowFace + view::kCarriageLiftMetres * kCellsPerMetre;
     // A rack is carried rigidly: each slab keeps its offset from the rack's mast, and the
     // farthest +X slab is picked up where a single slab would be.
     const auto offsetOf = [&](std::uint32_t s) {
@@ -235,6 +243,11 @@ std::optional<RigLayout> build(const LabScene& lab,
                          group.mastFoot.y - path.hangCentre.y, 0};
       path.yokeBelow = yokeBelow;
       path.railZ = group.mastTopZ;
+      // M26.5: the clamp grips the slab's back edge, toward the column; the carriage's
+      // wheels stand on the lab floor.
+      path.gripLocal = {0, (slab.maxY - slab.minY) * .5f - .45f,
+                        -view::kSlabHalfThickness + .05f};
+      path.floorZ = out.floorZ;
       // A group is carried as a stack: every slab keeps its height below the top one.
       const float below = top.z - slab.z;
       path.liftZ = liftBottom + (slab.z - bottomZ);
@@ -246,7 +259,8 @@ std::optional<RigLayout> build(const LabScene& lab,
                          topBay.z - below};
       path.departure =
           view::kDeployFirstDeparture + step * static_cast<float>(out.groupSlot[g]);
-      path.parkCarriage = park;
+      path.parkCarriage = {path.pickCentre.x + path.mastOffset.x,
+                           path.pickCentre.y + path.mastOffset.y, path.railZ};
       path.labScale = x.labScale;
     }
   }
@@ -397,43 +411,88 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
         {section, section, len / (0.03f * kCellsPerMetre)});
   };
   const auto& x = layout.xform;
-  const auto carriageTemplate = partCentre(lab, x, "gantry.carriage.0");
+  const float metre = kCellsPerMetre * x.labScale;
+  const float baseHalfX = view::kCarriageBaseHalfXMetres * metre;
+  const float baseHalfY = view::kCarriageBaseHalfYMetres * metre;
+  const float baseHeight = view::kCarriageBaseHeightMetres * metre;
+  const float wheelRadius = view::kCarriageWheelRadiusMetres * metre;
+  // The column tubes' origins are their tops (the gantry masts' convention, kept).
+  const auto columnTube = [&](RigPiece::Kind kind, int group, int slab,
+                              std::string_view name, const view::Vec3& top, float length) {
+    add(kind, group, slab, name, top, kIdentity, {2, 2, length / kTubeCells});
+  };
   for (std::size_t g = 0; g < layout.groups.size(); ++g) {
     const auto& group = layout.groups[g];
     const int gi = static_cast<int>(g);
     const auto& top = poses[group.slabs.front()];
-    float reach = 0, pulse = 0;
-    for (const auto s : group.slabs) {
-      reach = std::max(reach, poses[s].mastLength);
-      pulse = std::max(pulse, poses[s].clampPulse);
-    }
-    const view::Vec3 carriage{top.carriage.x, top.carriage.y, group.mastTopZ};
-    add(RigPiece::Kind::Carriage, gi, -1, "gantry.carriage.0", carriage, kIdentity,
-        {1, 1, 1});
-    for (const auto* bridge : {"gantry.bridge.a", "gantry.bridge.b"}) {
-      auto at = partCentre(lab, x, bridge);
-      at.x = carriage.x + (at.x - carriageTemplate.x) / x.labScale;
-      at.z = carriage.z + (at.z - carriageTemplate.z) / x.labScale;
-      add(RigPiece::Kind::Bridge, gi, -1, bridge, at, kIdentity, {1, x.labScale, 1});
-    }
-    // Two telescoping tubes; beyond their 1.15 m reach both stretch in z.
-    const float stretch = std::max(1.0f, reach / kReachCells);
-    const float foot = carriage.z - reach;
-    add(RigPiece::Kind::MastOuter, gi, -1, "rig.mast.outer", carriage, kIdentity,
-        {1, 1, stretch});
-    add(RigPiece::Kind::MastInner, gi, -1, "rig.mast.inner",
-        {carriage.x, carriage.y, std::min(carriage.z, foot + kTubeCells * stretch)},
-        kIdentity, {1, 1, stretch});
+    float pulse = 0;
+    for (const auto s : group.slabs) pulse = std::max(pulse, poses[s].clampPulse);
+    // M26.5: the floor carriage. Its base rolls on the lab floor under the column axis;
+    // nothing of it reaches above the board's plane once the slab is on its mount.
+    const view::Vec3 base{top.base.x, top.base.y, layout.floorZ};
+    const view::Vec3 columnTop{base.x, base.y, top.head.z};
+    const float column = std::max(.1f, columnTop.z - (base.z + baseHeight));
+    // The chassis rides on its wheels: its floor is just above their axles, so the
+    // wheels are visible under it.
+    add(RigPiece::Kind::Base, gi, -1, "rig.carriage.base",
+        {base.x, base.y, base.z + .02f * metre + baseHeight * .5f}, kIdentity, {1, 1, 1});
+    // Four drive wheels on two axles along X; the spokes make the roll visible.
+    const auto wheelQ = qmul(quatFromYawPitchRoll(0, 0, top.roll),
+                             quatFromYawPitchRoll(0, std::numbers::pi_v<float> / 2, 0));
+    for (const float sx : {-1.0f, 1.0f})
+      for (const float sy : {-1.0f, 1.0f}) {
+        const view::Vec3 at{base.x + sx * baseHalfX * .67f, base.y + sy * baseHalfY * .77f,
+                            base.z + wheelRadius};
+        add(RigPiece::Kind::Wheel, gi, -1, "rig.carriage.wheel", at, wheelQ, {1, 1, 1});
+        add(RigPiece::Kind::Wheel, gi, -1, "rig.carriage.spoke",
+            at + view::Vec3{sx * .0215f * metre, 0, 0}, wheelQ, {1, 1, 1});
+      }
+    // A telescoping column from the base to the mount head; the inner tube slides in the
+    // outer one. Beyond a 0.6 m outer tube it stretches in z.
+    const float outer = std::min(column, kTubeCells);
+    const float overlap = .06f * metre;
+    columnTube(RigPiece::Kind::ColumnOuter, gi, -1, "rig.column.outer", columnTop, outer);
+    columnTube(RigPiece::Kind::ColumnInner, gi, -1, "rig.column.inner",
+               {columnTop.x, columnTop.y, columnTop.z - outer + overlap},
+               std::max(.05f, column - outer + overlap));
+    // The mount head at the column's top, and the flat bracket that reaches under the
+    // slab. The bracket's round section is set *below* the contact point, so its top is
+    // exactly the slab's underside and it never reaches the board plane.
+    add(RigPiece::Kind::Head, gi, -1, "rig.carriage.head",
+        {columnTop.x, columnTop.y, columnTop.z - .025f * metre}, kIdentity, {1, 1, 1});
+    const view::Vec3 under{0, 0, .03f * metre};
+    if (view::length(top.head - columnTop) > 1e-3f)
+      bar(RigPiece::Kind::HeadArm, gi, -1, columnTop - under, top.head - under, 1.0f);
     if (pulse > 0)
-      add(RigPiece::Kind::Clamp, gi, -1, "rig.clamp.glow", {carriage.x, carriage.y, foot},
-          kIdentity, {1, 1, 1}, pulse);
+      add(RigPiece::Kind::Clamp, gi, -1, "rig.clamp.glow",
+          {columnTop.x, columnTop.y, columnTop.z + .01f * metre}, kIdentity, {1, 1, 1},
+          pulse);
     for (const auto s : group.slabs) {
       const auto& pose = poses[s];
-      if (pose.inBay) continue;
+      if (pose.inBay && !pose.clampHolds) continue;
       const int si = static_cast<int>(s);
       const auto& slab = layout.slabs[s];
       const auto& path = layout.paths[s];
       const float width = slab.maxX - slab.minX, depth = slab.maxY - slab.minY;
+      // The clamp: a shoulder on the column, an elbow off the straight line, and a
+      // wrist at the grip on the slab's back edge. Every point is below the slab's
+      // underside, so the arm never crosses the board's plane inside the copies.
+      if (pose.clampHolds && !pose.inBay) {
+        const view::Vec3 shoulder{base.x, base.y, base.z + .55f * column};
+        const view::Vec3 wrist = pose.clampGrip;
+        const view::Vec3 mid = (shoulder + wrist) * .5f;
+        const view::Vec3 along = wrist - shoulder;
+        const float span = std::hypot(along.x, along.y);
+        // Bend the elbow sideways in plan, away from the board's centre, by an eighth of
+        // the reach; horizontal, so the bend never rises above the slab.
+        const view::Vec3 side = span > 1e-3f ? view::Vec3{-along.y, along.x, 0} * (1 / span)
+                                             : view::Vec3{0, 1, 0};
+        const float away = side.y >= 0 ? 1.0f : -1.0f;
+        const view::Vec3 elbow = mid + side * (away * .12f * view::length(along));
+        bar(RigPiece::Kind::ClampArm, gi, si, shoulder, elbow, 1.0f);
+        bar(RigPiece::Kind::ClampArm, gi, si, elbow, wrist, 1.0f);
+      }
+      if (pose.inBay) continue;
       // How far from edge-on to face-up: the back grows from the bay's size with it, as
       // the board it carries does (carryBoard).
       const float w0 = std::abs(path.bayQuat[3]);
@@ -450,8 +509,8 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
             1, backFade);
       // Face-up, give or take the few degrees it rocks on its yoke (M25.3).
       if (pose.quat[3] > .999f) {
-        // The yoke runs under the slab from its mast axis (a rack's arm) to the back's
-        // boss; on a rack a T-bar joins the arm to the mast at the yoke's height.
+        // The yoke runs under the slab from its column axis (a rack's arm) to the back's
+        // boss; on a rack a T-bar joins the arm to the column at the yoke's height.
         const auto& arm = layout.arm[s];
         const view::Vec3 armAt{
             pose.centre.x + path.mastOffset.x + arm.x - group.mastFoot.x,
@@ -594,9 +653,6 @@ void carryBoard(InstanceSet& set, const RigLayout& layout,
 
 bool hiddenInGame(const io::LabPart& part, const RigLayout& layout,
                   const std::vector<view::SlabPose>& poses) {
-  if (part.name == "gantry.carriage.0" || part.name == "gantry.bridge.a" ||
-      part.name == "gantry.bridge.b")
-    return true;
   const auto dot = part.name.rfind('.');
   if (dot == std::string::npos || dot + 2 != part.name.size()) return false;
   const char c = part.name.back();
@@ -719,6 +775,21 @@ RelayoutFrame relayoutFrame(const LabScene& lab, const Relayout& move,
     pose.mastLength = std::max(0.0f, path.railZ - (pose.centre.z - path.yokeBelow));
     pose.clamped = f.done || p.settled;
     pose.inBay = false;
+    // M26.5: the floor carriage rides under the slab; its wheels roll with the travel.
+    const float wheel =
+        view::kCarriageWheelRadiusMetres * kCellsPerMetre * f.layout.xform.labScale;
+    pose.base = {pose.carriage.x, pose.carriage.y, f.layout.floorZ};
+    pose.head = pose.centre + rotate(pose.quat, {0, 0, -view::kSlabHalfThickness});
+    pose.clampGrip = pose.centre + rotate(pose.quat, path.gripLocal);
+    pose.clampHolds = !pose.clamped;
+    const float leg1 = std::hypot(path.pickCentre.x + path.mastOffset.x - path.parkCarriage.x,
+                                  path.pickCentre.y + path.mastOffset.y - path.parkCarriage.y);
+    const float leg2 =
+        std::hypot(path.hangCentre.x - path.pickCentre.x,
+                   path.hangCentre.y - path.pickCentre.y);
+    const float moved = std::hypot(pose.centre.x - path.hangCentre.x,
+                                   pose.centre.y - path.hangCentre.y);
+    pose.roll = (leg1 + leg2 + moved) / std::max(1e-3f, wheel);
     f.poses.push_back(pose);
     auto& c = f.carry[i];
     c.moves = !f.done && (view::length(pose.centre - path.hangCentre) > 1e-6f ||
@@ -740,6 +811,10 @@ RelayoutFrame relayoutFrame(const LabScene& lab, const Relayout& move,
     };
     pose.centre = toHere(pose.centre);
     pose.carriage = toHere(pose.carriage);
+    pose.base = toHere(pose.base);
+    pose.base.z = f.layout.floorZ;
+    pose.head = toHere(pose.head);
+    pose.clampGrip = toHere(pose.clampGrip);
     const float railZ = xform.toBoard({0, 0, f.layout.volume.railZ}).z;
     pose.carriage.z = railZ;
     pose.mastLength = std::max(0.0f, railZ - (pose.centre.z - path.yokeBelow));
@@ -1007,20 +1082,26 @@ float parkFraction(float formed) noexcept {
   return smooth(formed / 0.3f);
 }
 
-void parkHigh(const RigLayout& layout, std::vector<view::SlabPose>& poses, float f) {
+void parkClear(const RigLayout& layout, std::vector<view::SlabPose>& poses, float f) {
   if (f <= 0.0f) return;
-  const float park = kParkMastMetres * kCellsPerMetre;
+  const float parkUnder = layout.floorZ + kParkUnderMetres * kCellsPerMetre;
   for (const auto& group : layout.groups) {
     if (group.slabs.empty()) continue;
-    const auto top = group.slabs.front();
-    if (top >= poses.size()) continue;
-    const auto& path = layout.paths[top];
-    const float yoke = poses[top].centre.z - path.yokeBelow;
-    const float rise = (path.railZ - park - yoke) * std::clamp(f, 0.0f, 1.0f);
+    // A group is carried as a stack: lower it rigidly until its *lowest* slab's
+    // underside is just above the floor, so no level goes through it.
+    const auto bottom = group.slabs.back();
+    if (bottom >= poses.size()) continue;
+    const float underside = poses[bottom].centre.z - view::kSlabHalfThickness;
+    const float drop = std::max(0.0f, underside - parkUnder) * std::clamp(f, 0.0f, 1.0f);
     for (const auto s : group.slabs) {
       if (s >= poses.size()) continue;
-      poses[s].centre.z += rise;
-      poses[s].mastLength = std::max(0.0f, poses[s].mastLength - rise);
+      poses[s].centre.z -= drop;
+      poses[s].mastLength = std::max(0.0f, poses[s].mastLength + drop);
+      // The mount and its column follow the slab down; the column retracts to a stub.
+      poses[s].head =
+          poses[s].centre + rotate(poses[s].quat, {0, 0, -view::kSlabHalfThickness});
+      poses[s].clampGrip =
+          poses[s].centre + rotate(poses[s].quat, layout.paths[s].gripLocal);
     }
   }
 }

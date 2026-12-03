@@ -44,9 +44,10 @@ struct LabGaze {
 /// The gantry's deployment volume (M24.5), in metres: where slabs can hang.
 struct LabDeploy {
   std::array<float, 3> min{}, max{};
-  float railZ{0};        ///< carriage underside: masts start here
-  float mastEdgeGap{0};  ///< slab's far bezel edge to the mast axis
+  float railZ{0};        ///< top of the carrying envelope: where the lift peaks
+  float mastEdgeGap{0};  ///< slab's far bezel edge to the carriage's column axis
   float yokeDrop{0};     ///< the yoke's centre below the slab's back face
+  float floorZ{0};       ///< the lab floor the carriage's wheels stand on (M26.5)
   std::string slabBay;   ///< prefix of the parked stand-ins, 0..7
 };
 struct LabDoc {
