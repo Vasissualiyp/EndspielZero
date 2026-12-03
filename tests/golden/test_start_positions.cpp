@@ -26,10 +26,11 @@ bool isPawn(const VariantSpec& v, const Piece& p) {
 }
 
 /// Alberto Monteiro's toroidal array on his 8x14 board (chessvariants.com, "Chess in a
-/// Toroidal Board"), in his coordinates, listed from rank 14 down: W/w is the backward pawn
-/// (White's on his 14th rank, Black's on his 9th).
+/// Toroidal Board"), shifted three ranks (M26.7c) so both armies have two empty ranks behind
+/// them and four between them, listed from rank 14 down: W/w is the backward pawn (White's
+/// on rank 3, Black's on rank 12).
 constexpr const char* kMonteiroTorus =
-    "WWWWWWWW/8/8/8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+    "8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8";
 
 /// The Möbius and Klein arrays: the same army with the twisted seam moved to the board's
 /// edge, our rank = ((his + 2) mod 14) + 1 (his 12 is our 1, his 1 is our 4, his 11 our 14).

@@ -324,7 +324,7 @@ TEST_CASE("shutdown hold: travelling handoff copies share their piece's shutdown
   for (const bool surface : {false, true}) {
     auto s = app::Session::create(test::loadVariant(surface ? "torus" : "standard"));
     REQUIRE(s.has_value());
-    REQUIRE((*s)->playMoveText(surface ? "b2b3" : "e2e4").has_value());
+    REQUIRE((*s)->playMoveText(surface ? "b5b6" : "e2e4").has_value());
     (*s)->setMoveProgress(0.3f);
     REQUIRE((*s)->animation().active());
     BoardOptions options;

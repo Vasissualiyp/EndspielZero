@@ -1,33 +1,36 @@
 # EndspielZero game v1
 # The torus showcase: a short tactical melee on Alberto Monteiro's toroidal 8x14 array in
-# which most moves cross a glued edge, so the shape-follow choreography is exercised from the
+# which many moves cross a glued edge, so the shape-follow choreography is exercised from the
 # first move. The line is plain engine chess - there is no toroidal literature to borrow a
 # famous game from - so it was generated from the engine's own legal moves (a random walk
-# that prefers captures and moves across a seam) and verified legal move by move. The
-# opener 1. Nb1-a13 is a knight jump across the rank seam onto the backward pawns' side;
-# the game carries six captures and eleven seam crossings in its 22 plies.
+# that prefers captures and moves across a seam) and verified legal move by move. M26.7c moved
+# the array three ranks up the ring to make it symmetric, so every square of the line was
+# shifted three ranks (a torus is translation invariant, so each move is still legal and
+# still captures what it did); the seam crossings are now those of the shifted board.
+# The opener is 1. Nb4-a2; the game carries six captures
+# in its 22 plies.
 variant torus
-variant_id 3505156850249897621
-start WWWWWWWW/8/8/8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1
-move b1a13
-move g8f6
-move g1f13
-move c7c6
-move a13b1
-move e7e5
-move b1a13
-move f8a3
-move a13g12
-move a3f8
-move a14a13
-move d8f2
-move e1f2
-move f8a3
-move h2a3
-move f6h5
-move g12h10
-move a9h10
-move f13e1
-move a7a6
-move h1h5
-move a8a13
+variant_id 11697474011396028187
+start 8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8 w - - 0 1
+move b4a2
+move g11f9
+move g4f2
+move c10c9
+move a2b4
+move e10e8
+move b4a2
+move f11a6
+move a2g1
+move a6f11
+move a3a2
+move d11f5
+move e4f5
+move f11a6
+move h5a6
+move f9h8
+move g1h13
+move a12h13
+move f2e4
+move a10a9
+move h4h8
+move a11a2

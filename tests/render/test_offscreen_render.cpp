@@ -682,7 +682,7 @@ TEST_CASE("adjacent copy pixels have real falloff, scanlines, rims and drift (M2
       diagonalFar += light;
       ++diagonalCount;
     }
-    if (side && co.c[cfg.screenAxes[1]] == 4) {
+    if (side && co.c[cfg.screenAxes[1]] == 6) {
       const int file = co.c[cfg.screenAxes[0]];
       if (file % 2 == 1) row[file] = light;
     }
@@ -898,10 +898,10 @@ TEST_CASE("every cue of the main board shows its colour on all eight copies (M26
     REQUIRE(pixels.has_value());
     return Image{1200, 800, std::move(*pixels)};
   };
-  // Empty cells only (ranks 3-6 and 10-13 of Monteiro's array): the pixel is the square.
-  const CellId selected = v.dims.toCell(Coord::of({1, 3}));
-  const CellId legal = v.dims.toCell(Coord::of({4, 3}));
-  const CellId peek = v.dims.toCell(Coord::of({6, 11}));
+  // Empty cells only (ranks 6-9 of the symmetric array): the pixel is the square.
+  const CellId selected = v.dims.toCell(Coord::of({1, 7}));
+  const CellId legal = v.dims.toCell(Coord::of({4, 7}));
+  const CellId peek = v.dims.toCell(Coord::of({6, 5}));
   view::PositionView plain = view::PositionView::capture(position);
   view::PositionView cued = plain;
   cued.setSelected(selected);
@@ -1086,9 +1086,9 @@ TEST_CASE("the checked king and a last move read on the copies' pixels (M26.7b)"
     REQUIRE(pixels.has_value());
     return Image{1200, 800, std::move(*pixels)};
   };
-  const CellId king = v.dims.toCell(Coord::of({4, 0}));
-  const CellId empty = v.dims.toCell(Coord::of({2, 3}));
-  const CellId empty2 = v.dims.toCell(Coord::of({2, 4}));
+  const CellId king = v.dims.toCell(Coord::of({4, 3}));
+  const CellId empty = v.dims.toCell(Coord::of({2, 7}));
+  const CellId empty2 = v.dims.toCell(Coord::of({2, 6}));
   const Image plain = shot(kInvalidCell, kInvalidCell, kInvalidCell);
   const Image checked = shot(king, kInvalidCell, kInvalidCell);
   const Image moved = shot(kInvalidCell, empty, empty2);
@@ -2103,7 +2103,7 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
   }
 
   SECTION("a selected piece is mirrored with its cue floor on every copy (M26.7b)") {
-    const CellId selected = t.v.dims.toCell(Coord::of({4, 1}));
+    const CellId selected = t.v.dims.toCell(Coord::of({4, 4}));
     view::PositionView lit = snap;
     lit.setSelected(selected);
     renderer.setOptions(on);
@@ -2131,7 +2131,7 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
   }
 
   SECTION("hover is mirrored on the centre and every copy (M26.7b)") {
-    const CellId hovered = t.v.dims.toCell(Coord::of({3, 3}));
+    const CellId hovered = t.v.dims.toCell(Coord::of({3, 7}));
     renderer.setOptions(on);
     const InstanceSet plain = renderer.buildInstances(snap, t.cfg, &t.seams);
     const view::BoardEdge edge = view::boardEdge(view::layout(t.v.dims, t.cfg));
@@ -3794,7 +3794,7 @@ TEST_CASE("HUD panel bands leave a framed board clear at every supported size",
       for (const char* m : {"e2e4", "d7d5", "e4d5", "d8d5"})
         REQUIRE(session.playMoveText(m).has_value());
     else if (std::string(variant) == "torus")
-      REQUIRE(session.playMoveText("b1a13").has_value());
+      REQUIRE(session.playMoveText("b4a2").has_value());
     else {
       const auto move = session.game().legalMoves().front();
       REQUIRE(session

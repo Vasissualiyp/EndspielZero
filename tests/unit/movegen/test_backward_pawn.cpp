@@ -55,7 +55,7 @@ std::string board14(std::initializer_list<std::pair<int, std::string>> rows) {
   return out;
 }
 
-constexpr const char* kMonteiro = "WWWWWWWW/8/8/8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+constexpr const char* kMonteiro = "8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8";
 constexpr const char* kMonteiroTwisted =
     "8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8";
 
@@ -78,15 +78,15 @@ TEST_CASE("the backward pawn is its own piece with its own symbol", "[unit][move
 
 TEST_CASE("a backward pawn walks against its colour's direction", "[unit][movegen]") {
   const VariantSpec v = test::loadVariant("torus");
-  // White's backward pawn on his 14th rank (index 13): single and double step DOWN.
-  Position p = fen(v, board14({{14, "W7"}, {2, "4K3"}, {9, "4k3"}}) + " w - - 0 1");
-  CHECK(targets(v, p, at(v, 0, 13)) == std::set<CellId>{at(v, 0, 12), at(v, 0, 11)});
-  // A normal White pawn on rank 2 walks up.
-  Position q = fen(v, board14({{2, "P3K3"}, {9, "4k3"}}) + " w - - 0 1");
-  CHECK(targets(v, q, at(v, 0, 1)) == std::set<CellId>{at(v, 0, 2), at(v, 0, 3)});
+  // White's backward pawn on its start rank 3 (index 2): single and double step DOWN.
+  Position p = fen(v, board14({{3, "W7"}, {5, "4K3"}, {12, "4k3"}}) + " w - - 0 1");
+  CHECK(targets(v, p, at(v, 0, 2)) == std::set<CellId>{at(v, 0, 1), at(v, 0, 0)});
+  // A normal White pawn on its start rank 5 walks up.
+  Position q = fen(v, board14({{5, "P3K3"}, {12, "4k3"}}) + " w - - 0 1");
+  CHECK(targets(v, q, at(v, 0, 4)) == std::set<CellId>{at(v, 0, 5), at(v, 0, 6)});
   // Black's backward pawn (lower-case w) walks UP; its normal pawn down.
-  Position b = fen(v, board14({{9, "w7"}, {1, "4K3"}, {5, "4k3"}}) + " b - - 0 1");
-  CHECK(targets(v, b, at(v, 0, 8)) == std::set<CellId>{at(v, 0, 9), at(v, 0, 10)});
+  Position b = fen(v, board14({{12, "w7"}, {4, "4K3"}, {8, "4k3"}}) + " b - - 0 1");
+  CHECK(targets(v, b, at(v, 0, 11)) == std::set<CellId>{at(v, 0, 12), at(v, 0, 13)});
 }
 
 TEST_CASE("a backward pawn captures on its forward diagonals and only there",
@@ -105,43 +105,43 @@ TEST_CASE("a backward pawn captures on its forward diagonals and only there",
 
 TEST_CASE("en passant works for both pawn directions", "[unit][movegen]") {
   const VariantSpec v = test::loadVariant("torus");
-  // Black's backward pawn on a9 (0,8) double-steps UP to a11 (0,10), passing a10. White's
-  // backward pawn on b11 (1,10) takes it en passant, landing on a10 (0,9).
+  // Black's backward pawn on a12 (0,11) double-steps UP to a14 (0,13), passing a13. White's
+  // backward pawn on b14 (1,13) takes it en passant, landing on a13 (0,12).
   Game g(v);
-  Position start = fen(v, board14({{11, "1W6"}, {9, "w7"}, {1, "4K3"}, {13, "4k3"}}) +
+  Position start = fen(v, board14({{14, "1W6"}, {12, "w7"}, {4, "4K3"}, {2, "4k3"}}) +
                               " b - - 0 1");
   g.setStartPosition(start);
   const auto m = g.legalMoves();
   const auto dbl = std::find_if(m.begin(), m.end(), [&](const Move& x) {
-    return x.from == at(v, 0, 8) && x.to == at(v, 0, 10);
+    return x.from == at(v, 0, 11) && x.to == at(v, 0, 13);
   });
   REQUIRE(dbl != m.end());
   g.play(*dbl);
   bool ep = false;
   for (const Move& x : g.legalMoves()) {
-    if (x.from == at(v, 1, 10) && x.to == at(v, 0, 9) &&
-        x.captureCell == at(v, 0, 10)) {
+    if (x.from == at(v, 1, 13) && x.to == at(v, 0, 12) &&
+        x.captureCell == at(v, 0, 13)) {
       ep = true;
     }
   }
   CHECK(ep);
 
   // And Black's backward pawn takes White's backward pawn that double-stepped DOWN past it:
-  // White's W on c14 (2,13) steps to c12 (2,11); Black's w on b12 (1,11) walks UP, so it lands
-  // on c13 (2,12) taking c12. (A pawn walking the same way as the stepper cannot: the passed
+  // White's W on c3 (2,2) steps to c1 (2,0); Black's w on b1 (1,0) walks UP, so it lands
+  // on c2 (2,1) taking c1. (A pawn walking the same way as the stepper cannot: the passed
   // cell is behind it.)
   Game h(v);
-  h.setStartPosition(fen(v, board14({{14, "2W5"}, {12, "1w6"}, {2, "4K3"}, {9, "4k3"}}) +
+  h.setStartPosition(fen(v, board14({{3, "2W5"}, {1, "1w6"}, {5, "4K3"}, {12, "4k3"}}) +
                                " w - - 0 1"));
   const auto m2 = h.legalMoves();
   const auto d2 = std::find_if(m2.begin(), m2.end(), [&](const Move& x) {
-    return x.from == at(v, 2, 13) && x.to == at(v, 2, 11);
+    return x.from == at(v, 2, 2) && x.to == at(v, 2, 0);
   });
   REQUIRE(d2 != m2.end());
   h.play(*d2);
   bool ep2 = false;
   for (const Move& x : h.legalMoves()) {
-    if (x.from == at(v, 1, 11) && x.to == at(v, 2, 12) && x.captureCell == at(v, 2, 11)) {
+    if (x.from == at(v, 1, 0) && x.to == at(v, 2, 1) && x.captureCell == at(v, 2, 0)) {
       ep2 = true;
     }
   }
@@ -291,7 +291,7 @@ TEST_CASE("cells on a 14-rank board have algebraic names and round-trip through 
   Game g(v);
   const auto legal = g.legalMoves();
   const auto m = std::find_if(legal.begin(), legal.end(), [&](const Move& x) {
-    return x.from == at(v, 0, 13) && x.to == at(v, 0, 12);
+    return x.from == at(v, 0, 2) && x.to == at(v, 0, 1);
   });
   REQUIRE(m != legal.end());
   REQUIRE(g.play(*m).has_value());
@@ -301,4 +301,67 @@ TEST_CASE("cells on a 14-rank board have algebraic names and round-trip through 
   CHECK(back.hash() == g.position().hash());
 }
 
+}  // namespace cb
+
+namespace cb {
+namespace {
+
+/// The torus start is symmetric (M26.7c): each army has the same empty ranks behind it, so
+/// turning the board half-way round the ring and swapping colours gives the other army.
+/// Moving "down" is what a White backward pawn and a Black pawn have in common, so those
+/// two stand in each other's place.
+TEST_CASE("the torus start is symmetric under a half turn and a colour swap",
+          "[unit][movegen]") {
+  for (const char* name : {"torus", "atomic_torus"}) {
+    CAPTURE(name);
+    const VariantSpec v = test::loadVariant(name);
+    const Position p = Position::startPosition(v);
+    const PieceTypeId pawn = v.findPiece("pawn");
+    const PieceTypeId back = v.findPiece("backward pawn");
+    for (int file = 0; file < 8; ++file) {
+      for (int rank = 0; rank < 14; ++rank) {
+        const Piece a = p.at(at(v, file, rank));
+        const Piece b = p.at(at(v, file, (rank + 7) % 14));
+        CAPTURE(file, rank);
+        REQUIRE(a.empty() == b.empty());
+        if (a.empty()) continue;
+        CHECK(a.colorOf() != b.colorOf());
+        PieceTypeId expect = a.type;
+        if (a.type == pawn) expect = back;
+        if (a.type == back) expect = pawn;
+        CHECK(b.type == expect);
+      }
+    }
+  }
+}
+
+TEST_CASE("every torus pawn has its double step on move one, for both sides",
+          "[unit][movegen]") {
+  for (const char* name : {"torus", "atomic_torus"}) {
+    CAPTURE(name);
+    const VariantSpec v = test::loadVariant(name);
+    const PieceTypeId pawn = v.findPiece("pawn");
+    const PieceTypeId back = v.findPiece("backward pawn");
+    for (Color side : {Color::White, Color::Black}) {
+      Position p = Position::startPosition(v);
+      p.setSideToMove(side);
+      const MoveGen gen(v);
+      MoveList legal(v.moveUpperBound());
+      gen.generateLegal(p, legal);
+      int doubles[2] = {0, 0};  // forward pawns, backward pawns
+      for (const Move& m : legal) {
+        const Piece pc = p.at(m.from);
+        if (pc.type != pawn && pc.type != back) continue;
+        const Coord from = v.dims.toCoord(m.from);
+        const Coord to = v.dims.toCoord(m.to);
+        const int d = ((to[1] - from[1]) % 14 + 14) % 14;
+        if (from[0] == to[0] && (d == 2 || d == 12)) ++doubles[pc.type == back ? 1 : 0];
+      }
+      CHECK(doubles[0] == 8);
+      CHECK(doubles[1] == 8);
+    }
+  }
+}
+
+}  // namespace
 }  // namespace cb

@@ -1,5 +1,5 @@
 # EndspielZero game v1
 variant torus
 variant_id 0
-start WWWWWWWW/8/8/8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1
-move b1a13
+start 8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8 w - - 0 1
+move b4a2
