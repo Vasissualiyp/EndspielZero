@@ -572,6 +572,16 @@ material = "metal"
 color = "#59616D"
 group = "template"
 
+# The contact shadow on the floor under the chassis (a thin dark plate, M26.8 review).
+[[part]]
+name = "rig.robot.shadow"
+mesh = "bevel"
+pos = [0, 0.6, 0.002]
+size = [0.76, 0.52, 0.004]
+material = "matte"
+color = "#07080B"
+group = "template"
+
 [[part]]
 name = "rig.robot.tyre"
 mesh = "cylinder"

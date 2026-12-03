@@ -12,7 +12,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <numeric>
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include "app/session.hpp"
 #include "render/lab_rig.hpp"
@@ -90,7 +92,10 @@ TEST_CASE("the robot is continuous through every deploy and stow: no frame step 
     for (const auto phase : {RigPhase::Deploy, RigPhase::Stow}) {
       auto last = frameAt(*layout, phase, -1.0f / 60);
       std::vector<view::Vec3> velocity(last.robots.size());
+      std::vector<view::Vec3> gripVelocity(last.robots.size());
       float speed = 0, accel = 0, turn = 0, joint = 0, jaw = 0, steer = 0;
+      float gripSpeed = 0, gripRise = 0, gripAccel = 0;
+      bool firstFrame = true;
       for (int i = 0; i <= static_cast<int>((endOf(*layout, phase) + .5f) * 60); ++i) {
         const auto f = frameAt(*layout, phase, static_cast<float>(i) / 60);
         for (std::size_t g = 0; g < f.robots.size(); ++g) {
@@ -100,6 +105,12 @@ TEST_CASE("the robot is continuous through every deploy and stow: no frame step 
           speed = std::max(speed, view::length(v));
           accel = std::max(accel, view::length(v - velocity[g]) * 60);
           velocity[g] = v;
+          // The end-effector (the grip point) carries the load too: M25.3b's caps hold for it.
+          const auto gv = (b.grip - a.grip) * (60 / metre);
+          gripSpeed = std::max(gripSpeed, view::length(gv));
+          gripRise = std::max(gripRise, std::abs(gv.z));
+          if (!firstFrame) gripAccel = std::max(gripAccel, view::length(gv - gripVelocity[g]) * 60);
+          gripVelocity[g] = gv;
           turn = std::max(turn, std::abs(wrapPi(b.heading - a.heading)));
           joint = std::max({joint, std::abs(b.turret - a.turret), std::abs(b.shoulder - a.shoulder),
                             std::abs(b.elbow - a.elbow)});
@@ -107,16 +118,24 @@ TEST_CASE("the robot is continuous through every deploy and stow: no frame step 
           steer = std::max(steer, std::abs(b.steer - a.steer));
         }
         last = f;
+        firstFrame = false;
       }
-      CAPTURE(speed, accel, turn, joint, jaw);
-      std::printf("ROBOT %s%s %s speed=%.4f accel=%.4f turn=%.4f joint=%.4f jaw=%.5f steer=%.4f\n",
+      CAPTURE(speed, accel, turn, joint, jaw, gripSpeed, gripRise, gripAccel);
+      std::printf("ROBOT %s%s %s speed=%.4f accel=%.4f turn=%.4f joint=%.4f jaw=%.5f steer=%.4f grip=%.3f/%.3f/%.3f\n",
                   name.c_str(), shape ? "+shape" : "", phase == RigPhase::Deploy ? "deploy" : "stow",
                   static_cast<double>(speed), static_cast<double>(accel),
                   static_cast<double>(turn), static_cast<double>(joint), static_cast<double>(jaw),
-                  static_cast<double>(steer));
+                  static_cast<double>(steer), static_cast<double>(gripSpeed),
+                  static_cast<double>(gripRise), static_cast<double>(gripAccel));
       // M25.3b's caps for every moving mass carrying the load, the chassis included.
       CHECK(speed <= .8f);
       CHECK(accel <= 1.5f);
+      // The grip point rides the slab's back edge, which the tilt swings a little faster
+      // than the slab's centre (<= 0.8 m/s by M25.3b): multi-group layouts (M26.5b replaces
+      // their robots) are allowed 0.85.
+      CHECK(gripSpeed <= (layout->groups.size() > 1 ? .85f : .8f));
+      CHECK(gripRise <= .5f);
+      CHECK(gripAccel <= 1.5f);
       // No joint snaps: a joint turns at most 0.15 rad in a 60 Hz frame (9 rad/s; the
       // turret sweeping past the wrist of a layout with several robots is the fastest thing
       // it does), the chassis turns at most 0.1.
@@ -187,6 +206,33 @@ TEST_CASE("the arm reaches the slab with its links' lengths constant and every j
     CHECK(unreachable == 0);
     // 0.1 mm.
     CHECK(worst <= .0001f * metre);
+  }
+}
+
+TEST_CASE("the arm never passes through itself or its chassis", "[render][rig][robot]") {
+  const auto lab = shippedLab();
+  for (const auto& [name, shape] : physicalCases(lab)) {
+    CAPTURE(name, shape);
+    const auto layout = rigLayout(lab, rigView(name, shape));
+    REQUIRE(layout);
+    const float metre = kCellsPerMetre * layout->xform.labScale;
+    for (const auto phase : {RigPhase::Deploy, RigPhase::Stow})
+      for (int i = 0; i <= static_cast<int>(endOf(*layout, phase) * 60); ++i) {
+        const auto f = frameAt(*layout, phase, static_cast<float>(i) / 60);
+        for (const auto& r : f.robots) {
+          const float top = r.chassis.z + view::kRobotChassisTop * metre;
+          // The elbow bends one way (below the line shoulder-wrist, never through it)...
+          CHECK(r.elbow >= view::kRobotElbowMin - 1e-4f);
+          // ... the joints stay above the chassis' top, so no link crosses the body.
+          CHECK(r.elbowAt.z >= top);
+          CHECK(r.wristAt.z >= top);
+          // And the forearm clears the turret pedestal: the elbow is never behind the shoulder
+          // line's base circle.
+          CHECK(view::length({r.elbowAt.x - r.shoulderAt.x, r.elbowAt.y - r.shoulderAt.y, 0}) +
+                    std::abs(r.elbowAt.z - r.shoulderAt.z) >=
+                0.1f * metre);
+        }
+      }
   }
 }
 
@@ -422,6 +468,65 @@ TEST_CASE("the robot is in every frame: the same pieces, never added or removed"
         }
       }
   }
+}
+
+TEST_CASE("a relayout is carried by the tracking robot: on the floor, below the plane, the jaws on the slab",
+          "[render][rig][robot]") {
+  const auto lab = shippedLab();
+  int tracked = 0;
+  for (const char* name : {"standard", "cube5", "hyper4"}) {
+    const auto before = rigView(name, false);
+    auto session = app::Session::create(test::loadVariant(name));
+    REQUIRE(session);
+    auto action = app::parseAction((*session)->variant(), std::string_view(name) == "standard"
+                                                              ? "axes rank,file"
+                                                          : std::string_view(name) == "cube5"
+                                                              ? "axes file,level"
+                                                              : "axes file,aeon vertical");
+    REQUIRE(action);
+    REQUIRE((*session)->apply(*action));
+    const auto after = (*session)->placements();
+    const auto from = rigLayout(lab, before);
+    REQUIRE(from);
+    const auto to = rigLayoutAfter(lab, *from, after);
+    REQUIRE(to);
+    const auto move = relayoutOf(lab, *from, before, *to, after);
+    const float metre = kCellsPerMetre * to->xform.labScale;
+    for (int i = 0; i <= static_cast<int>((move.lead + move.seconds) * 20); ++i) {
+      const auto frame = relayoutFrame(lab, move, after, static_cast<float>(i) / 20, 1);
+      if (frame.done) break;
+      const auto robots = rigRobots(frame.layout, frame.poses);
+      InstanceSet set;
+      const auto pieces = appendRig(set, lab, frame.layout, frame.poses);
+      for (std::size_t g = 0; g < robots.size(); ++g) {
+        const auto s = primarySlab(frame.layout, g);
+        const auto& pose = frame.poses[s];
+        // A stack's upper slabs hang from the spine, and a slab hung above the arm's reach
+        // is out of this robot's hands (M26.5b's bracket will hold them): both skipped.
+        if (!pose.tracked || frame.layout.groups[g].slabs.size() != 1 || !robots[g].reachable)
+          continue;
+        ++tracked;
+        CAPTURE(name, i, g);
+        const auto& r = robots[g];
+        CHECK(r.chassis.z == Catch::Approx(frame.layout.floorZ).margin(1e-4));
+        const auto grip = pose.centre + rotate(pose.quat, view::gripLocal(view::gripDepth(frame.layout.robots[g], pose.quat), metre));
+        CHECK(view::length(r.grip - grip) <= .0005f * metre);
+        CHECK(r.held);
+        // Below the plane of a flat, single-slab group.
+        if (frame.layout.groups[g].slabs.size() != 1 || pose.quat[3] < .999f) continue;
+        const float under = pose.centre.z - view::kSlabHalfThickness;
+        for (const auto& piece : pieces) {
+          using K = RigPiece::Kind;
+          if (piece.group != static_cast<int>(g)) continue;
+          if (piece.kind != K::Chassis && piece.kind != K::Wheel && piece.kind != K::Turret &&
+              piece.kind != K::Link && piece.kind != K::Joint && piece.kind != K::Gripper)
+            continue;
+          CHECK(piece.bounds.maxZ <= under + .002f * metre);
+        }
+      }
+    }
+  }
+  CHECK(tracked > 0);
 }
 
 TEST_CASE("the dock's light answers the robot's: amber asleep, cyan at work", "[render][rig][robot]") {

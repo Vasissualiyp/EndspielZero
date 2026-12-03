@@ -98,6 +98,8 @@ std::vector<RigPiece> appendRobot(InstanceSet& set, const LabScene& lab,
   put(K::Chassis, "rig.robot.chassis", at(0, 0, cz), body,
       {2 * view::kRobotChassisHalfX, 2 * view::kRobotChassisHalfY,
        view::kRobotChassisTop - view::kRobotChassisBottom});
+  // A contact shadow on the floor: the robot is grounded wherever it rolls.
+  put(K::Chassis, "rig.robot.shadow", at(0, 0, .002f), body, {.76f, .52f, .004f});
   const float standby = 1 - pose.power;
   const auto led = [&](const V& centre, const V& dims) {
     if (pose.power > 0.001f) put(K::Led, "rig.robot.led", centre, body, dims, pose.power);

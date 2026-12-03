@@ -884,3 +884,18 @@ Deviations / decisions:
   like a real layout; the test still exercises four independent groups. The ceiling
   machine's joint table and piece kinds were replaced by the new machine's.
 - Not header-only deviation: none (`view` and `render` have .cpp files).
+
+### M26.5b requirements added by the M26.8 review (2026-12-03)
+
+The M26.8 robot (a wheeled arm, `src/view/robot.*`) is what M26.5b generalises. Beyond
+"several slabs on one bracket head", M26.5b **must**:
+- use **lab-resident robot(s) only**: the robot(s) and dock pad(s) are the same in the menu
+  scene and in every game's layout. No layout spawns a robot, a dock or a pad (today a
+  multi-group layout such as `hyper4_8x8` gets one robot and one pad per mast group while a game
+  rig exists, and they vanish when it ends). Test: the robots and docks in the menu scene equal
+  those in every shipped variant's game, frame by frame;
+- hold **every slab at every frame** (the jaws or the bracket head; cube5's upper four slabs and
+  its spine/yoke, drawn only once the primary slab is flat, float free today), and keep the
+  slabs inside the arm's reach or give the head a way to reach them;
+- carry the multi-slab case through the same end-effector caps (speed 0.8, vertical 0.5,
+  acceleration 1.5 m/s^2) that M26.8 now tests for the grip point.

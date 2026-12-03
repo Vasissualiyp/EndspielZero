@@ -53,7 +53,7 @@ inline constexpr float kRobotApproachSeconds = kDeployFirstDeparture;
 /// and the jaws open.
 inline constexpr float kRobotRollStart = -kRobotApproachSeconds + 0.05f;
 inline constexpr float kRobotRollEnd = -0.10f;
-inline constexpr float kRobotUnfoldStart = -kRobotApproachSeconds + 0.15f;
+inline constexpr float kRobotUnfoldStart = -kRobotApproachSeconds + 0.05f;
 inline constexpr float kRobotUnfoldEnd = -0.05f;
 inline constexpr float kRobotJawOpenStart = -0.80f;
 inline constexpr float kRobotJawOpenEnd = -0.35f;

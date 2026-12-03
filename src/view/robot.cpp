@@ -15,9 +15,12 @@ constexpr float F(double v) noexcept { return static_cast<float>(v); }
 constexpr double kLateralMax = 0.28;
 /// How far behind the rack front the dock is, when a robot has its own.
 constexpr double kDockRetreat = 0.25;
-/// Folded joints: the turret has swung the arm back over the chassis, the upper arm lies along
-/// it and the forearm folds forward over that.
-constexpr double kFoldTurret = 2.6, kFoldShoulder = -0.03, kFoldElbow = 2.80;
+/// The docked pose of the wrist, metres in the chassis' frame (forward, left, above the
+/// floor): the arm raised and folded up in front of the shoulder, hand held at the height of
+/// the rack's bays. The wrist moves from here to the slab's grip along a straight line, so
+/// the end-effector keeps within M25.3b's caps in the unfold's one second; a low, tucked-away
+/// hand would be 0.8 m and 0.7 m of height from the bay and could not get there in time.
+constexpr double kDockWristFwd = 0.36, kDockWristLeft = 0.20, kDockWristUp = 1.12;
 
 double sm(double x) noexcept {
   x = std::clamp(x, 0.0, 1.0);
@@ -35,32 +38,6 @@ Vec3 qrot(const Q& q, const Vec3& v) noexcept {
   const Vec3 axis{q[0], q[1], q[2]};
   const auto t = cross(axis, v) * 2;
   return v + t * q[3] + cross(axis, t);
-}
-Q yawQuat(double yaw) noexcept {
-  return {0, 0, F(std::sin(yaw / 2)), F(std::cos(yaw / 2))};
-}
-Q slerpQ(Q a, const Q& b, float f) noexcept {
-  float d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-  if (d < 0) {
-    for (float& c : a) c = -c;
-    d = -d;
-  }
-  float wa = 1 - f, wb = f;
-  if (d < .9995f) {
-    const float th = std::acos(std::clamp(d, -1.0f, 1.0f));
-    const float s = std::sin(th);
-    wa = std::sin((1 - f) * th) / s;
-    wb = std::sin(f * th) / s;
-  }
-  Q out{};
-  float n = 0;
-  for (std::size_t i = 0; i < 4; ++i) {
-    out[i] = wa * a[i] + wb * b[i];
-    n += out[i] * out[i];
-  }
-  n = std::sqrt(n);
-  for (float& c : out) c /= n;
-  return out;
 }
 struct P2 {
   double x{0}, y{0};
@@ -296,22 +273,29 @@ RobotPose robotPose(const RobotPlan& plan, const SlabPose& slab) noexcept {
     r.held = p >= D(kRobotJawCloseEnd);
   }
 
-  // The arm: folded at the dock, unfolding into the solution that puts its wrist on the
-  // slab's, joint by joint.
-  const ArmSolution hold = solveArm(r.chassis, r.heading, wristHold, m);
-  r.reachable = hold.ok;
+  // The arm: raised at the dock, its wrist drawn in a straight line to the slab's wrist
+  // (one quintic, so the end-effector's speed and acceleration stay within the caps), the
+  // joints solved for every frame.
   const double w =
       track ? 1.0 : sm((p - D(kRobotUnfoldStart)) / D(kRobotUnfoldEnd - kRobotUnfoldStart));
-  const auto mix = [&](double a, double b) { return F(a + (b - a) * w); };
-  r.turret = mix(kFoldTurret, D(hold.turret));
-  r.shoulder = mix(kFoldShoulder, D(hold.shoulder));
-  r.elbow = mix(kFoldElbow, D(hold.elbow));
+  // Fixed in the dock's frame, not carried by the rolling, turning chassis: the arm
+  // compensates for the base, so the hand's own motion is the one quintic.
+  const double ch = std::cos(D(plan.dockHeading)), sh = std::sin(D(plan.dockHeading));
+  const double fx = kDockWristFwd * D(m), fy = kDockWristLeft * D(m);
+  const Vec3 dockWrist{F(D(plan.dock.x) + ch * fx - sh * fy), F(D(plan.dock.y) + sh * fx + ch * fy),
+                       F(D(plan.dock.z) + kDockWristUp * D(m))};
+  const Vec3 target = dockWrist + (wristHold - dockWrist) * F(w);
+  const ArmSolution sol = solveArm(r.chassis, r.heading, target, m);
+  r.reachable = sol.ok;
+  r.turret = sol.turret;
+  r.shoulder = sol.shoulder;
+  r.elbow = sol.elbow;
   const ArmPoints a = armPoints(r.chassis, r.heading, r.turret, r.shoulder, r.elbow, m);
   r.shoulderAt = a.shoulder;
   r.elbowAt = a.elbow;
   r.wristAt = a.wrist;
   r.hinge = a.hinge;
-  r.tool = slerpQ(yawQuat(D(r.heading)), slab.quat, F(w));
+  r.tool = slab.quat;
   // The grip point sits above the wrist, in the tool's own frame; once the arm has the slab
   // it *is* the slab's grip point.
   r.grip = r.wristAt - qrot(r.tool, wristLocal(m));
