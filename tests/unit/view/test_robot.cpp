@@ -146,7 +146,8 @@ TEST_CASE("a bracket telescopes out before the grip, ends on its slab's handle a
         CHECK(b.attached());
         CHECK(length(b.tip - tab) < 1e-4f);  // exactly on the handle
       } else {
-        CHECK(length(b.tip - b.root) <= length(tab - b.root) + 1e-4f);
+        // On the way: the tip is on the route, `reach` of the way along it.
+        CHECK(b.length <= length(b.out - b.root) + length(b.foot - b.out) + length(b.head - b.foot) + length(b.tip - b.head) + 1e-3f);
       }
       if (p <= kBracketReachStart) CHECK(length(b.tip - b.root) < 1e-4f);
     }

@@ -100,6 +100,11 @@ struct RigPiece {
 [[nodiscard]] int baySlot(std::size_t slab) noexcept;
 /// The slab a group's robot holds: the lowest of its stack.
 [[nodiscard]] std::size_t primarySlab(const RigLayout& layout, std::size_t group) noexcept;
+/// The clip of the palm each slab's bracket hangs from (-1 for the jaws' slab), by hang height:
+/// the tallest slab's clip is outermost and the lowest's innermost, so a rod's inward run to
+/// its handle never crosses the climb of a slab lower than itself (a stack's climbs stand at
+/// one place; they run side by side, not through each other). A slab of a further mast group
+[[nodiscard]] std::vector<int> bracketSlots(const RigLayout& layout);
 /// Where the lab's dock is, board space: the floor point under the docked robot's chassis.
 [[nodiscard]] view::Vec3 dockOf(const LabScene& lab, const view::RigXform& x) noexcept;
 /// The robot's parts, its status LED and (for a group beyond the lab's own dock) its dock

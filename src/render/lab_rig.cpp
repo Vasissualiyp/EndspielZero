@@ -81,6 +81,22 @@ std::size_t primarySlab(const RigLayout& layout, std::size_t group) noexcept {
   return layout.groups[group].slabs.back();
 }
 
+std::vector<int> bracketSlots(const RigLayout& layout) {
+  std::vector<int> slot(layout.slabs.size(), -1);
+  if (layout.groups.empty() || layout.slabs.empty()) return slot;
+  const auto primary = primarySlab(layout, 0);
+  std::vector<std::size_t> order;
+  for (std::size_t s = 0; s < layout.slabs.size(); ++s)
+    if (s != primary) order.push_back(s);
+  std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+    return layout.paths[a].hangCentre.z > layout.paths[b].hangCentre.z;
+  });
+  const int n = static_cast<int>(order.size());
+  for (int r = 0; r < n; ++r)  // tallest outermost, alternating sides, the lowest in the middle
+    slot[order[static_cast<std::size_t>(r)]] = r % 2 == 0 ? r / 2 : n - 1 - (r - 1) / 2;
+  return slot;
+}
+
 namespace {
 float dockHeadingOf(const LabScene& lab) noexcept {
   return radians(lab.doc().deploy->robotHeading);
@@ -463,7 +479,7 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
       add(RigPiece::Kind::Led, 0, -1, "rig.clamp.glow",
           robot.grip + view::Vec3{0, 0, -.03f * metre}, kIdentity, {1, 1, 1}, pulse);
   }
-  int bracketIndex = 0;
+  const auto slots = bracketSlots(layout);
   const int bracketCount = static_cast<int>(layout.slabs.size()) - (hasRobot ? 1 : 0);
   for (std::size_t g = 0; g < layout.groups.size(); ++g) {
     const auto& group = layout.groups[g];
@@ -480,9 +496,10 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
       // a low rod, up behind its back edge, in to the foot of its handle (which it closes on once reached).
       if (hasRobot && s != primary) {
         const auto tab = view::tabBottom(path.bayQuat, bayD, depth, pose, metre);
-        const auto b = view::bracketOf(robot, pose, tab, bracketIndex++, bracketCount, metre);
+        const auto b = view::bracketOf(robot, pose, tab, slots[s], bracketCount, metre);
         if (b.reach > 0.002f) {
-          bar3(RigPiece::Kind::Bracket, 0, si, b.root, b.foot, kBracketSection);
+          bar3(RigPiece::Kind::Bracket, 0, si, b.root, b.out, kBracketSection);
+          bar3(RigPiece::Kind::Bracket, 0, si, b.out, b.foot, kBracketSection);
           bar3(RigPiece::Kind::Bracket, 0, si, b.foot, b.head, kBracketSection);
           bar3(RigPiece::Kind::Bracket, 0, si, b.head, b.tip, kBracketSection);
           bar3(RigPiece::Kind::Bracket, 0, si, b.tip,
@@ -1007,7 +1024,7 @@ std::vector<BridgeFeed> bridgeFeeds(const RigLayout& layout,
   // The tip of each slab's bracket (the foot of its handle for the jaws' slab), in the order
   // `appendRig` hangs them.
   std::vector<view::Vec3> tip(layout.slabs.size());
-  int index = 0;
+  const auto slots = bracketSlots(layout);
   const int count = static_cast<int>(layout.slabs.size()) - 1;
   for (const auto& group : layout.groups) {
     for (const auto s : group.slabs) {
@@ -1018,7 +1035,7 @@ std::vector<BridgeFeed> bridgeFeeds(const RigLayout& layout,
       const auto tab = view::tabBottom(path.bayQuat, bayD, depth, poses[s], metre);
       tip[s] = s == primary
                    ? tab
-                   : view::bracketOf(robot, poses[s], tab, index++, count, metre).tip;
+                   : view::bracketOf(robot, poses[s], tab, slots[s], count, metre).tip;
     }
   }
   for (const auto& b : bridges) {

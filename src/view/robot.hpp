@@ -62,7 +62,7 @@ inline constexpr float kRobotJawCloseEnd = 0.38f;
 /// How far the chassis stands from the grip, along the ground, when it is working.
 inline constexpr float kRobotStandoff = 0.42f;
 
-/// Where one robot lives and works, board space (cells). Built per mast group.
+/// Where one robot lives and works, board space (cells). The lab has one.
 struct RobotPlan {
   float metre{20};  ///< board units per metre
   Vec3 dock{};      ///< the floor point under the chassis centre, docked
@@ -107,11 +107,9 @@ struct RobotPose {
 
 /// The plan for the primary slab of a group: where the chassis stands, docked and working.
 /// `dock` is the floor point and `dockHeading` the way the robot docks (board space).
-/// `ownDock` puts the dock just behind the rack front instead (a robot beyond the lab's
-/// own dock: M26.5b gathers several slabs on one carriage).
 [[nodiscard]] RobotPlan planRobot(const SlabPathSpec& path, const Vec3& dock,
                                   float dockHeading, float bayDepth, float depth,
-                                  float metre, bool ownDock = false);
+                                  float metre);
 
 /// The robot with the slab in pose `slab`, whose `pathTime` places it on the timeline.
 /// A `tracked` slab is being moved by a relayout rather than by its path: the chassis
@@ -148,12 +146,17 @@ inline constexpr float kBracketReachEnd = -0.10f;    ///< ... and has closed on 
 /// The climb stands this far behind the handle, along the slab's own back direction, so it
 /// is outside every slab's back edge (a stack's lower slabs included).
 inline constexpr float kBracketBehindMetres = 0.05f;
+/// The head's telescope range: the longest a bracket's run along its route may be, metres. A
+/// rod beyond this would be a wire, not a bracket.
+inline constexpr float kBracketMaxMetres = 1.6f;
 struct Bracket {
   Vec3 root{};  ///< the clip on the palm
+  Vec3 out{};   ///< straight out from the clip, clear of the primary slab's back edge
   Vec3 foot{};  ///< the low run ends here, behind the handle
   Vec3 head{};  ///< ... the climb ends here, at the handle's height
   Vec3 tip{};   ///< the foot of the slab's handle once reached (the rod's end before)
   float reach{0};  ///< 0 retracted into the clip .. 1 closed on the handle
+  float length{0};  ///< the rod's run along its route so far: root, foot, head, tip (board units)
   [[nodiscard]] bool attached() const noexcept { return reach >= 1.0f; }
 };
 /// The foot of a slab's handle (the tab's underside): where its bracket ends.

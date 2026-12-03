@@ -56,6 +56,34 @@ std::vector<std::pair<std::string, bool>> physicalCases(const LabScene& lab) {
   }
   return out;
 }
+/// The distance between segments p0-p1 and q0-q1.
+float segmentDistance(const view::Vec3& p0, const view::Vec3& p1, const view::Vec3& q0,
+                      const view::Vec3& q1) {
+  const auto d1 = p1 - p0, d2 = q1 - q0, r = p0 - q0;
+  const float a = view::dot(d1, d1), e = view::dot(d2, d2), f = view::dot(d2, r);
+  float sc = 0, tc = 0;
+  if (a <= 1e-9f && e <= 1e-9f) return view::length(r);
+  if (a <= 1e-9f) {
+    tc = std::clamp(f / e, 0.0f, 1.0f);
+  } else {
+    const float c = view::dot(d1, r);
+    if (e <= 1e-9f) {
+      sc = std::clamp(-c / a, 0.0f, 1.0f);
+    } else {
+      const float b = view::dot(d1, d2), den = a * e - b * b;
+      sc = den > 1e-9f ? std::clamp((b * f - c * e) / den, 0.0f, 1.0f) : 0.0f;
+      tc = (b * sc + f) / e;
+      if (tc < 0) {
+        tc = 0;
+        sc = std::clamp(-c / a, 0.0f, 1.0f);
+      } else if (tc > 1) {
+        tc = 1;
+        sc = std::clamp((b - c) / a, 0.0f, 1.0f);
+      }
+    }
+  }
+  return view::length((p0 + d1 * sc) - (q0 + d2 * tc));
+}
 float wrapPi(float a) {
   while (a > 3.14159265f) a -= 6.2831853f;
   while (a < -3.14159265f) a += 6.2831853f;
@@ -80,6 +108,33 @@ Frame frameAt(const RigLayout& layout, RigPhase phase, float age) {
 float endOf(const RigLayout& layout, RigPhase phase) {
   return phase == RigPhase::Deploy ? layout.lastLock : view::stowTravelSeconds(layout.slots);
 }
+/// A relayout of `name`: its default view to the one after `action` (axes change).
+struct RelayoutCase {
+  std::string name;
+  std::vector<view::Placement> after;
+  RigLayout from, to;
+  Relayout move;
+};
+RelayoutCase relayoutCase(const LabScene& lab, const char* name) {
+  const auto before = rigView(name, false);
+  auto session = app::Session::create(test::loadVariant(name));
+  REQUIRE(session);
+  const std::string_view v = name;
+  auto action = app::parseAction((*session)->variant(),
+                                 v == "standard" ? "axes rank,file"
+                                 : v == "cube5"  ? "axes file,level"
+                                                 : "axes file,aeon vertical");
+  REQUIRE(action);
+  REQUIRE((*session)->apply(*action));
+  auto after = (*session)->placements();
+  auto from = rigLayout(lab, before);
+  REQUIRE(from);
+  auto to = rigLayoutAfter(lab, *from, after);
+  REQUIRE(to);
+  auto move = relayoutOf(lab, *from, before, *to, after);
+  return {name, std::move(after), std::move(*from), std::move(*to), std::move(move)};
+}
+constexpr const char* kRelayoutVariants[] = {"standard", "cube5", "hyper4", "hyper4_8x8"};
 }  // namespace
 
 TEST_CASE("the robot is continuous through every deploy and stow: no frame step past the caps",
@@ -144,7 +199,7 @@ TEST_CASE("the robot is continuous through every deploy and stow: no frame step 
       // than the slab's centre (<= 0.8 m/s by M25.3b); M26.5b: every layout has the one robot.
       // (hyper4_8x8's two groups hang far apart, so its slabs travel further in the same time:
       // the slab's own peak, and the grip's 0.82 m/s on it, is the rail's, not the robot's.)
-      CHECK(gripSpeed <= (layout->groups.size() > 1 ? .85f : .8f));
+      CHECK(gripSpeed <= .8f);
       CHECK(gripRise <= .5f);
       CHECK(gripAccel <= 1.5f);
       // The empty hand unfolding from the compact dock pose: not a load, so M25.3b's caps
@@ -496,22 +551,10 @@ TEST_CASE("a relayout is carried by the tracking robot: on the floor, below the 
   const auto lab = shippedLab();
   int tracked = 0;
   for (const char* name : {"standard", "cube5", "hyper4"}) {
-    const auto before = rigView(name, false);
-    auto session = app::Session::create(test::loadVariant(name));
-    REQUIRE(session);
-    auto action = app::parseAction((*session)->variant(), std::string_view(name) == "standard"
-                                                              ? "axes rank,file"
-                                                          : std::string_view(name) == "cube5"
-                                                              ? "axes file,level"
-                                                              : "axes file,aeon vertical");
-    REQUIRE(action);
-    REQUIRE((*session)->apply(*action));
-    const auto after = (*session)->placements();
-    const auto from = rigLayout(lab, before);
-    REQUIRE(from);
-    const auto to = rigLayoutAfter(lab, *from, after);
-    REQUIRE(to);
-    const auto move = relayoutOf(lab, *from, before, *to, after);
+    const auto rc = relayoutCase(lab, name);
+    const auto& after = rc.after;
+    const auto& move = rc.move;
+    const auto* to = &rc.to;
     const float metre = kCellsPerMetre * to->xform.labScale;
     for (int i = 0; i <= static_cast<int>((move.lead + move.seconds) * 20); ++i) {
       const auto frame = relayoutFrame(lab, move, after, static_cast<float>(i) / 20, 1);
@@ -522,10 +565,9 @@ TEST_CASE("a relayout is carried by the tracking robot: on the floor, below the 
       for (std::size_t g = 0; g < robots.size(); ++g) {
         const auto s = primarySlab(frame.layout, g);
         const auto& pose = frame.poses[s];
-        // A stack's upper slabs hang from the spine, and a slab hung above the arm's reach
-        // is out of this robot's hands (M26.5b's bracket will hold them): both skipped.
-        if (!pose.tracked || frame.layout.groups[g].slabs.size() != 1 || !robots[g].reachable)
-          continue;
+        // The jaws' slab, whatever the layout's groups: every other slab hangs on a bracket
+        // (checked by the relayout bracket test). A slab out of the arm's reach is skipped.
+        if (!pose.tracked || !robots[g].reachable) continue;
         ++tracked;
         CAPTURE(name, i, g);
         const auto& r = robots[g];
@@ -658,24 +700,11 @@ TEST_CASE("a relayout moves the brackets: every tracked slab stays held, the han
           "[render][rig][robot][bracket]") {
   const auto lab = shippedLab();
   int checked = 0;
-  float peak = 0, peakA = 0;
-  for (const char* name : {"standard", "cube5", "hyper4"}) {
-    const auto before = rigView(name, false);
-    auto session = app::Session::create(test::loadVariant(name));
-    REQUIRE(session);
-    auto action = app::parseAction((*session)->variant(), std::string_view(name) == "standard"
-                                                              ? "axes rank,file"
-                                                          : std::string_view(name) == "cube5"
-                                                              ? "axes file,level"
-                                                              : "axes file,aeon vertical");
-    REQUIRE(action);
-    REQUIRE((*session)->apply(*action));
-    const auto after = (*session)->placements();
-    const auto from = rigLayout(lab, before);
-    REQUIRE(from);
-    const auto to = rigLayoutAfter(lab, *from, after);
-    REQUIRE(to);
-    const auto move = relayoutOf(lab, *from, before, *to, after);
+  float peak = 0, peakA = 0, peakV = 0, reachRel = 0;
+  for (const char* name : kRelayoutVariants) {
+    const auto rc = relayoutCase(lab, name);
+    const auto& after = rc.after;
+    const auto& move = rc.move;
     std::vector<view::Vec3> last, lastV;
     std::vector<bool> haveV, haveLast;
     for (int i = 0; i <= static_cast<int>((move.lead + move.seconds) * 60); ++i) {
@@ -695,7 +724,7 @@ TEST_CASE("a relayout moves the brackets: every tracked slab stays held, the han
       int brackets = 0;
       for (const auto& piece : pieces)
         if (piece.kind == RigPiece::Kind::Bracket) ++brackets;
-      int index = 0;
+      const auto slots = bracketSlots(layout);
       const int count = static_cast<int>(layout.slabs.size()) - 1;
       for (std::size_t s = 0; s < layout.slabs.size(); ++s) {
         if (s == primary) continue;
@@ -704,36 +733,65 @@ TEST_CASE("a relayout moves the brackets: every tracked slab stays held, the han
         const auto tab = view::tabBottom(layout.paths[s].bayQuat,
                                          layout.bayDepth > 0 ? layout.bayDepth : depth, depth,
                                          frame.poses[s], metre);
-        const auto b = view::bracketOf(robot, frame.poses[s], tab, index++, count, metre);
+        const auto b = view::bracketOf(robot, frame.poses[s], tab, slots[s], count, metre);
+        // A layout past the rack's eight bays is no physical game: the range binds the others.
+        if (layout.slabs.size() <= 8)
+          reachRel = std::max(reachRel, b.length / metre);
+        const auto labTab = layout.xform.toLab(tab);
         if (!frame.poses[s].tracked) {
           haveV[s] = false;
           haveLast[s] = true;
-          last[s] = tab;
+          last[s] = labTab;
           continue;
         }
         CAPTURE(name, i, s);
         CHECK(b.attached());
         CHECK(view::length(b.tip - tab) <= .0005f * metre);
         ++checked;
-        const auto v = (tab - last[s]) * (60 / metre);
-        // The relayout's own slab motion (M25.3) is not under M26.8's caps (the jaws' grip in
-        // it was never capped either): the handle is continuous - no frame steps it more than
-        // a slab can travel in a frame at 3 m/s - and its speeds are reported.
+        // In lab metres: the board-to-lab transform eases during a relayout too.
+        const auto v = (labTab - last[s]) * (60 / kCellsPerMetre);
         if (haveLast[s]) {
-          CHECK(view::length(v) <= 3.0f);
           peak = std::max(peak, view::length(v));
+          peakV = std::max(peakV, std::abs(v.z));
         }
         if (haveLast[s] && haveV[s]) peakA = std::max(peakA, view::length(v - lastV[s]) * 60);
         lastV[s] = v;
         haveV[s] = haveLast[s];
         haveLast[s] = true;
-        last[s] = tab;
+        last[s] = labTab;
       }
       if (count > 0 && frame.poses[primary].tracked) CHECK(brackets > 0);
     }
+    // The layout the relayout ends in, at rest: every bracket is within the head's range.
+    if (rc.to.slabs.size() <= 8) {
+      const auto& layout = rc.to;
+      const float metre = kCellsPerMetre * layout.xform.labScale;
+      const auto poses = rigPoses(layout, RigPhase::Rest, 0, 1);
+      const auto primary = primarySlab(layout, 0);
+      const auto robot = view::robotPose(layout.robots[0], poses[primary]);
+      const auto slots = bracketSlots(layout);
+      const int count = static_cast<int>(layout.slabs.size()) - 1;
+      for (std::size_t s = 0; s < layout.slabs.size(); ++s) {
+        if (s == primary) continue;
+        const auto& slab = layout.slabs[s];
+        const float depth = slab.maxY - slab.minY;
+        const auto tab = view::tabBottom(layout.paths[s].bayQuat,
+                                         layout.bayDepth > 0 ? layout.bayDepth : depth, depth,
+                                         poses[s], metre);
+        const auto b = view::bracketOf(robot, poses[s], tab, slots[s], count, metre);
+        CAPTURE(name, s);
+        CHECK(b.attached());
+        CHECK(b.length <= view::kBracketMaxMetres * metre);
+      }
+    }
   }
-  std::printf("RELAYOUT BRACKETS handle peak speed %.2f m/s, peak acceleration %.2f m/s^2\n",
-              static_cast<double>(peak), static_cast<double>(peakA));
+  std::printf("RELAYOUT BRACKETS handle peak speed %.3f m/s, vertical %.3f, acceleration %.3f m/s^2\n",
+              static_cast<double>(peak), static_cast<double>(peakV), static_cast<double>(peakA));
+  std::printf("RELAYOUT BRACKET reach %.3f m\n", static_cast<double>(reachRel));
+  CHECK(reachRel <= view::kBracketMaxMetres);
+  CHECK(peak <= .8f);
+  CHECK(peakV <= .5f);
+  CHECK(peakA <= 1.5f);
   CHECK(checked > 0);
 }
 
@@ -745,43 +803,83 @@ TEST_CASE("the menu's robot and dock are the game's, frame by frame",
     return k == K::Chassis || k == K::Wheel || k == K::Turret || k == K::Link ||
            k == K::Joint || k == K::Gripper;
   };
+  const auto count = [](const std::vector<RigPiece>& v, auto&& pick) {
+    return std::count_if(v.begin(), v.end(), pick);
+  };
+  const auto same = [](const view::Bounds& a, const view::Bounds& b) {
+    return a.minX == Catch::Approx(b.minX).margin(.002) && a.maxX == Catch::Approx(b.maxX).margin(.002) &&
+           a.minY == Catch::Approx(b.minY).margin(.002) && a.maxY == Catch::Approx(b.maxY).margin(.002) &&
+           a.minZ == Catch::Approx(b.minZ).margin(.002) && a.maxZ == Catch::Approx(b.maxZ).margin(.002);
+  };
+  // One frame of a game: exactly one robot, the dock where the menu keeps it, the same
+  // machine and lamps (plus the clamp glow while a slab locks), and no extra dock.
+  const auto compare = [&](const RigLayout& layout, const std::vector<view::SlabPose>& poses,
+                           bool docked, const view::Vec3& firstDock) {
+    REQUIRE(layout.robots.size() == 1);
+    InstanceSet menuSet, set;
+    const auto menu = appendDockedRobot(menuSet, lab, &layout.xform);
+    const auto game = appendRig(set, lab, layout, poses);
+    // The dock is a place in the lab: the same point on every frame, whatever the board does.
+    const auto dock = layout.xform.toLab(layout.robots[0].dock);
+    CHECK(view::length(dock - firstDock) <= 1e-3f);
+    std::vector<RigPiece> a, b;
+    for (const auto& p : menu)
+      if (machine(p.kind)) a.push_back(p);
+    for (const auto& p : game)
+      if (machine(p.kind)) b.push_back(p);
+    REQUIRE(a.size() == b.size());
+    float pulse = 0;
+    for (const auto& pose : poses) pulse = std::max(pulse, pose.clampPulse);
+    // The machine's own lamps (the robot's strip, the dock's lamp, the clamp glow), not a slab's.
+    const auto isLed = [](const RigPiece& p) { return p.kind == K::Led && p.slab < 0; };
+    // The dock's lamp and the robot's strip are always drawn; working lights more of the strip
+    // and a locking slab adds the clamp glow, but nothing is ever missing or a second dock.
+    CHECK(count(game, isLed) >= count(menu, isLed));
+    CHECK(count(game, isLed) <= 2 * count(menu, isLed) + (pulse > 0 ? 1 : 0));
+    if (!docked) return;
+    // Docked, the whole machine and every lamp coincide with the menu's.
+    for (std::size_t i = 0; i < a.size(); ++i) {
+      CAPTURE(i, static_cast<int>(a[i].kind));
+      CHECK(same(a[i].bounds, b[i].bounds));
+    }
+    std::vector<RigPiece> la, lb;
+    for (const auto& p : menu)
+      if (isLed(p)) la.push_back(p);
+    for (const auto& p : game)
+      if (isLed(p)) lb.push_back(p);
+    REQUIRE(la.size() == lb.size());
+    for (std::size_t i = 0; i < la.size(); ++i) CHECK(same(la[i].bounds, lb[i].bounds));
+  };
   for (const auto& [name, shape] : physicalCases(lab)) {
     CAPTURE(name, shape);
     const auto layout = rigLayout(lab, rigView(name, shape));
     REQUIRE(layout);
-    REQUIRE(layout->robots.size() == 1);
-    // The menu's lab, carried by the same board-to-lab transform the game's rig is placed by.
-    InstanceSet menuSet;
-    const auto menu = appendDockedRobot(menuSet, lab, &layout->xform);
-    for (const auto& [phase, age] : {std::pair{RigPhase::Deploy, 0.0f},
-                                     std::pair{RigPhase::Stow, endOf(*layout, RigPhase::Stow)}}) {
-      InstanceSet set;
-      const auto game = appendRig(set, lab, *layout, rigPoses(*layout, phase, age, 1));
-      std::vector<RigPiece> a, b;
-      for (const auto& p : menu)
-        if (machine(p.kind)) a.push_back(p);
-      for (const auto& p : game)
-        if (machine(p.kind)) b.push_back(p);
-      REQUIRE(a.size() == b.size());
-      for (std::size_t i = 0; i < a.size(); ++i) {
-        CAPTURE(i, static_cast<int>(a[i].kind), static_cast<int>(b[i].kind));
-        CHECK(a[i].bounds.minX == Catch::Approx(b[i].bounds.minX).margin(.002));
-        CHECK(a[i].bounds.maxX == Catch::Approx(b[i].bounds.maxX).margin(.002));
-        CHECK(a[i].bounds.minY == Catch::Approx(b[i].bounds.minY).margin(.002));
-        CHECK(a[i].bounds.maxY == Catch::Approx(b[i].bounds.maxY).margin(.002));
-        CHECK(a[i].bounds.minZ == Catch::Approx(b[i].bounds.minZ).margin(.002));
-        CHECK(a[i].bounds.maxZ == Catch::Approx(b[i].bounds.maxZ).margin(.002));
+    const auto firstDock = layout->xform.toLab(layout->robots[0].dock);
+    for (const auto phase : {RigPhase::Deploy, RigPhase::Stow}) {
+      const float end = endOf(*layout, phase);
+      for (float age = 0; age <= end + .5f; age += .1f) {
+        CAPTURE(static_cast<int>(phase), age);
+        compare(*layout, rigPoses(*layout, phase, age, 1),
+                (phase == RigPhase::Deploy && age == 0) || (phase == RigPhase::Stow && age >= end),
+                firstDock);
       }
-      // One dock lamp group in both, and no pad is added by any layout.
-      const auto leds = [](const std::vector<RigPiece>& v) {
-        return std::count_if(v.begin(), v.end(), [](const auto& p) { return p.kind == K::Led; });
-      };
-      CHECK(leds(game) - leds(menu) <= 1);  // the clamp glow only, never a second dock
+    }
+    compare(*layout, rigPoses(*layout, RigPhase::Rest, 0, 1), false, firstDock);
+  }
+  for (const char* name : kRelayoutVariants) {
+    CAPTURE(name);
+    const auto rc = relayoutCase(lab, name);
+    const auto firstDock = rc.from.xform.toLab(rc.from.robots[0].dock);
+    for (float age = 0; age <= rc.move.lead + rc.move.seconds + .1f; age += .1f) {
+      const auto frame = relayoutFrame(lab, rc.move, rc.after, age, 1);
+      if (frame.done) break;
+      CAPTURE(age);
+      compare(frame.layout, frame.poses, false, firstDock);
     }
   }
 }
 
-TEST_CASE("no bracket is above the board's plane or inside the copies' footprint while played",
+TEST_CASE("no bracket rises above the underside of the slab it holds while played",
           "[render][rig][robot][bracket]") {
   const auto lab = shippedLab();
   for (const auto& [name, shape] : physicalCases(lab)) {
@@ -797,8 +895,9 @@ TEST_CASE("no bracket is above the board's plane or inside the copies' footprint
       const auto& pose = rest[static_cast<std::size_t>(piece.slab)];
       CAPTURE(piece.slab);
       // A bracket stays under the underside of the slab it holds (a stack's lower slabs
-      // hold their own plane: the check is against the slab it serves).
-      CHECK(piece.bounds.maxZ <= pose.centre.z - view::kSlabHalfThickness + .02f * metre);
+      // hold their own plane: the check is against the slab it serves). Only a single-slab
+      // board draws ADJ copies, and it has no bracket at all, so nothing crosses a footprint.
+      CHECK(piece.bounds.maxZ <= pose.centre.z - view::kSlabHalfThickness + 1e-4f * metre);
     }
   }
 }
@@ -818,11 +917,12 @@ TEST_CASE("every slab is held at every frame: the jaws, or a bracket of the robo
       std::vector<view::Vec3> last(layout->slabs.size()), lastV(layout->slabs.size());
       std::vector<bool> haveV(layout->slabs.size(), false);
       float reachMax = 0, speed = 0, rise = 0, accel = 0, accelAt = 0;
+
       int accelSlab = -1;
       const int frames = static_cast<int>((endOf(*layout, phase) + .5f) * 60);
       for (int i = 0; i <= frames; ++i) {
         const auto f = frameAt(*layout, phase, static_cast<float>(i) / 60);
-        int index = 0;
+        const auto slots = bracketSlots(*layout);
         for (std::size_t s = 0; s < layout->slabs.size(); ++s) {
           if (s == primary) continue;
           const auto& slab = layout->slabs[s];
@@ -830,8 +930,8 @@ TEST_CASE("every slab is held at every frame: the jaws, or a bracket of the robo
           const auto& path = layout->paths[s];
           const auto tab = view::tabBottom(path.bayQuat, layout->bayDepth > 0 ? layout->bayDepth : depth,
                                            depth, f.poses[s], metre);
-          const auto b = view::bracketOf(f.robots[0], f.poses[s], tab, index++, others, metre);
-          reachMax = std::max(reachMax, view::length(b.tip - b.root) / metre);
+          const auto b = view::bracketOf(f.robots[0], f.poses[s], tab, slots[s], others, metre);
+          reachMax = std::max(reachMax, b.length / metre);
           // From the moment its reach has closed until it is back in its bay, a slab's handle
           // is in its bracket's grasp, to 0.5 mm: nothing is ever free.
           if (f.poses[s].pathTime >= view::kBracketReachEnd) {
@@ -861,13 +961,91 @@ TEST_CASE("every slab is held at every frame: the jaws, or a bracket of the robo
                   static_cast<double>(reachMax), static_cast<double>(speed),
                   static_cast<double>(rise), static_cast<double>(accel), static_cast<double>(accelAt), accelSlab);
       // A rod telescopes, it does not stretch across the room: the head's reach is bounded.
-      CHECK(reachMax <= 4.0f);
+      CHECK(reachMax <= view::kBracketMaxMetres);
       // M25.3b's end-effector caps hold for every bracket's handle too.
       // (A layout of several mast groups, hyper4_8x8's, is allowed 0.86 for the same reason as the grip's.)
-      CHECK(speed <= (layout->groups.size() > 1 ? .86f : .8f));
+      CHECK(speed <= .8f);
       CHECK(rise <= .5f);
       CHECK(accel <= 1.5f);
     }
   }
+}
+TEST_CASE("a bracket never passes through a slab parked in its bay or hung on its mount",
+          "[render][rig][robot][bracket]") {
+  const auto lab = shippedLab();
+  int sampled = 0;
+  for (const auto& [name, shape] : physicalCases(lab)) {
+    const auto layout = rigLayout(lab, rigView(name, shape));
+    REQUIRE(layout);
+    if (layout->slabs.size() < 2) continue;
+    const float metre = kCellsPerMetre * layout->xform.labScale;
+    const auto primary = primarySlab(*layout, 0);
+    const int others = static_cast<int>(layout->slabs.size()) - 1;
+    for (const auto phase : {RigPhase::Rest, RigPhase::Deploy, RigPhase::Stow}) {
+      const float last = phase == RigPhase::Rest ? 0.0f : endOf(*layout, phase) + .1f;
+      for (float age = 0; age <= last; age += .1f) {
+        const auto f = frameAt(*layout, phase, age);
+        const bool still = std::all_of(f.poses.begin(), f.poses.end(),
+                                       [](const view::SlabPose& p) { return p.inBay || p.clamped; });
+        const auto slots = bracketSlots(*layout);
+        std::vector<std::array<std::pair<view::Vec3, view::Vec3>, 4>> held;
+        bool reaching = false;
+        for (std::size_t s = 0; s < layout->slabs.size(); ++s) {
+          if (s == primary) continue;
+          const auto& slab = layout->slabs[s];
+          const float depth = slab.maxY - slab.minY;
+          const float bayD = layout->bayDepth > 0 ? layout->bayDepth : depth;
+          const auto tab = view::tabBottom(layout->paths[s].bayQuat, bayD, depth, f.poses[s], metre);
+          const auto b = view::bracketOf(f.robots[0], f.poses[s], tab, slots[s], others, metre);
+          if (b.reach <= .002f) continue;
+          if (b.reach < 1.0f) reaching = true;
+          const std::array<std::pair<view::Vec3, view::Vec3>, 4> rods{
+              std::pair{b.root, b.out}, std::pair{b.out, b.foot}, std::pair{b.foot, b.head},
+              std::pair{b.head, b.tip}};
+          held.push_back(rods);
+          for (const auto& [from, to] : rods) {
+            const int steps = std::max(1, static_cast<int>(view::length(to - from) / (.004f * metre)));
+            for (int k = 0; k <= steps; ++k) {
+              const auto point = from + (to - from) * (static_cast<float>(k) / static_cast<float>(steps));
+              for (std::size_t o = 0; o < layout->slabs.size(); ++o) {
+                if (o == s) continue;
+                const auto& other = layout->slabs[o];
+                const auto& pose = f.poses[o];
+                // Parked in its bay or hung on its mount: a slab at rest is a fixed obstacle. (In
+                // flight a neighbour tilts through the stack's gap with its own path: not swept.)
+                if (!pose.inBay && !pose.clamped) continue;
+                const float width = other.maxX - other.minX, od = other.maxY - other.minY;
+                const float bayW = layout->bayWidth > 0 ? layout->bayWidth : width;
+                const float bayDo = layout->bayDepth > 0 ? layout->bayDepth : od;
+                const float w0 = std::abs(layout->paths[o].bayQuat[3]);
+                const float g = w0 >= 1 ? 1.0f
+                                        : std::clamp((std::abs(pose.quat[3]) - w0) / (1 - w0), 0.f, 1.f);
+                const std::array<float, 4> inverse{-pose.quat[0], -pose.quat[1], -pose.quat[2], pose.quat[3]};
+                const auto local = rotate(inverse, point - pose.centre);
+                const bool inside = std::abs(local.x) < std::lerp(bayW, width, g) * .5f &&
+                                    std::abs(local.y) < std::lerp(bayDo, od, g) * .5f &&
+                                    std::abs(local.z) < view::kSlabHalfThickness;
+                CAPTURE(name, shape, static_cast<int>(phase), age, s, o, k);
+                CHECK_FALSE(inside);
+              }
+              ++sampled;
+            }
+          }
+        }
+        // Two brackets never touch while every slab is still (parked or hung): their rods
+        // (1.5 cm thick) stay a rod's width apart, in a layout of one mast group. (In flight the
+        // reaching rods of one load cross each other for moments, and a layout of several groups
+        // fans its rods out to places a plan view crosses: both are in the Status.)
+        for (std::size_t i = 0; i < held.size() && still && !reaching && layout->groups.size() == 1; ++i)
+          for (std::size_t j = i + 1; j < held.size(); ++j)
+            for (const auto& [a0, a1] : held[i])
+              for (const auto& [b0, b1] : held[j]) {
+                CAPTURE(name, shape, static_cast<int>(phase), age, i, j);
+                CHECK(segmentDistance(a0, a1, b0, b1) >= .014f * metre);
+              }
+      }
+    }
+  }
+  CHECK(sampled > 0);
 }
 #endif

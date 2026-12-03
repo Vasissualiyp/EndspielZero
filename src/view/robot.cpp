@@ -13,8 +13,6 @@ constexpr double D(float v) noexcept { return static_cast<double>(v); }
 constexpr float F(double v) noexcept { return static_cast<float>(v); }
 /// How far the chassis stands off to one side of the line from the arm to the grip.
 constexpr double kLateralMax = 0.28;
-/// How far behind the rack front the dock is, when a robot has its own.
-constexpr double kDockRetreat = 0.25;
 /// The docked pose of the wrist, metres in the chassis' frame (forward, left, above the
 /// floor): the arm folded in a Z over the chassis - the upper arm forward and a little down,
 /// the forearm back up to a hand held just above the shoulder - so the whole machine stands
@@ -168,12 +166,45 @@ Bracket bracketOf(const RobotPose& robot, const SlabPose& slab, const Vec3& tab,
   Bracket b;
   b.root = bracketRoot(robot, index, count, metre);
   b.reach = bracketReach(slab.pathTime, slab.tracked);
-  b.tip = b.reach >= 1.0f ? tab : b.root + (tab - b.root) * b.reach;
   // Low under the gripper to a point behind the handle (along the slab's own +y), up there to
-  // the handle's height, then in to the handle: it never climbs through a slab.
-  const Vec3 behind = qrot(slab.quat, {0, kBracketBehindMetres * metre, 0});
-  b.foot = {b.tip.x + behind.x, b.tip.y + behind.y, b.root.z};
-  b.head = {b.tip.x + behind.x, b.tip.y + behind.y, b.tip.z};
+  // the handle's height, then in to the handle: it never climbs through a slab. The rod runs
+  // along this route as it reaches (its tip is the point `reach` of the way along it), so a
+  // half-reached rod is still on the route, never cutting across the slabs between.
+  // Each rod keeps to its own lane (the clip's offset across the palm), so the climbs of a
+  // stack, which stand at one place, run side by side instead of through each other.
+  const float pitch = count > 1 ? std::min(kBracketPitch, 0.10f / static_cast<float>(count - 1)) : 0.0f;
+  const float lane = (static_cast<float>(index) - static_cast<float>(count - 1) * .5f) * pitch;
+  const Vec3 behind = qrot(slab.quat, {lane * metre, kBracketBehindMetres * metre, 0});
+  const Vec3 f{tab.x + behind.x, tab.y + behind.y, b.root.z};
+  const Vec3 h{f.x, f.y, tab.z};
+  // First straight out from the clip, away from the primary slab's back edge that the palm
+  // holds, so the low run never grazes it.
+  const Vec3 o = b.root + qrot(slab.quat, {0, kBracketBehindMetres * metre, 0});
+  const std::array<Vec3, 5> route{b.root, o, f, h, tab};
+  float run[4];
+  float total = 0;
+  for (int i = 0; i < 4; ++i) total += run[i] = view::length(route[static_cast<std::size_t>(i) + 1] - route[static_cast<std::size_t>(i)]);
+  float at = std::min(b.reach, 1.0f) * total;
+  b.length = at;
+  std::array<Vec3, 4> point{b.root, b.root, b.root, b.root};  // out, foot, head, tip
+  Vec3 tip = b.root;
+  for (int i = 0; i < 4; ++i) {
+    const auto& from = route[static_cast<std::size_t>(i)];
+    const auto& to = route[static_cast<std::size_t>(i) + 1];
+    const float take = run[i] > 1e-6f ? std::clamp(at / run[i], 0.0f, 1.0f) : 1.0f;
+    tip = from + (to - from) * take;
+    point[static_cast<std::size_t>(i)] = tip;
+    at = std::max(0.0f, at - run[i]);
+    if (take < 1.0f) {
+      for (int k = i + 1; k < 4; ++k) point[static_cast<std::size_t>(k)] = tip;
+      break;
+    }
+  }
+  if (b.reach >= 1.0f) tip = tab;
+  b.out = point[0];
+  b.foot = point[1];
+  b.head = point[2];
+  b.tip = tip;
   return b;
 }
 
@@ -226,7 +257,7 @@ ArmSolution solveArm(const Vec3& chassis, float heading, const Vec3& wrist,
 }
 
 RobotPlan planRobot(const SlabPathSpec& path, const Vec3& dock, float dockHeading,
-                    float bayDepth, float depth, float metre, bool ownDock) {
+                    float bayDepth, float depth, float metre) {
   RobotPlan plan;
   plan.metre = metre;
   plan.dock = {dock.x, dock.y, path.floorZ};
@@ -252,11 +283,6 @@ RobotPlan planRobot(const SlabPathSpec& path, const Vec3& dock, float dockHeadin
                                 kLateralMax * D(metre));
   const P2 f = ahead + perp * lat;
   plan.front = {F(f.x), F(f.y), path.floorZ};
-  if (ownDock) {
-    const P2 d = f - s * (kDockRetreat * D(metre));
-    plan.dock = {F(d.x), F(d.y), path.floorZ};
-    plan.dockHeading = F(std::atan2(-s.y, -s.x));
-  }
   plan.slideEnd = {F(f.x + slide.x), F(f.y + slide.y), path.floorZ};
   // The play position: behind the back edge, facing the board.
   const Vec3 gp = path.hangCentre + gripLocal(depth, metre);

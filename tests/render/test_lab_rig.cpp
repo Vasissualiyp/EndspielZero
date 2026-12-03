@@ -60,13 +60,20 @@ bool machine(RigPiece::Kind k) {
          k == K::Back || k == K::TBar || k == K::Bracket;
 }
 bool joint(const RigPiece& a, const RigPiece& b) {
-  // A bracket's collar closes on its own slab's handle, whichever group the slab is in.
   using K = RigPiece::Kind;
-  const auto holds = [](const RigPiece& x, const RigPiece& y) {
-    return x.kind == K::Bracket && (y.kind == K::Tab || y.kind == K::Back) && x.slab == y.slab;
-  };
-  if (holds(a, b) || holds(b, a))
-    return true;
+  // A bracket touches only what it is bolted to: its own slab's handle and back (whichever
+  // group the slab is in), its own other segments, and the robot's gripper (its clip is on the
+  // palm). Another slab's back, another bracket, the arm and the chassis are all obstacles.
+  if (a.kind == K::Bracket || b.kind == K::Bracket) {
+    const auto& br = a.kind == K::Bracket ? a : b;
+    const auto& other = a.kind == K::Bracket ? b : a;
+    // Two brackets' bounding boxes overlap whenever their diagonal runs cross in plan at
+    // different heights: their true separation is measured on the rods themselves, in
+    // test_robot.cpp ("a bracket never passes through ...").
+    if (other.kind == K::Bracket) return true;
+    if (other.kind == K::Tab || other.kind == K::Back) return other.slab == br.slab;
+    return other.kind == K::Gripper;
+  }
   if (a.group != b.group || a.group < 0) return false;
   return machine(a.kind) && machine(b.kind);
 }

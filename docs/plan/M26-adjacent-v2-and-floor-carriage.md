@@ -944,3 +944,51 @@ slab's handle in the rack, the stack rides on one robot and the stow ends back o
 reads as a comb of rods, not a cage. In the relayout the single robot moves the slabs and the brackets are
 small at that scale; in torus3d's stack the magenta bridge beam runs bottom to top. Weak: the rods pass in
 front of the rack slabs' faces while reaching; relayout brackets are hard to see at sheet scale.
+
+
+**Review fixes (round 1), 2026-12-03.**
+- *Speed caps (review 1) - fixed, nothing loosened.* The 2.04 m/s / 8.84 m/s^2 relayout figures were a
+  measurement artefact (board-space differences divided by the current metre while `relayoutFrame` eases the
+  transform): measured in lab metres (`xform.toLab`) a relayout's bracket handles peak at **0.350 m/s,
+  0.202 m/s vertical, 1.241 m/s^2**, and the relayout test now asserts 0.8 / 0.5 / 1.5. The hyper4_8x8 deploy/stow
+  handle peak (0.854) was real: the face-up tilt coincided with the rail's speed peak. The tilt now runs
+  `kSlabTiltStart` 3.45 s to `kSlabTiltEnd` 5.00 s (was 2.90 to 4.70 originally): handles peak **0.794 m/s, 1.374 m/s^2**,
+  the grip 0.769 m/s; the `.85f`/`.86f` allowances are gone (`.8f` everywhere). The tilt must end before the rail's
+  acceleration changes sign (about 5.1 s) or the swing test ("first lean is backwards") fails, which is why it is not later.
+- *Brackets (review 2) - model recorded, partly a deviation.* Slab motion is still the authored per-slab path
+  (deploy, stow, relayout); the head does not plan it. What changed: a bracket now follows a real route
+  (clip -> 5 cm straight out -> low run -> climb behind the handle -> in to the handle) and its tip is the point
+  `reach` of the way along that route, so a half-reached rod never cuts across the slabs in the rack (the old
+  chord did: it pierced the primary slab). Clips are assigned by hang height (`render::bracketSlots`: tallest
+  outermost, alternating sides) so a stack's climbs run side by side instead of through one another. The length
+  cap is `view::kBracketMaxMetres` = **1.6 m** (route length, a three-section telescope), asserted every frame of
+  every physical variant's deploy/stow (longest **1.02 m**, hyper4_8x8), every relayout frame of standard/cube5/hyper4/hyper4_8x8
+  (layouts of up to 8 slabs; longest **1.58 m**, cube5 stack -> row) and each relayout's end layout. The review's
+  "<= 0.8 m" example was not reached: a row of five slabs is 2.6 m wide and one head cannot hold it within 0.8 m
+  without redesigning the relayout (moving the head); this is the honest remaining gap. "Relayouts move the brackets"
+  means the brackets stay attached to the slabs the relayout moves, not that the head plans the motion.
+- *Clearance (review 5).* `test_lab_rig.cpp` `joint()`: a bracket may touch only its own slab's Tab/Back and the
+  robot's Gripper (bracket-vs-bracket boxes are exempt only because the AABB of a diagonal rod overlaps without touching;
+  their true distance is tested on the rods). New case "a bracket never passes through a slab parked in its bay or hung on
+  its mount": every rod sampled every 4 mm at Rest and every 0.1 s of every physical variant's deploy and stow against
+  every other slab's body, and rods stay a rod's width (1.4 cm) apart in settled one-group layouts. The test found the
+  graze of the primary slab's corner (fixed by the first 5 cm leg) and brackets crossing parked plates (fixed by the
+  route). **Not covered, known:** a slab mid-flight is not swept (its neighbour tilts through the stack's gap on its own
+  path; the climb of a stack's brackets can touch a tilted neighbour's back corner at tilt-time), reaching rods of one load
+  cross each other for moments during the 0.8 s reach window, and a multi-group layout (hyper4_8x8) fans its rods to
+  places where two low runs cross in plan at one height.
+- *Minor (review 6).* The footprint test is renamed ("no bracket rises above the underside ...", tolerance 0.02 m -> 0.1 mm;
+  a bracket exists only on multi-slab boards, which draw no ADJ copies). "Menu robot and dock are the game's" now runs on every
+  0.1 s of deploy, stow, Rest and every relayout frame: exactly one robot, the dock a fixed lab point, machine piece counts equal,
+  the dock lamp and strip drawn, and bounds identical when docked. The relayout robot test no longer skips multi-slab groups.
+  `planRobot`'s dead `ownDock` argument (and `kDockRetreat`) are removed.
+- *Lab-off identity and perf (review 4).* Lab-off captures of standard, torus, torus (after a click), cube5, hyper4 and the
+  menu at 3 s are byte-identical (`cmp`) between 8f9618a and this tree (the 8f9618a~1 comparison was not run). The lab-on menu
+  frame changed on purpose in 8f9618a (the docked robot's palm turned). M24.8 perf (lavapipe 1280x720, 30 frames, shared host):
+  lab menu **82.9 ms**, hyper4_8x8 5 s into its deploy **151 ms**, cube5 8 s **121 ms**.
+- *Sheets*, all looked at, in `out/m26.5b-fix/`: `cube5-deploy-game`, `cube5-stow-game`, `standard-deploy-game`, `standard-stow-game`,
+  `hyper4_8x8-deploy-game`, `hyper4_8x8-stow-game` (0.25 s steps, game station), `cube5-deploy-library` (library-side camera; the
+  camera sits in the dark room and shows little), `cube5-handoff-close` (the comb of rods reaching into the rack slots and the slabs
+  coming out), `hbehind` (hyper4_8x8 from below: group 0 held by vertical rods, group 1 by long low rods), `relayout-close` (cube5 stack
+  -> row: thin rods run to the far slabs, long but within the cap). I did not take a separate hyper4_8x8 stow close-up.
+- Gates: `tools/precommit.sh` printed `precommit: OK`; `[render],[app],[view]`: **868 cases / 20,564,313 assertions pass**; `ctest -L gui`: **63/63 passed** (679 s, serial).
