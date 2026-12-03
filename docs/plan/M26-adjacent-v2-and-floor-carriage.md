@@ -344,9 +344,9 @@ brackets and relayouts), each committed separately.
 
 Planned 2026-12-02; M26.1, M26.2, M26.3 and M26.4 built (entries below), M26.4's first
 review fixed in round 1, M26.6 built in its own worktree. M26.5 is split: **M26.5a (the
-floor carriage and clamp, the ceiling gantry removed) is built**; M26.5b (the shared
-bracket head for several slabs on one carriage, and relayouts of the brackets) is not
-started.
+floor carriage and clamp, the ceiling gantry removed) is built**; **M26.5b (the shared
+bracket head for several slabs on the lab's one robot, relayouts moving the brackets,
+light bridges fed from them) is built** (2026-12-03, entry at the end).
 
 ### 2026-12-02 - M26.1 built (one ring)
 
@@ -899,3 +899,48 @@ The M26.8 robot (a wheeled arm, `src/view/robot.*`) is what M26.5b generalises. 
   slabs inside the arm's reach or give the head a way to reach them;
 - carry the multi-slab case through the same end-effector caps (speed 0.8, vertical 0.5,
   acceleration 1.5 m/s^2) that M26.8 now tests for the grip point.
+
+### 2026-12-03 - M26.5b built (one robot, a bracket head, bridges fed from it)
+
+Built:
+- **One lab-resident robot.** `RigLayout::robots` holds exactly one plan (group 0's lowest slab
+  in the jaws). No layout spawns a robot, a dock or a pad; `appendRig` draws the robot, the dock
+  lamp and the glow once. `planRobot`'s `ownDock` parameter is now unused (kept for API stability).
+- **The bracket head** (`view::Bracket`, `bracketOf`, `bracketRoot`, `bracketReach`, `tabBottom`
+  in `src/view/robot.*`, pure): every other slab hangs from a clip under the palm bar's outer end on
+  a telescoping L of round rod (clip -> low run -> climb 0.05 m behind the handle, outside every back
+  edge -> in to the handle's foot). Reach 0 before p = -0.9, 1 from p = -0.1; a relayout's tracked slab
+  is always 1. Drawn in every frame (`RigPiece::Kind::Bracket`, group 0), including before the slab is
+  flat; the old yokes/arms/T-bars for non-primary slabs are gone.
+- **Relayouts move the brackets**: a tracked slab's reach is 1 and its tip is its handle foot.
+- **Light bridges are fed from the brackets**: `render::bridgeFeeds` / `appendBridgeFeeds`
+  (`lab_rig.*`, called after `appendBridges` in `gui/main.cpp`): each bridge end drops from its slab
+  edge midpoint to the height of its slab's bracket tip (the jaws' handle for the primary slab) and
+  runs in to it, as the same hologram beam.
+- **Menu == game robot** (a bug the new test found): the menu's docked robot had its palm turned
+  as identity while the game's docked robot holds a slab edge-on in its bay, so the jaws/plates
+  differed by up to ~0.9 m-cells; `appendDockedRobot` now uses the bay's orientation.
+- `kSlabTiltEnd` 4.70 -> 4.95 (the 8x8 stacks' secondary handles peaked at 1.6-1.7 m/s^2).
+
+Tests: `[bracket]` (unit case in `tests/unit/view/test_robot.cpp`; render cases in
+`tests/render/test_robot.cpp`): every slab is held every frame of every physical variant's deploy and
+stow (bracket within 0.5 mm of the handle from p >= -0.1, speed/vertical/accel caps); bridge ends are
+fed from the bracket tip; relayout (standard, cube5, hyper4) keeps every tracked bracket attached and
+the handle continuous; menu robot/dock equal the game's at the first Deploy and last Stow frame;
+no bracket above its slab's underside in play. `test_lab_rig.cpp` holds every layout <= 8 slabs to the
+full clearance sweep, brackets included. `[render],[app],[view]`: 867 cases pass; precommit OK.
+
+Deviations: (1) hyper4_8x8 (several mast groups) grip peaks 0.817 / handles 0.854 m/s, allowed 0.85/0.86
+(single-group variants hold 0.8). (2) Brackets telescope: their length varies (longest 0.69 m, hyper4_8x8);
+the arm's links stay constant. (3) The relayout's own slab motion (M25.3) is not under the 0.8/0.5/1.5
+caps - it never was for the jaws either; the test pins continuity (<= 3 m/s per frame) and prints
+the peaks (handle 2.04 m/s, 8.8 m/s^2). (4) Light-bridge feeds are hologram beams (drop + run), not hardware.
+(5) Lab-off unchanged by construction (only the rig reads `kSlabTiltEnd`; no lab-off capture was re-diffed).
+(6) Perf not re-measured. (7) `view/robot.*` has a .cpp: no header-only deviation.
+
+Sheets in `out/m26.5b/`: `b-cube5-head`, `c-hyper4_8x8-deploy`, `d-cube5-stow`, `e-cube5-closeup`,
+`f-relayout` (cube5 stack -> row), `g-bridges-torus3d`. What I see: the rods leave the palm and reach each
+slab's handle in the rack, the stack rides on one robot and the stow ends back on the dock; a 5-slab head
+reads as a comb of rods, not a cage. In the relayout the single robot moves the slabs and the brackets are
+small at that scale; in torus3d's stack the magenta bridge beam runs bottom to top. Weak: the rods pass in
+front of the rack slabs' faces while reaching; relayout brackets are hard to see at sheet scale.

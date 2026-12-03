@@ -276,22 +276,18 @@ std::optional<RigLayout> build(const LabScene& lab,
       path.labScale = x.labScale;
     }
   }
-  // M26.8: one robot per mast group, holding the group's lowest slab.
+  // M26.5b: the lab has one robot, on its one dock, and it holds the whole layout: the
+  // first group's lowest slab in its jaws, every other slab on a bracket of its head. No
+  // layout spawns a robot, a dock or a pad.
   out.robots.clear();
-  const float metre = kCellsPerMetre * x.labScale;
-  for (std::uint32_t g = 0; g < out.groups.size(); ++g) {
-    const auto primary = out.groups[g].slabs.back();
+  if (!out.groups.empty()) {
+    const float metre = kCellsPerMetre * x.labScale;
+    const auto primary = out.groups[0].slabs.back();
     const auto& slab = out.slabs[primary];
     const float depth = slab.maxY - slab.minY;
-    // The first robot docks on the lab's pad; the others (a layout of several mast groups,
-    // M26.5b's to gather on one carriage) have their own beside the rack front.
     out.robots.push_back(view::planRobot(out.paths[primary], dockOf(lab, x),
                                          dockHeadingOf(lab),
-                                         out.bayDepth > 0 ? out.bayDepth : depth, depth, metre,
-                                         g > 0));
-    // A dock of its own stays inside the room, a chassis' length from the wall.
-    if (g > 0)
-      out.robots.back().dock.x = std::min(out.robots.back().dock.x, out.room.maxX - .4f * metre);
+                                         out.bayDepth > 0 ? out.bayDepth : depth, depth, metre));
   }
   return out;
 }
@@ -418,7 +414,7 @@ std::vector<view::SlabPose> rigPoses(const RigLayout& layout, RigPhase phase, fl
 std::vector<view::RobotPose> rigRobots(const RigLayout& layout,
                                        const std::vector<view::SlabPose>& poses) {
   std::vector<view::RobotPose> out;
-  out.reserve(layout.groups.size());
+  out.reserve(layout.robots.size());
   for (std::size_t g = 0; g < layout.groups.size() && g < layout.robots.size(); ++g)
     out.push_back(view::robotPose(layout.robots[g], poses[primarySlab(layout, g)]));
   return out;
@@ -448,56 +444,66 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
   };
   const auto& x = layout.xform;
   const float metre = kCellsPerMetre * x.labScale;
+  // M26.5b: the lab's one robot (group 0's lowest slab in its jaws) carries the whole layout:
+  // every other slab hangs on a bracket of its head. Always drawn: docked and powered down
+  // when it has no game to carry, moving along the slab's own path otherwise (`rigRobots`).
+  const bool hasRobot = !layout.robots.empty() && !layout.groups.empty();
+  const std::size_t primary = hasRobot ? primarySlab(layout, 0) : layout.slabs.size();
+  view::RobotPose robot;
+  if (hasRobot) {
+    robot = view::robotPose(layout.robots[0], poses[primary]);
+    const auto parts = appendRobot(set, lab, robot, x.labScale, 0);
+    pieces.insert(pieces.end(), parts.begin(), parts.end());
+    const auto light = appendDockLight(set, lab, layout.robots[0].dock,
+                                       layout.robots[0].dockHeading, x.labScale, robot.power, 0);
+    pieces.insert(pieces.end(), light.begin(), light.end());
+    float pulse = 0;
+    for (const auto& pose : poses) pulse = std::max(pulse, pose.clampPulse);
+    if (pulse > 0)
+      add(RigPiece::Kind::Led, 0, -1, "rig.clamp.glow",
+          robot.grip + view::Vec3{0, 0, -.03f * metre}, kIdentity, {1, 1, 1}, pulse);
+  }
+  int bracketIndex = 0;
+  const int bracketCount = static_cast<int>(layout.slabs.size()) - (hasRobot ? 1 : 0);
   for (std::size_t g = 0; g < layout.groups.size(); ++g) {
     const auto& group = layout.groups[g];
     const int gi = static_cast<int>(g);
-    const auto primary = primarySlab(layout, g);
-    // M26.8: the robot. Always drawn: docked and powered down when it has no game to carry,
-    // moving along the slab's own path otherwise (`rigRobots`).
-    view::RobotPose robot;
-    if (g < layout.robots.size()) {
-      robot = view::robotPose(layout.robots[g], poses[primary]);
-      const auto parts = appendRobot(set, lab, robot, x.labScale, gi);
-      pieces.insert(pieces.end(), parts.begin(), parts.end());
-      // A group beyond the lab's own dock has its own pad (the first's is a lab part).
-      const auto dock = layout.robots[g].dock;
-      if (g > 0) {
-        const auto pad = appendDockPad(set, lab, dock, layout.robots[g].dockHeading,
-                                       x.labScale, gi);
-        pieces.insert(pieces.end(), pad.begin(), pad.end());
-      }
-      const auto light = appendDockLight(set, lab, dock, layout.robots[g].dockHeading,
-                                         x.labScale, robot.power, gi);
-      pieces.insert(pieces.end(), light.begin(), light.end());
-    }
-    float pulse = 0;
-    for (const auto s : group.slabs) pulse = std::max(pulse, poses[s].clampPulse);
-    if (pulse > 0 && g < layout.robots.size())
-      add(RigPiece::Kind::Led, gi, -1, "rig.clamp.glow",
-          robot.grip + view::Vec3{0, 0, -.03f * metre}, kIdentity, {1, 1, 1}, pulse);
     for (const auto s : group.slabs) {
       const auto& pose = poses[s];
-      if (pose.inBay) continue;
       const int si = static_cast<int>(s);
       const auto& slab = layout.slabs[s];
       const auto& path = layout.paths[s];
       const float width = slab.maxX - slab.minX, depth = slab.maxY - slab.minY;
+      const float bayW = layout.bayWidth > 0 ? layout.bayWidth : width;
+      const float bayD = layout.bayDepth > 0 ? layout.bayDepth : depth;
+      // A slab other than the jaws' hangs on its bracket: from its clip on the palm, along
+      // a low rod, up behind its back edge, in to the foot of its handle (which it closes on once reached).
+      if (hasRobot && s != primary) {
+        const auto tab = view::tabBottom(path.bayQuat, bayD, depth, pose, metre);
+        const auto b = view::bracketOf(robot, pose, tab, bracketIndex++, bracketCount, metre);
+        if (b.reach > 0.002f) {
+          bar3(RigPiece::Kind::Bracket, 0, si, b.root, b.foot, kBracketSection);
+          bar3(RigPiece::Kind::Bracket, 0, si, b.foot, b.head, kBracketSection);
+          bar3(RigPiece::Kind::Bracket, 0, si, b.head, b.tip, kBracketSection);
+          bar3(RigPiece::Kind::Bracket, 0, si, b.tip,
+               b.tip + view::Vec3{0, 0, .02f * metre}, kBracketCollar);
+        }
+      }
+      if (pose.inBay) continue;
       // How far from edge-on to face-up: the back grows from the bay's size with it, as
       // the board it carries does (carryBoard).
       const float w0 = std::abs(path.bayQuat[3]);
       const float f =
           w0 >= 1 ? 1.0f : std::clamp((std::abs(pose.quat[3]) - w0) / (1 - w0), 0.f, 1.f);
       const float backSize = 0.44f * kCellsPerMetre;
-      const float bayW = layout.bayWidth > 0 ? layout.bayWidth : width;
-      const float bayD = layout.bayDepth > 0 ? layout.bayDepth : depth;
       if (backFade > 0)
         add(RigPiece::Kind::Back, gi, si, "rig.slab.back",
             pose.centre + rotate(pose.quat, {0, 0, -kBodyHalf}), pose.quat,
             {std::lerp(bayW, width, f) / backSize, std::lerp(bayD, depth, f) / backSize,
              1},
             1, backFade);
-      // The slab's handle: a tab under its back edge, which the jaws close on.
-      if (s == primary && g < layout.robots.size()) {
+      // The slab's handle: a tab under its back edge, which the jaws or its bracket close on.
+      if (hasRobot) {
         const view::Vec3 tab = pose.centre + rotate(pose.quat,
                                 view::gripLocal(std::lerp(bayD, depth, f), metre) +
                                     view::Vec3{0, 0, -.5f * view::kRobotTabDrop * metre});
@@ -506,48 +512,15 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
              view::kRobotTabWidth * x.labScale / lab.part("rig.robot.tab")->size[1],
              view::kRobotTabDrop * x.labScale / lab.part("rig.robot.tab")->size[2]});
       }
-      // Face-up, give or take the few degrees it rocks on its yoke (M25.3).
-      if (pose.quat[3] > .999f) {
-        // The yoke runs under the slab from its boss: for the slab the robot holds, to the
-        // mount plate at its back edge; for the others of a stack, to their arm on the
-        // spine (and on a rack a T-bar joins the arm to the column at the yoke's height).
+      // The jaws' slab sits on its mount plates; a yoke runs from its boss under the slab to
+      // the plate at its back edge.
+      if (s == primary && pose.quat[3] > .999f) {
         const float yokeZ = pose.centre.z - path.yokeBelow;
-        if (s == primary && g < layout.robots.size()) {
-          const auto inboard = pose.centre + rotate(pose.quat,
-              view::Vec3{0, std::lerp(bayD, depth, f) * .5f - (view::kRobotTabInset + .085f) * metre, 0});
-          bar3(RigPiece::Kind::Yoke, gi, si, {pose.centre.x, pose.centre.y, yokeZ},
-               {inboard.x, inboard.y, yokeZ}, 1);
-        } else {
-          const auto& arm = layout.arm[s];
-          const view::Vec3 armAt{
-              pose.centre.x + path.mastOffset.x + arm.x - group.mastFoot.x,
-              pose.centre.y + path.mastOffset.y + arm.y - group.mastFoot.y, yokeZ};
-          bar3(RigPiece::Kind::Yoke, gi, si, {pose.centre.x, pose.centre.y, yokeZ}, armAt, 1);
-          if (group.rack()) {
-            const view::Vec3 mast{pose.centre.x + path.mastOffset.x,
-                                  pose.centre.y + path.mastOffset.y, yokeZ};
-            const view::Vec3 spine{mast.x, armAt.y, yokeZ};
-            bar3(RigPiece::Kind::TBar, gi, si, armAt, spine, kTBarSection);
-            bar3(RigPiece::Kind::TBar, gi, si, spine, mast, kTBarSection);
-          }
-        }
+        const auto inboard = pose.centre + rotate(pose.quat,
+            view::Vec3{0, std::lerp(bayD, depth, f) * .5f - (view::kRobotTabInset + .085f) * metre, 0});
+        bar3(RigPiece::Kind::Yoke, gi, si, {pose.centre.x, pose.centre.y, yokeZ},
+             {inboard.x, inboard.y, yokeZ}, 1);
       }
-    }
-    // A stack: a spine up from the gripper's brace to the highest slab's yoke, so the slabs
-    // above the held one hang from the same machine (M26.5b adds the shared bracket head).
-    if (group.slabs.size() > 1 && poses[primary].quat[3] > .999f &&
-        g < layout.robots.size()) {
-      const auto& pp = layout.paths[primary];
-      const view::Vec3 mast{poses[primary].centre.x + pp.mastOffset.x,
-                            poses[primary].centre.y + pp.mastOffset.y, 0};
-      const float bottom = poses[primary].centre.z - pp.yokeBelow;
-      float top = bottom;
-      for (const auto s : group.slabs)
-        top = std::max(top, poses[s].centre.z - layout.paths[s].yokeBelow);
-      bar3(RigPiece::Kind::Yoke, gi, static_cast<int>(primary), {mast.x, mast.y, bottom},
-           {mast.x, mast.y, top}, 1.2f);
-      bar3(RigPiece::Kind::Yoke, gi, static_cast<int>(primary),
-           {poses[primary].centre.x, mast.y, bottom}, {mast.x, mast.y, bottom}, 1);
     }
   }
   return pieces;
@@ -566,7 +539,12 @@ std::vector<RigPiece> appendDockedRobot(InstanceSet& set, const LabScene& lab,
   plan.floorZ = plan.dock.z;
   view::SlabPose docked;
   docked.pathTime = -view::kRobotApproachSeconds - 1;
-  docked.quat = kIdentity;
+  // The palm is turned by the slab it would hold: the docked game robot holds its slab edge-on
+  // in its bay, so the menu's docked robot has the same hand (menu and game agree frame by frame).
+  const auto* bayPart = lab.part(bayName(lab, 0));
+  docked.quat = bayPart ? quatFromYawPitchRoll(radians(bayPart->rot[0]), radians(bayPart->rot[1]),
+                                               radians(bayPart->rot[2]))
+                        : kIdentity;
   const auto robot = view::robotPose(plan, docked);
   pieces = appendRobot(set, lab, robot, x.labScale, 0);
   const auto light = appendDockLight(set, lab, plan.dock, plan.dockHeading, x.labScale,
@@ -861,13 +839,6 @@ RelayoutFrame relayoutFrame(const LabScene& lab, const Relayout& move,
     f.layout.bay.push_back(move.from.bay[o]);
     f.layout.slabGroup.push_back(static_cast<std::uint32_t>(f.layout.groups.size() - 1));
     f.layout.groupSlot.push_back(0);
-    // Its robot follows it home; only the floor and the scale matter to a tracking robot.
-    view::RobotPlan plan;
-    plan.metre = kCellsPerMetre * xform.labScale;
-    plan.floorZ = f.layout.floorZ;
-    plan.dock = {path.hangCentre.x, path.hangCentre.y, f.layout.floorZ};
-    plan.play = plan.dock;
-    f.layout.robots.push_back(plan);
     pose.tracked = true;
     f.poses.push_back(pose);
   }
@@ -1019,6 +990,71 @@ std::size_t appendBridges(InstanceSet& set, const std::vector<view::LightBridge>
       core.color[3] = 1.0f;
       core.material = shaderMaterial(view::Material::Glow, Cut::Plank, 0.0f);
       bars.push_back(core);
+    }
+  }
+  return insertLabCylinders(set, bars);
+}
+
+std::vector<BridgeFeed> bridgeFeeds(const RigLayout& layout,
+                                    const std::vector<view::SlabPose>& poses,
+                                    const std::vector<view::LightBridge>& bridges) {
+  std::vector<BridgeFeed> out;
+  if (layout.robots.empty() || layout.groups.empty() || poses.size() < layout.slabs.size())
+    return out;
+  const float metre = kCellsPerMetre * layout.xform.labScale;
+  const std::size_t primary = primarySlab(layout, 0);
+  const auto robot = view::robotPose(layout.robots[0], poses[primary]);
+  // The tip of each slab's bracket (the foot of its handle for the jaws' slab), in the order
+  // `appendRig` hangs them.
+  std::vector<view::Vec3> tip(layout.slabs.size());
+  int index = 0;
+  const int count = static_cast<int>(layout.slabs.size()) - 1;
+  for (const auto& group : layout.groups) {
+    for (const auto s : group.slabs) {
+      const auto& slab = layout.slabs[s];
+      const auto& path = layout.paths[s];
+      const float depth = slab.maxY - slab.minY;
+      const float bayD = layout.bayDepth > 0 ? layout.bayDepth : depth;
+      const auto tab = view::tabBottom(path.bayQuat, bayD, depth, poses[s], metre);
+      tip[s] = s == primary
+                   ? tab
+                   : view::bracketOf(robot, poses[s], tab, index++, count, metre).tip;
+    }
+  }
+  for (const auto& b : bridges) {
+    for (int end = 0; end < 2; ++end) {
+      const auto slab = end == 0 ? b.slabA : b.slabB;
+      if (slab >= tip.size()) continue;
+      const auto edge = end == 0 ? b.a : b.b;
+      BridgeFeed f;
+      f.slab = slab;
+      f.color = b.color;
+      f.edge = edge;
+      f.drop = {edge.x, edge.y, tip[slab].z};
+      f.tip = tip[slab];
+      out.push_back(f);
+    }
+  }
+  return out;
+}
+
+std::size_t appendBridgeFeeds(InstanceSet& set, const std::vector<BridgeFeed>& feeds,
+                              float power) {
+  std::vector<Instance> bars;
+  const float alpha = kBridgeAlpha * std::clamp(power, 0.0f, 1.0f);
+  if (alpha <= 0.0f) return 0;
+  for (const auto& f : feeds) {
+    const view::Vec3 pts[3] = {f.edge, f.drop, f.tip};
+    for (int i = 0; i < 2; ++i) {
+      if (view::length(pts[i + 1] - pts[i]) < 1e-4f) continue;
+      Instance beam = cylinderBetween(pts[i], pts[i + 1], kBridgeBeamMetres * kCellsPerMetre);
+      beam.color[0] = f.color.r;
+      beam.color[1] = f.color.g;
+      beam.color[2] = f.color.b;
+      beam.color[3] = alpha;
+      beam.material = shaderMaterial(view::Material::Hologram, Cut::Plank, 0.0f);
+      beam.panelSignal[2] = -1.0f;
+      bars.push_back(beam);
     }
   }
   return insertLabCylinders(set, bars);

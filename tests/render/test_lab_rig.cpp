@@ -57,16 +57,23 @@ bool machine(RigPiece::Kind k) {
   using K = RigPiece::Kind;
   return k == K::Chassis || k == K::Wheel || k == K::Turret || k == K::Link ||
          k == K::Joint || k == K::Gripper || k == K::Tab || k == K::Led || k == K::Yoke ||
-         k == K::Back || k == K::TBar;
+         k == K::Back || k == K::TBar || k == K::Bracket;
 }
 bool joint(const RigPiece& a, const RigPiece& b) {
+  // A bracket's collar closes on its own slab's handle, whichever group the slab is in.
+  using K = RigPiece::Kind;
+  const auto holds = [](const RigPiece& x, const RigPiece& y) {
+    return x.kind == K::Bracket && (y.kind == K::Tab || y.kind == K::Back) && x.slab == y.slab;
+  };
+  if (holds(a, b) || holds(b, a))
+    return true;
   if (a.group != b.group || a.group < 0) return false;
   return machine(a.kind) && machine(b.kind);
 }
 bool nearCells(RigPiece::Kind k) {
   using K = RigPiece::Kind;
   return k == K::Back || k == K::Yoke || k == K::TBar || k == K::Chassis || k == K::Wheel ||
-         k == K::Turret || k == K::Link || k == K::Joint || k == K::Gripper;
+         k == K::Turret || k == K::Link || k == K::Joint || k == K::Gripper || k == K::Bracket;
 }
 /// Every shipped variant's name (variants/*.toml), sorted.
 std::vector<std::string> shippedVariants() {
@@ -89,13 +96,9 @@ void checkClear(const LabScene& lab, const std::vector<view::Placement>& placeme
                 const std::vector<RigPiece>& pieces, bool oneRack = true) {
   (void)lab;
   const auto half = BoardRenderer::cellHalfExtent();
-  // M26.8: a layout of several mast groups has one robot per group, and robots working
-  // neighbouring slabs may share the rack front and reach past a slab's back edge into the
-  // next slab: M26.5b gathers them on one carriage. Until then only a single robot's clearance
-  // is a promise, along with the slab backs and yokes.
-  // (A layout past the rack's eight bays is no physical game at all.)
-  const bool several = !oneRack || std::any_of(pieces.begin(), pieces.end(),
-                                               [](const RigPiece& p) { return p.group > 0; });
+  // M26.5b: one robot carries the whole layout, so every layout's machine is held to the same
+  // clearance. (A layout past the rack's eight bays is no physical game at all.)
+  const bool several = !oneRack;
   const auto bar = [](RigPiece::Kind k) {
     return k == RigPiece::Kind::Back || k == RigPiece::Kind::Yoke || k == RigPiece::Kind::TBar;
   };

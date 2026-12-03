@@ -23,6 +23,9 @@ inline constexpr float kWallFadePadMetres = 0.4f;
 inline constexpr float kFocusLevel = 0.15f;  ///< room lights while a game runs
 inline constexpr float kFocusEaseSeconds = 1.0f;
 inline constexpr int kMaxSlabGlowLights = 2;
+/// A bracket's rod and its collar on a handle, as multiples of the yoke template's section.
+inline constexpr float kBracketSection = 0.5f;
+inline constexpr float kBracketCollar = 1.4f;
 
 struct RigLayout {
   view::RigXform xform;
@@ -78,6 +81,7 @@ struct RigPiece {
     Gripper,  ///< the end effector: palm bar, jaws, mount plates
     Tab,      ///< the slab's handle the jaws close on
     Led,      ///< the status strip, and the dock's light
+    Bracket,  ///< M26.5b: a rod of the head that holds a slab other than the jaws'
     Yoke,
     Back,
     TBar,   ///< a rack's horizontal bar from the column to a slab's arm (M24.6)
@@ -216,6 +220,20 @@ inline constexpr float kBridgeCoreMetres = 0.004f;
 inline constexpr float kBridgeAlpha = 0.55f;
 std::size_t appendBridges(InstanceSet& set, const std::vector<view::LightBridge>& bridges,
                           float power);
+
+/// M26.5b: a bridge's two ends are fed from the bracket head: each end's edge midpoint drops
+/// to the height of its slab's handle foot (`drop`) and runs in to that foot (`tip`, where
+/// the slab's bracket ends, or the jaws' handle for the primary slab) as the same hologram beam.
+struct BridgeFeed {
+  std::uint32_t slab{0};
+  view::Rgba color{};
+  view::Vec3 edge{}, drop{}, tip{};
+};
+[[nodiscard]] std::vector<BridgeFeed> bridgeFeeds(const RigLayout& layout,
+                                                  const std::vector<view::SlabPose>& poses,
+                                                  const std::vector<view::LightBridge>& bridges);
+std::size_t appendBridgeFeeds(InstanceSet& set, const std::vector<BridgeFeed>& feeds,
+                              float power);
 
 /// M24.6: a 5D light-guide cable, from the mast of the board a timeline branched from to
 /// the mast of the new timeline's first board, 0.15 m above the higher of the two slab

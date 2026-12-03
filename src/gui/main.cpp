@@ -1090,8 +1090,11 @@ render::GpuLightBlock drawLabGame(const RigFrame& rig, const app::Shell& shell,
   const bool still = !rig.relayout && rig.parked <= 0.0f &&
                      std::all_of(rig.poses.begin(), rig.poses.end(),
                                  [](const auto& p) { return p.clamped; });
-  if (still && ui.bridges())
+  if (still && ui.bridges()) {
     (void)render::appendBridges(instances, session.lightBridges(), power);
+    (void)render::appendBridgeFeeds(
+        instances, render::bridgeFeeds(layout, rig.poses, session.lightBridges()), power);
+  }
   (void)render::appendCables(
       instances,
       render::rigCables(layout, rig.poses, session.variant(), session.viewConfig(),

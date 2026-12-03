@@ -132,10 +132,49 @@ struct Track {
 Vec3 gripLocal(float depth, float metre) noexcept {
   return {0, depth * .5f - kRobotTabInset * metre, -kSlabHalfThickness};
 }
+float gripDepth(const std::array<float, 4>& bayQuat, float bayDepth, float depth,
+                const std::array<float, 4>& q) noexcept {
+  const float f = faceFraction(bayQuat, q);
+  const float d = bayDepth > 0 ? bayDepth : depth;
+  return d + (depth - d) * f;
+}
 float gripDepth(const RobotPlan& plan, const std::array<float, 4>& q) noexcept {
-  const float f = faceFraction(plan.bayQuat, q);
-  const float d = plan.bayDepth > 0 ? plan.bayDepth : plan.depth;
-  return d + (plan.depth - d) * f;
+  return gripDepth(plan.bayQuat, plan.bayDepth, plan.depth, q);
+}
+
+Vec3 tabBottom(const std::array<float, 4>& bayQuat, float bayDepth, float depth,
+               const SlabPose& slab, float metre) noexcept {
+  const Vec3 local = gripLocal(gripDepth(bayQuat, bayDepth, depth, slab.quat), metre) +
+                     Vec3{0, 0, -kRobotTabDrop * metre};
+  return slab.centre + qrot(slab.quat, local);
+}
+
+Vec3 bracketRoot(const RobotPose& robot, int index, int count, float metre) noexcept {
+  // The palm bar is 0.12 m wide: the clips share the central 0.10 m.
+  const float pitch = count > 1 ? std::min(kBracketPitch, 0.10f / static_cast<float>(count - 1)) : 0.0f;
+  const float x = (static_cast<float>(index) - static_cast<float>(count - 1) * .5f) * pitch;
+  const Vec3 local{x * metre, 0.04f * metre,
+                   (-0.069f - kBracketRootDrop) * metre};
+  return robot.grip + qrot(robot.tool, local);
+}
+
+float bracketReach(float pathTime, bool tracked) noexcept {
+  if (tracked) return 1.0f;
+  return F(sm((D(pathTime) - D(kBracketReachStart)) / D(kBracketReachEnd - kBracketReachStart)));
+}
+
+Bracket bracketOf(const RobotPose& robot, const SlabPose& slab, const Vec3& tab, int index,
+                  int count, float metre) noexcept {
+  Bracket b;
+  b.root = bracketRoot(robot, index, count, metre);
+  b.reach = bracketReach(slab.pathTime, slab.tracked);
+  b.tip = b.reach >= 1.0f ? tab : b.root + (tab - b.root) * b.reach;
+  // Low under the gripper to a point behind the handle (along the slab's own +y), up there to
+  // the handle's height, then in to the handle: it never climbs through a slab.
+  const Vec3 behind = qrot(slab.quat, {0, kBracketBehindMetres * metre, 0});
+  b.foot = {b.tip.x + behind.x, b.tip.y + behind.y, b.root.z};
+  b.head = {b.tip.x + behind.x, b.tip.y + behind.y, b.tip.z};
+  return b;
 }
 
 Vec3 shoulderPoint(const Vec3& c, float heading, float metre) noexcept {

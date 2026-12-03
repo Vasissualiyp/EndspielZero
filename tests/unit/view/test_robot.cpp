@@ -112,3 +112,59 @@ TEST_CASE("the wheels turn by the distance rolled over their radius", "[unit][vi
   }
   CHECK(rolled > 10);  // it really went from the dock to the play position
 }
+
+TEST_CASE("a bracket telescopes out before the grip, ends on its slab's handle and stays there",
+          "[unit][view][robot][bracket]") {
+  const float m = 20;
+  RobotPose robot;
+  robot.grip = {1, 2, 3};
+  robot.tool = {0, 0, 0, 1};
+  SlabPose slab;
+  slab.centre = {5, 2, 3};
+  slab.quat = {0, 0, 0, 1};
+  const std::array<float, 4> bay{0, 0, 0, 1};
+  const Vec3 tab = tabBottom(bay, 8, 8, slab, m);
+  // The handle's foot: the grip point (underside, inset from the back edge) and the drop.
+  CHECK(tab.z == Approx(slab.centre.z - kSlabHalfThickness - kRobotTabDrop * m));
+  CHECK(tab.y == Approx(slab.centre.y + 4 - kRobotTabInset * m));
+  // Retracted before the reach starts, closed from its end, monotone between.
+  CHECK(bracketReach(kBracketReachStart - 0.3f, false) == 0.0f);
+  CHECK(bracketReach(kBracketReachEnd, false) == Approx(1.0f));
+  CHECK(bracketReach(kRobotJawCloseEnd, false) == Approx(1.0f));
+  float last = 0;
+  for (float p = kBracketReachStart; p <= kBracketReachEnd; p += 0.01f) {
+    CHECK(bracketReach(p, false) >= last);
+    last = bracketReach(p, false);
+  }
+  CHECK(bracketReach(-5, true) == 1.0f);  // a relayout never retracts it
+  for (const float p : {-1.2f, -0.5f, 0.0f, 3.0f, 6.75f}) {
+    slab.pathTime = p;
+    for (int i = 0; i < 3; ++i) {
+      const auto b = bracketOf(robot, slab, tab, i, 3, m);
+      CHECK(b.root.z < robot.grip.z);  // the clip hangs under the palm, past the slab's back edge
+      if (p >= kBracketReachEnd) {
+        CHECK(b.attached());
+        CHECK(length(b.tip - tab) < 1e-4f);  // exactly on the handle
+      } else {
+        CHECK(length(b.tip - b.root) <= length(tab - b.root) + 1e-4f);
+      }
+      if (p <= kBracketReachStart) CHECK(length(b.tip - b.root) < 1e-4f);
+    }
+  }
+  // The clips sit side by side on the palm, a pitch apart, none past its ends.
+  const auto r0 = bracketRoot(robot, 0, 3, m), r1 = bracketRoot(robot, 1, 3, m),
+             r2 = bracketRoot(robot, 2, 3, m);
+  CHECK(r1.x - r0.x == Approx(kBracketPitch * m));
+  CHECK(r2.x - r1.x == Approx(kBracketPitch * m));
+  CHECK(std::abs(bracketRoot(robot, 0, 9, m).x - robot.grip.x) <= 0.05f * m + 1e-4f);
+  CHECK(std::abs(bracketRoot(robot, 8, 9, m).x - robot.grip.x) <= 0.05f * m + 1e-4f);
+  // The rod runs low from the clip, climbs behind the handle (outside the slab's back edge)
+  // and comes in at the handle's height; the climb is never over the slab.
+  slab.pathTime = 3;
+  const auto b = bracketOf(robot, slab, tab, 0, 1, m);
+  CHECK(b.foot.z == Approx(b.root.z));
+  CHECK(b.head.z == Approx(tab.z));
+  CHECK(b.foot.x == Approx(tab.x));
+  CHECK(b.foot.y == Approx(tab.y + kBracketBehindMetres * m));
+  CHECK(b.head.y > slab.centre.y + 4);  // behind the slab's back edge (depth 8)
+}

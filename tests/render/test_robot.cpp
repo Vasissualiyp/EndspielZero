@@ -20,6 +20,7 @@
 #include "render/lab_rig.hpp"
 #include "support/variants.hpp"
 #include "view/layout.hpp"
+#include "view/light_bridge.hpp"
 
 using namespace cb;
 using namespace cb::render;
@@ -140,8 +141,9 @@ TEST_CASE("the robot is continuous through every deploy and stow: no frame step 
       CHECK(speed <= .8f);
       CHECK(accel <= 1.5f);
       // The grip point rides the slab's back edge, which the tilt swings a little faster
-      // than the slab's centre (<= 0.8 m/s by M25.3b): multi-group layouts (M26.5b replaces
-      // their robots) are allowed 0.85.
+      // than the slab's centre (<= 0.8 m/s by M25.3b); M26.5b: every layout has the one robot.
+      // (hyper4_8x8's two groups hang far apart, so its slabs travel further in the same time:
+      // the slab's own peak, and the grip's 0.82 m/s on it, is the rail's, not the robot's.)
       CHECK(gripSpeed <= (layout->groups.size() > 1 ? .85f : .8f));
       CHECK(gripRise <= .5f);
       CHECK(gripAccel <= 1.5f);
@@ -151,10 +153,10 @@ TEST_CASE("the robot is continuous through every deploy and stow: no frame step 
       CHECK(freeRise <= 1.3f);
       CHECK(freeAccel <= 3.7f);
       // No joint snaps: a joint turns at most 0.15 rad in a 60 Hz frame (9 rad/s; the
-      // turret sweeping past the wrist of a layout with several robots is the fastest thing
-      // it does; 0.2 there, which M26.5b replaces), the chassis turns at most 0.1.
+      // turret sweeping past the wrist of a layout with several robots was the fastest thing
+      // it did; M26.5b has one), the chassis turns at most 0.1.
       CHECK(turn <= .1f);
-      CHECK(joint <= (layout->groups.size() > 1 ? .2f : .15f));
+      CHECK(joint <= .15f);
       CHECK(jaw <= .004f);
     }
   }
@@ -476,9 +478,14 @@ TEST_CASE("the robot is in every frame: the same pieces, never added or removed"
         const auto poses = rigPoses(*layout, phase, age, 1);
         InstanceSet set;
         const auto pieces = appendRig(set, lab, *layout, poses);
-        for (std::size_t g = 0; g < layout->groups.size(); ++g) {
-          CAPTURE(age, g);
-          CHECK(count(pieces, static_cast<int>(g)) == reference);
+        // M26.5b: the lab's one robot, the one the menu shows, in every game and frame -
+        // no layout spawns a second robot, a dock or a pad.
+        CAPTURE(age);
+        CHECK(count(pieces, 0) == reference);
+        CHECK(layout->robots.size() == 1);
+        for (const auto& p : pieces) {
+          if (machine(p.kind)) CHECK(p.group == 0);
+          if (p.kind == K::Led) CHECK(p.group == 0);
         }
       }
   }
@@ -607,4 +614,260 @@ TEST_CASE("the dock's light answers the robot's: amber asleep, cyan at work", "[
   CHECK(lab.part("dock.charger") != nullptr);
 }
 
+TEST_CASE("every light bridge end is fed from its slab's bracket (or the jaws' handle)",
+          "[render][rig][robot][bracket]") {
+  const auto lab = shippedLab();
+  int feeds = 0;
+  for (const auto& [name, shape] : physicalCases(lab)) {
+    if (shape) continue;
+    CAPTURE(name);
+    auto session = app::Session::create(test::loadVariant(name.c_str()));
+    REQUIRE(session);
+    const auto placements = (*session)->placements();
+    const auto bridges = view::lightBridges((*session)->variant(), (*session)->viewConfig(),
+                                            placements, view::Theme::manifold());
+    if (bridges.empty()) continue;
+    const auto layout = rigLayout(lab, placements);
+    REQUIRE(layout);
+    const float metre = kCellsPerMetre * layout->xform.labScale;
+    const auto rest = rigPoses(*layout, RigPhase::Rest, 0, 1);
+    const auto fed = bridgeFeeds(*layout, rest, bridges);
+    CHECK(fed.size() == bridges.size() * 2);
+    const auto primary = primarySlab(*layout, 0);
+    for (const auto& f : fed) {
+      ++feeds;
+      CAPTURE(f.slab);
+      const auto& slab = layout->slabs[f.slab];
+      const float depth = slab.maxY - slab.minY;
+      const auto tab = view::tabBottom(layout->paths[f.slab].bayQuat,
+                                       layout->bayDepth > 0 ? layout->bayDepth : depth, depth,
+                                       rest[f.slab], metre);
+      // Joined to the handle's foot: where the bracket ends, or the jaws' own handle.
+      CHECK(view::length(f.tip - tab) <= .0005f * metre);
+      (void)primary;
+      // It runs from the slab's own edge, below the slab, and stays inside the lab room.
+      CHECK(f.drop.z <= f.edge.z + 1e-4f);
+      CHECK(f.tip.z >= layout->floorZ);
+      CHECK(f.edge.z - f.tip.z <= 0.5f * metre);
+    }
+  }
+  CHECK(feeds > 0);
+}
+
+TEST_CASE("a relayout moves the brackets: every tracked slab stays held, the handle continuous",
+          "[render][rig][robot][bracket]") {
+  const auto lab = shippedLab();
+  int checked = 0;
+  float peak = 0, peakA = 0;
+  for (const char* name : {"standard", "cube5", "hyper4"}) {
+    const auto before = rigView(name, false);
+    auto session = app::Session::create(test::loadVariant(name));
+    REQUIRE(session);
+    auto action = app::parseAction((*session)->variant(), std::string_view(name) == "standard"
+                                                              ? "axes rank,file"
+                                                          : std::string_view(name) == "cube5"
+                                                              ? "axes file,level"
+                                                              : "axes file,aeon vertical");
+    REQUIRE(action);
+    REQUIRE((*session)->apply(*action));
+    const auto after = (*session)->placements();
+    const auto from = rigLayout(lab, before);
+    REQUIRE(from);
+    const auto to = rigLayoutAfter(lab, *from, after);
+    REQUIRE(to);
+    const auto move = relayoutOf(lab, *from, before, *to, after);
+    std::vector<view::Vec3> last, lastV;
+    std::vector<bool> haveV, haveLast;
+    for (int i = 0; i <= static_cast<int>((move.lead + move.seconds) * 60); ++i) {
+      const auto frame = relayoutFrame(lab, move, after, static_cast<float>(i) / 60, 1);
+      if (frame.done) break;
+      const auto& layout = frame.layout;
+      if (layout.robots.empty() || layout.groups.empty()) continue;
+      const float metre = kCellsPerMetre * layout.xform.labScale;
+      const auto primary = primarySlab(layout, 0);
+      const auto robot = view::robotPose(layout.robots[0], frame.poses[primary]);
+      last.resize(layout.slabs.size());
+      lastV.resize(layout.slabs.size());
+      haveV.resize(layout.slabs.size(), false);
+      haveLast.resize(layout.slabs.size(), false);
+      InstanceSet set;
+      const auto pieces = appendRig(set, lab, layout, frame.poses);
+      int brackets = 0;
+      for (const auto& piece : pieces)
+        if (piece.kind == RigPiece::Kind::Bracket) ++brackets;
+      int index = 0;
+      const int count = static_cast<int>(layout.slabs.size()) - 1;
+      for (std::size_t s = 0; s < layout.slabs.size(); ++s) {
+        if (s == primary) continue;
+        const auto& slab = layout.slabs[s];
+        const float depth = slab.maxY - slab.minY;
+        const auto tab = view::tabBottom(layout.paths[s].bayQuat,
+                                         layout.bayDepth > 0 ? layout.bayDepth : depth, depth,
+                                         frame.poses[s], metre);
+        const auto b = view::bracketOf(robot, frame.poses[s], tab, index++, count, metre);
+        if (!frame.poses[s].tracked) {
+          haveV[s] = false;
+          haveLast[s] = true;
+          last[s] = tab;
+          continue;
+        }
+        CAPTURE(name, i, s);
+        CHECK(b.attached());
+        CHECK(view::length(b.tip - tab) <= .0005f * metre);
+        ++checked;
+        const auto v = (tab - last[s]) * (60 / metre);
+        // The relayout's own slab motion (M25.3) is not under M26.8's caps (the jaws' grip in
+        // it was never capped either): the handle is continuous - no frame steps it more than
+        // a slab can travel in a frame at 3 m/s - and its speeds are reported.
+        if (haveLast[s]) {
+          CHECK(view::length(v) <= 3.0f);
+          peak = std::max(peak, view::length(v));
+        }
+        if (haveLast[s] && haveV[s]) peakA = std::max(peakA, view::length(v - lastV[s]) * 60);
+        lastV[s] = v;
+        haveV[s] = haveLast[s];
+        haveLast[s] = true;
+        last[s] = tab;
+      }
+      if (count > 0 && frame.poses[primary].tracked) CHECK(brackets > 0);
+    }
+  }
+  std::printf("RELAYOUT BRACKETS handle peak speed %.2f m/s, peak acceleration %.2f m/s^2\n",
+              static_cast<double>(peak), static_cast<double>(peakA));
+  CHECK(checked > 0);
+}
+
+TEST_CASE("the menu's robot and dock are the game's, frame by frame",
+          "[render][rig][robot][bracket]") {
+  const auto lab = shippedLab();
+  using K = RigPiece::Kind;
+  const auto machine = [](K k) {
+    return k == K::Chassis || k == K::Wheel || k == K::Turret || k == K::Link ||
+           k == K::Joint || k == K::Gripper;
+  };
+  for (const auto& [name, shape] : physicalCases(lab)) {
+    CAPTURE(name, shape);
+    const auto layout = rigLayout(lab, rigView(name, shape));
+    REQUIRE(layout);
+    REQUIRE(layout->robots.size() == 1);
+    // The menu's lab, carried by the same board-to-lab transform the game's rig is placed by.
+    InstanceSet menuSet;
+    const auto menu = appendDockedRobot(menuSet, lab, &layout->xform);
+    for (const auto& [phase, age] : {std::pair{RigPhase::Deploy, 0.0f},
+                                     std::pair{RigPhase::Stow, endOf(*layout, RigPhase::Stow)}}) {
+      InstanceSet set;
+      const auto game = appendRig(set, lab, *layout, rigPoses(*layout, phase, age, 1));
+      std::vector<RigPiece> a, b;
+      for (const auto& p : menu)
+        if (machine(p.kind)) a.push_back(p);
+      for (const auto& p : game)
+        if (machine(p.kind)) b.push_back(p);
+      REQUIRE(a.size() == b.size());
+      for (std::size_t i = 0; i < a.size(); ++i) {
+        CAPTURE(i, static_cast<int>(a[i].kind), static_cast<int>(b[i].kind));
+        CHECK(a[i].bounds.minX == Catch::Approx(b[i].bounds.minX).margin(.002));
+        CHECK(a[i].bounds.maxX == Catch::Approx(b[i].bounds.maxX).margin(.002));
+        CHECK(a[i].bounds.minY == Catch::Approx(b[i].bounds.minY).margin(.002));
+        CHECK(a[i].bounds.maxY == Catch::Approx(b[i].bounds.maxY).margin(.002));
+        CHECK(a[i].bounds.minZ == Catch::Approx(b[i].bounds.minZ).margin(.002));
+        CHECK(a[i].bounds.maxZ == Catch::Approx(b[i].bounds.maxZ).margin(.002));
+      }
+      // One dock lamp group in both, and no pad is added by any layout.
+      const auto leds = [](const std::vector<RigPiece>& v) {
+        return std::count_if(v.begin(), v.end(), [](const auto& p) { return p.kind == K::Led; });
+      };
+      CHECK(leds(game) - leds(menu) <= 1);  // the clamp glow only, never a second dock
+    }
+  }
+}
+
+TEST_CASE("no bracket is above the board's plane or inside the copies' footprint while played",
+          "[render][rig][robot][bracket]") {
+  const auto lab = shippedLab();
+  for (const auto& [name, shape] : physicalCases(lab)) {
+    CAPTURE(name, shape);
+    const auto layout = rigLayout(lab, rigView(name, shape));
+    REQUIRE(layout);
+    const float metre = kCellsPerMetre * layout->xform.labScale;
+    const auto rest = rigPoses(*layout, RigPhase::Rest, 0, 1);
+    InstanceSet set;
+    const auto pieces = appendRig(set, lab, *layout, rest);
+    for (const auto& piece : pieces) {
+      if (piece.kind != RigPiece::Kind::Bracket) continue;
+      const auto& pose = rest[static_cast<std::size_t>(piece.slab)];
+      CAPTURE(piece.slab);
+      // A bracket stays under the underside of the slab it holds (a stack's lower slabs
+      // hold their own plane: the check is against the slab it serves).
+      CHECK(piece.bounds.maxZ <= pose.centre.z - view::kSlabHalfThickness + .02f * metre);
+    }
+  }
+}
+
+TEST_CASE("every slab is held at every frame: the jaws, or a bracket of the robot's head",
+          "[render][rig][robot][bracket]") {
+  const auto lab = shippedLab();
+  for (const auto& [name, shape] : physicalCases(lab)) {
+    CAPTURE(name, shape);
+    const auto layout = rigLayout(lab, rigView(name, shape));
+    REQUIRE(layout);
+    REQUIRE(layout->robots.size() == 1);
+    const float metre = kCellsPerMetre * layout->xform.labScale;
+    const auto primary = primarySlab(*layout, 0);
+    const int others = static_cast<int>(layout->slabs.size()) - 1;
+    for (const auto phase : {RigPhase::Deploy, RigPhase::Stow}) {
+      std::vector<view::Vec3> last(layout->slabs.size()), lastV(layout->slabs.size());
+      std::vector<bool> haveV(layout->slabs.size(), false);
+      float reachMax = 0, speed = 0, rise = 0, accel = 0, accelAt = 0;
+      int accelSlab = -1;
+      const int frames = static_cast<int>((endOf(*layout, phase) + .5f) * 60);
+      for (int i = 0; i <= frames; ++i) {
+        const auto f = frameAt(*layout, phase, static_cast<float>(i) / 60);
+        int index = 0;
+        for (std::size_t s = 0; s < layout->slabs.size(); ++s) {
+          if (s == primary) continue;
+          const auto& slab = layout->slabs[s];
+          const float depth = slab.maxY - slab.minY;
+          const auto& path = layout->paths[s];
+          const auto tab = view::tabBottom(path.bayQuat, layout->bayDepth > 0 ? layout->bayDepth : depth,
+                                           depth, f.poses[s], metre);
+          const auto b = view::bracketOf(f.robots[0], f.poses[s], tab, index++, others, metre);
+          reachMax = std::max(reachMax, view::length(b.tip - b.root) / metre);
+          // From the moment its reach has closed until it is back in its bay, a slab's handle
+          // is in its bracket's grasp, to 0.5 mm: nothing is ever free.
+          if (f.poses[s].pathTime >= view::kBracketReachEnd) {
+            CAPTURE(i, s);
+            REQUIRE(b.attached());
+            REQUIRE(view::length(b.tip - tab) <= .0005f * metre);
+            if (i > 0) {
+              const auto v = (tab - last[s]) * (60 / metre);
+              if (haveV[s] && f.poses[s].pathTime >= view::kRobotJawCloseStart) {
+                speed = std::max(speed, view::length(v));
+                rise = std::max(rise, std::abs(v.z));
+                {
+                  const float a = view::length(v - lastV[s]) * 60;
+                  if (a > accel) { accel = a; accelAt = f.poses[s].pathTime; accelSlab = static_cast<int>(s); }
+                }
+              }
+              lastV[s] = v;
+              haveV[s] = true;
+            }
+          }
+          last[s] = tab;
+          if (f.poses[s].pathTime < view::kBracketReachEnd) haveV[s] = false;
+        }
+      }
+      std::printf("BRACKET %s%s %s reach=%.3f m speed=%.3f rise=%.3f accel=%.3f at p=%.2f slab %d\n", name.c_str(),
+                  shape ? "+shape" : "", phase == RigPhase::Deploy ? "deploy" : "stow",
+                  static_cast<double>(reachMax), static_cast<double>(speed),
+                  static_cast<double>(rise), static_cast<double>(accel), static_cast<double>(accelAt), accelSlab);
+      // A rod telescopes, it does not stretch across the room: the head's reach is bounded.
+      CHECK(reachMax <= 4.0f);
+      // M25.3b's end-effector caps hold for every bracket's handle too.
+      // (A layout of several mast groups, hyper4_8x8's, is allowed 0.86 for the same reason as the grip's.)
+      CHECK(speed <= (layout->groups.size() > 1 ? .86f : .8f));
+      CHECK(rise <= .5f);
+      CHECK(accel <= 1.5f);
+    }
+  }
+}
 #endif

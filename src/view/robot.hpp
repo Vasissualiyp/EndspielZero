@@ -101,6 +101,9 @@ struct RobotPose {
 /// The slab's grip depth as the slab grows from edge-on in its bay to face-up: its back
 /// edge moves with the body's own scale (the same fraction `carryBoard` uses).
 [[nodiscard]] float gripDepth(const RobotPlan& plan, const std::array<float, 4>& slabQuat) noexcept;
+/// The same for any slab: `bayDepth` is the parked slab's depth (0 = its own `depth`).
+[[nodiscard]] float gripDepth(const std::array<float, 4>& bayQuat, float bayDepth, float depth,
+                              const std::array<float, 4>& slabQuat) noexcept;
 
 /// The plan for the primary slab of a group: where the chassis stands, docked and working.
 /// `dock` is the floor point and `dockHeading` the way the robot docks (board space).
@@ -131,5 +134,38 @@ struct ArmPoints {
 };
 [[nodiscard]] ArmPoints armPoints(const Vec3& chassis, float heading, float turret,
                                   float shoulder, float elbow, float metre) noexcept;
+
+/// M26.5b - the bracket head. The robot's palm bar is the head: every other slab of the game
+/// hangs from it on a bracket, a telescoping L-shaped arm of round rod from a clip under the
+/// palm's outer end to the foot of that slab's handle. The brackets are part of the robot's one machine
+/// (the lab's only robot carries the whole layout): they extend while the jaws open, hold
+/// their slab's handle for the rest of the move and in play, and retract only in a stow.
+/// A bracket's length is the one thing that is allowed to change (a rod telescopes).
+inline constexpr float kBracketPitch = 0.03f;       ///< metres between neighbouring clips on the palm
+inline constexpr float kBracketRootDrop = 0.008f;   ///< the clip hangs this far under the palm bar
+inline constexpr float kBracketReachStart = -0.90f;  ///< path time the rod starts out
+inline constexpr float kBracketReachEnd = -0.10f;    ///< ... and has closed on the handle
+/// The climb stands this far behind the handle, along the slab's own back direction, so it
+/// is outside every slab's back edge (a stack's lower slabs included).
+inline constexpr float kBracketBehindMetres = 0.05f;
+struct Bracket {
+  Vec3 root{};  ///< the clip on the palm
+  Vec3 foot{};  ///< the low run ends here, behind the handle
+  Vec3 head{};  ///< ... the climb ends here, at the handle's height
+  Vec3 tip{};   ///< the foot of the slab's handle once reached (the rod's end before)
+  float reach{0};  ///< 0 retracted into the clip .. 1 closed on the handle
+  [[nodiscard]] bool attached() const noexcept { return reach >= 1.0f; }
+};
+/// The foot of a slab's handle (the tab's underside): where its bracket ends.
+[[nodiscard]] Vec3 tabBottom(const std::array<float, 4>& bayQuat, float bayDepth, float depth,
+                             const SlabPose& slab, float metre) noexcept;
+/// The clip number `index` of `count` on the palm, for a robot pose.
+[[nodiscard]] Vec3 bracketRoot(const RobotPose& robot, int index, int count, float metre) noexcept;
+/// How far the bracket has reached at path time `p` (0 before `kBracketReachStart`, 1 from
+/// `kBracketReachEnd`; a slab moved by a relayout is always 1).
+[[nodiscard]] float bracketReach(float pathTime, bool tracked) noexcept;
+/// The bracket of one slab: `tab` is `tabBottom` for its pose now.
+[[nodiscard]] Bracket bracketOf(const RobotPose& robot, const SlabPose& slab, const Vec3& tab,
+                                int index, int count, float metre) noexcept;
 
 }  // namespace cb::view
