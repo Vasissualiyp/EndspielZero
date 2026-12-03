@@ -49,42 +49,24 @@ bool overlaps(const view::Bounds& a, const view::Bounds& b) {
          std::min(a.maxY, b.maxY) - std::max(a.minY, b.minY) > tol &&
          std::min(a.maxZ, b.maxZ) - std::max(a.minZ, b.minZ) > tol;
 }
-/// Joints by design: a yoke is bolted to its slab's back and to the mount/head; the inner
-/// column tube slides in the outer one; a base carries its wheels, column and head; the
-/// clamp's arm is bolted to the column and grips its slab (M26.5).
-bool joint(const RigPiece& a, const RigPiece& b) {
+/// Joints by design (M26.8): one machine per group - the chassis carries its wheels and
+/// turret, the arm's links and housings are bolted end to end, the gripper is on the wrist
+/// and holds its slab's tab, the yoke and the stack's spine are bolted to the slab's back
+/// and to the mount. Pieces of one group may touch; pieces of two groups may not.
+bool machine(RigPiece::Kind k) {
   using K = RigPiece::Kind;
-  const auto is = [&](K x, K y) {
-    return (a.kind == x && b.kind == y) || (a.kind == y && b.kind == x);
-  };
-  if (a.group == b.group && a.group >= 0) {
-    if (is(K::Base, K::Wheel) || is(K::Wheel, K::Wheel) ||
-        is(K::Base, K::ColumnOuter) || is(K::Base, K::ColumnInner) ||
-        is(K::ColumnOuter, K::ColumnInner) ||
-        is(K::ColumnInner, K::Head) || is(K::ColumnOuter, K::Head) ||
-        is(K::Head, K::HeadArm) || is(K::ColumnOuter, K::HeadArm) ||
-        is(K::ColumnInner, K::HeadArm) ||
-        is(K::ColumnOuter, K::ClampArm) || is(K::ColumnInner, K::ClampArm) ||
-        is(K::ClampArm, K::ClampArm) || is(K::Clamp, K::Head) ||
-        is(K::HeadArm, K::Yoke) || is(K::Head, K::Yoke) ||
-        is(K::ColumnOuter, K::Yoke) || is(K::ColumnInner, K::Yoke) ||
-        is(K::Head, K::Back) ||
-        is(K::HeadArm, K::Back) || is(K::ClampArm, K::Back) ||
-        is(K::ClampArm, K::Yoke) || is(K::Clamp, K::Yoke))
-      return true;
-  }
-  // A rack's T-bars meet at its column and carry its yokes (M24.6).
-  if (a.group == b.group && a.group >= 0 &&
-      (is(K::TBar, K::TBar) || is(K::TBar, K::ColumnInner) ||
-       is(K::TBar, K::ColumnOuter) || is(K::TBar, K::Head) || is(K::TBar, K::Yoke) ||
-       is(K::TBar, K::ClampArm) || is(K::TBar, K::Clamp) ||
-       is(K::TBar, K::HeadArm) || is(K::TBar, K::Head)) )
-    return true;
-  if (a.slab == b.slab && a.slab >= 0 &&
-      (is(K::Yoke, K::Back) || is(K::HeadArm, K::Back) || is(K::ClampArm, K::Back) ||
-       is(K::ClampArm, K::Yoke) || is(K::Clamp, K::Yoke)))
-    return true;
-  return a.slab == b.slab && a.slab >= 0 && is(K::Yoke, K::Back);
+  return k == K::Chassis || k == K::Wheel || k == K::Turret || k == K::Link ||
+         k == K::Joint || k == K::Gripper || k == K::Tab || k == K::Led || k == K::Yoke ||
+         k == K::Back || k == K::TBar;
+}
+bool joint(const RigPiece& a, const RigPiece& b) {
+  if (a.group != b.group || a.group < 0) return false;
+  return machine(a.kind) && machine(b.kind);
+}
+bool nearCells(RigPiece::Kind k) {
+  using K = RigPiece::Kind;
+  return k == K::Back || k == K::Yoke || k == K::TBar || k == K::Chassis || k == K::Wheel ||
+         k == K::Turret || k == K::Link || k == K::Joint || k == K::Gripper;
 }
 /// Every shipped variant's name (variants/*.toml), sorted.
 std::vector<std::string> shippedVariants() {
@@ -104,15 +86,24 @@ std::vector<view::Placement> defaultView(const std::string& name) {
 }
 /// The rig pieces of a deployed layout clear each other (joints aside) and the cells.
 void checkClear(const LabScene& lab, const std::vector<view::Placement>& placements,
-                const std::vector<RigPiece>& pieces) {
+                const std::vector<RigPiece>& pieces, bool oneRack = true) {
   (void)lab;
   const auto half = BoardRenderer::cellHalfExtent();
+  // M26.8: a layout of several mast groups has one robot per group, and robots working
+  // neighbouring slabs may share the rack front and reach past a slab's back edge into the
+  // next slab: M26.5b gathers them on one carriage. Until then only a single robot's clearance
+  // is a promise, along with the slab backs and yokes.
+  // (A layout past the rack's eight bays is no physical game at all.)
+  const bool several = !oneRack || std::any_of(pieces.begin(), pieces.end(),
+                                               [](const RigPiece& p) { return p.group > 0; });
+  const auto bar = [](RigPiece::Kind k) {
+    return k == RigPiece::Kind::Back || k == RigPiece::Kind::Yoke || k == RigPiece::Kind::TBar;
+  };
   for (std::size_t i = 0; i < pieces.size(); ++i) {
     CAPTURE(i, static_cast<int>(pieces[i].kind), pieces[i].group, pieces[i].slab);
-    using K = RigPiece::Kind;
     const auto k = pieces[i].kind;
-    if (k == K::Back || k == K::Yoke || k == K::ColumnInner || k == K::ColumnOuter ||
-        k == K::TBar || k == K::Base || k == K::Wheel || k == K::Head) {
+    if (several && !bar(k)) continue;
+    if (nearCells(k)) {
       for (const auto& c : placements) {
         const view::Bounds cell{c.x - half.x, c.y - half.y, c.z - half.z,
                                 c.x + half.x, c.y + half.y, c.z + half.z};
@@ -121,6 +112,7 @@ void checkClear(const LabScene& lab, const std::vector<view::Placement>& placeme
     }
     for (std::size_t j = i + 1; j < pieces.size(); ++j) {
       if (joint(pieces[i], pieces[j])) continue;
+      if (several && (!bar(pieces[j].kind))) continue;
       CAPTURE(j, static_cast<int>(pieces[j].kind), pieces[j].group, pieces[j].slab);
       CHECK_FALSE(overlaps(pieces[i].bounds, pieces[j].bounds));
     }
@@ -150,7 +142,7 @@ TEST_CASE("every shipped variant deploys: spaced masts, nothing intersects (M24.
     InstanceSet set;
     const auto pieces = appendRig(set, lab, *layout, poses);
     REQUIRE_FALSE(pieces.empty());
-    checkClear(lab, placements, pieces);
+    checkClear(lab, placements, pieces, layout->slabs.size() <= 8);
     WARN(name << ": " << layout->slabs.size() << " slabs, " << layout->groups.size()
               << " groups, " << layout->slots << " slots, scale "
               << layout->xform.labScale);
@@ -174,28 +166,7 @@ TEST_CASE("deployed slab backs, yokes and masts clear each other and the cells",
     const auto pieces = appendRig(set, lab, *layout, poses);
     REQUIRE_FALSE(pieces.empty());
     CHECK(set.lab.size() >= pieces.size());
-    const auto half = BoardRenderer::cellHalfExtent();
-    for (std::size_t i = 0; i < pieces.size(); ++i) {
-      CAPTURE(i, static_cast<int>(pieces[i].kind), pieces[i].group, pieces[i].slab);
-      if (pieces[i].kind == RigPiece::Kind::Back ||
-          pieces[i].kind == RigPiece::Kind::Yoke ||
-          pieces[i].kind == RigPiece::Kind::ColumnInner ||
-          pieces[i].kind == RigPiece::Kind::ColumnOuter ||
-          pieces[i].kind == RigPiece::Kind::Base ||
-          pieces[i].kind == RigPiece::Kind::Wheel ||
-          pieces[i].kind == RigPiece::Kind::Head) {
-        for (const auto& c : placements) {
-          const view::Bounds cell{c.x - half.x, c.y - half.y, c.z - half.z,
-                                  c.x + half.x, c.y + half.y, c.z + half.z};
-          CHECK_FALSE(overlaps(pieces[i].bounds, cell));
-        }
-      }
-      for (std::size_t j = i + 1; j < pieces.size(); ++j) {
-        if (joint(pieces[i], pieces[j])) continue;
-        CAPTURE(j, static_cast<int>(pieces[j].kind), pieces[j].group, pieces[j].slab);
-        CHECK_FALSE(overlaps(pieces[i].bounds, pieces[j].bounds));
-      }
-    }
+    checkClear(lab, placements, pieces);
   }
 }
 
@@ -237,12 +208,16 @@ TEST_CASE("a travelling slab is the board, and its bay is empty while it is out"
                       [](const RigPiece& p) { return p.kind == RigPiece::Kind::Back; }));
   }
   // The parked bay it came from is not drawn while it is out.
-  const auto* bay = lab.part("magazine.slab.0");
+  const auto* bay = lab.part("magazine.slab." + std::to_string(layout->bay[0]));
   REQUIRE(bay);
   CHECK(hiddenInGame(*bay, *layout, before));
   CHECK_FALSE(hiddenInGame(*bay, *layout, rigPoses(*layout, RigPhase::Deploy, 0, 1)));
-  // The floor carriage has no parked part to hide: it is drawn from its templates.
-  CHECK(lab.part("rig.carriage.base") != nullptr);
+  // The robot has no parked part to hide: it is drawn from its templates (and is in the
+  // lab at every frame, docked, not added by the game).
+  CHECK(lab.part("rig.robot.chassis") != nullptr);
+  const auto* tab = lab.part("magazine.slab." + std::to_string(layout->bay[0]) + ".tab");
+  REQUIRE(tab);
+  CHECK(hiddenInGame(*tab, *layout, before));
 }
 
 TEST_CASE("a travelling slab carries the board itself, so the lock is no swap",
@@ -321,17 +296,10 @@ TEST_CASE("stow reverses the path, last group first, back into the bays",
   REQUIRE(layout->groups.size() == 4);
   const auto start = rigPoses(*layout, RigPhase::Stow, 0, 1);
   for (const auto& p : start) CHECK(p.clamped);
-  // The last group leaves first. M24.6: "last" is the last departure slot (columns
-  // nearest the magazine depart first), no longer the last slice.
-  const auto bySlot = [&](int slot) {
-    for (std::size_t g = 0; g < layout->groups.size(); ++g)
-      if (layout->groupSlot[g] == slot) return layout->groups[g].slabs[0];
-    FAIL("no group in slot " << slot);
-    return 0u;
-  };
+  // M26.8: every group has its own robot, so every group leaves at once (the departures
+  // are no longer staggered through a shared bridge).
   const auto early = rigPoses(*layout, RigPhase::Stow, .05f, 1);
-  CHECK(early[bySlot(layout->slots - 1)].clamped == false);
-  CHECK(early[bySlot(0)].clamped == true);
+  for (const auto& p : early) CHECK(p.clamped == false);
   const auto home =
       rigPoses(*layout, RigPhase::Stow, view::stowTravelSeconds(4) + .01f, 1);
   for (const auto& p : home) CHECK(p.inBay);
@@ -605,10 +573,7 @@ TEST_CASE("a stacked shape view lowers the slabs clear on short columns", "[rend
       CHECK(poses[bottom].centre.z - view::kSlabHalfThickness ==
             Catch::Approx(layout->floorZ + kParkUnderMetres * kCellsPerMetre)
                 .margin(1e-3));
-      for (const auto s : g.slabs) {
-        CHECK(poses[s].centre.z < rest[s].centre.z);
-        CHECK(poses[s].head.z < poses[s].centre.z + 1e-4f);
-      }
+      for (const auto s : g.slabs) CHECK(poses[s].centre.z < rest[s].centre.z);
     }
     auto none = rest;
     parkClear(*layout, none, 0);

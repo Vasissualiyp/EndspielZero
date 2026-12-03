@@ -49,6 +49,10 @@ struct LabDeploy {
   float yokeDrop{0};     ///< the yoke's centre below the slab's back face
   float floorZ{0};       ///< the lab floor the carriage's wheels stand on (M26.5)
   std::string slabBay;   ///< prefix of the parked stand-ins, 0..7
+  /// M26.8: where the robot docks (x, y metres on the floor) and which way it faces
+  /// (degrees about +Z); the dock pad, charger and the robot's folded pose stand here.
+  std::array<float, 2> robotDock{1.9f, 1.1f};
+  float robotHeading{180};
 };
 struct LabDoc {
   std::vector<LabPart> parts;

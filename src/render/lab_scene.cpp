@@ -140,13 +140,16 @@ Instance LabScene::instanceOf(const io::LabPart& p,
   const auto q =
       quatFromYawPitchRoll(radians(p.rot[0]), radians(p.rot[1]), radians(p.rot[2]));
   std::copy(q.begin(), q.end(), i.quat);
-  if (p.name.starts_with("magazine.slab.") && p.name.size() == 15 &&
-      p.name.back() >= '0' && p.name.back() <= '7') {
+  // The parked slab and its handle (`magazine.slab.N.tab`, M26.8) slide out together.
+  const bool standIn = p.name.starts_with("magazine.slab.") && p.name.size() >= 15 &&
+                       p.name[14] >= '0' && p.name[14] <= '7' &&
+                       (p.name.size() == 15 || p.name.substr(15) == ".tab");
+  if (standIn) {
     // Local +Y points out of the authored slot (world -X at the rack pose).
     const view::Vec3 axis{q[0], q[1], q[2]}, local{0, 1, 0};
     const auto t = view::cross(axis, local) * 2;
     const auto out = local + t * q[3] + view::cross(axis, t);
-    const auto offset = out * (slabSlides[static_cast<std::size_t>(p.name.back() - '0')] *
+    const auto offset = out * (slabSlides[static_cast<std::size_t>(p.name[14] - '0')] *
                                kCellsPerMetre);
     i.center[0] += offset.x;
     i.center[1] += offset.y;

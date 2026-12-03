@@ -62,7 +62,6 @@ SlabPathSpec samplePath() {
   s.railZ = 28.2f;
   s.liftZ = 15.f;
   s.parkCarriage = {29.f, 16.3f, 28.2f};
-  s.gripLocal = {0, 3.95f, -kSlabHalfThickness + .05f};
   s.floorZ = (0.0f - 1.05f) * 20;
   return s;
 }
@@ -372,19 +371,21 @@ TEST_CASE("departures: nearest the magazine first, a column together, within 1.4
       departureOrder({group(0, 0), group(20, 0), group(20, 10), group(-20, 0)}, magazine);
   CHECK(d.count == 3);
   CHECK(d.slot == std::vector<int>{1, 0, 0, 2});
-  CHECK(departureStep(1) == Approx(.12f));
-  CHECK(departureStep(4) == Approx(.12f));
+  // M26.8: every group has its own robot, so the departures need no stagger.
+  CHECK(departureStep(1) == Approx(0).margin(1e-6));
+  CHECK(departureStep(4) == Approx(std::min(.12f, kDeployDepartureSpan / 3)));
   CHECK(departureStep(20) == Approx(kDeployDepartureSpan / 19));
   for (const int n : {1, 2, 4, 11, 40, 200}) {
     CAPTURE(n);
     const float last =
         kDeployFirstDeparture + departureStep(n) * static_cast<float>(n - 1);
-    CHECK(last <= 1.4f + 1e-5f);
+    CHECK(last <= kDeployFirstDeparture + kDeployDepartureSpan + 1e-5f);
     CHECK(deployLastLock(n) == Approx(last + kSlabLockSeconds));
   }
   // No static fallback: any number of columns travels.
   CHECK(deployLastLock(1) == Approx(kDeployFirstDeparture + kSlabLockSeconds));
-  CHECK(stowTravelSeconds(1) == Approx(kSlabLockSeconds));
+  // The stow adds the robot's way home: the approach played backwards.
+  CHECK(stowTravelSeconds(1) == Approx(kSlabLockSeconds + kDeployFirstDeparture));
 }
 
 TEST_CASE("a relayout lifts, travels, turns, lowers and settles", "[unit][view][rig]") {
@@ -569,80 +570,36 @@ TEST_CASE("the slab's speed never jumps and peaks late in its travel (M25.3)",
   CHECK(peakAt > kSlabTravelStart + .55f * (kSlabTravelEnd - kSlabTravelStart));
 }
 
-TEST_CASE("the floor carriage holds its slab through its whole path (M26.5)",
-          "[unit][view][rig][carriage]") {
-  const auto s = samplePath();
-  const float wheel = kCarriageWheelRadiusMetres * 20.0f * s.labScale;
-  const auto rotate = [](const std::array<float, 4>& q, const Vec3& v) {
-    const Vec3 axis{q[0], q[1], q[2]};
-    const auto t = cross(axis, v) * 2;
-    return v + t * q[3] + cross(axis, t);
-  };
-  // The bay: the clamp holds the slab, its base has not rolled, and the column stands on
-  // the floor under it.
-  auto path = s;
-  path.departure = 0;
-  const auto bay = slabDeploy(path, -0.01f, 1);
-  CHECK(bay.inBay);
-  CHECK(bay.clampHolds);
-  CHECK(bay.base.z == Approx(path.floorZ));
-  CHECK(bay.roll == Approx(0).margin(1e-5));
-  CHECK(bay.base.z == Approx(path.floorZ));
-  // Through the path: the slab is never free, every contact is on the slab, and the base
-  // and mount head never rise above the slab's own centre (so nothing enters the board
-  // plane from the carriage).
-  float lastRoll = 0;
-  for (int i = 0; i <= static_cast<int>(kSlabLockSeconds * 60); ++i) {
-    const float u = static_cast<float>(i) / 60;
-    const auto p = slabDeploy(path, u, 1);
-    CAPTURE(u);
-    CHECK((p.clampHolds || p.clamped));
-    CHECK(p.clampHolds == !p.clamped);
-    CHECK(length(p.head - (p.centre + rotate(p.quat, {0, 0, -kSlabHalfThickness}))) <
-          1e-5f);
-    CHECK(length(p.clampGrip - (p.centre + rotate(p.quat, path.gripLocal))) < 1e-5f);
-    CHECK(p.base.z == Approx(path.floorZ));
-    CHECK(p.head.z <= p.centre.z + 1e-5f);
-    CHECK(p.base.z <= p.head.z);
-    CHECK(p.roll >= lastRoll - 1e-4f);  // forward: the wheels only roll on
-    lastRoll = p.roll;
+TEST_CASE("a slab pose carries its path time, which the robot's timeline is a function of (M26.8)",
+          "[unit][view][rig][robot]") {
+  auto path = samplePath();
+  path.departure = 0.7f;
+  // Before it leaves, and while the slab is on its way, the pose says where on its path it is.
+  for (const float t : {-0.4f, 0.0f, 1.3f, 4.2f, 6.0f}) {
+    CAPTURE(t);
+    CHECK(slabDeploy(path, t, 1).pathTime == Approx(t - path.departure));
   }
-  // The lock: the mount holds it, the clamp has let go, and the wheels have rolled the
-  // whole ground track from the park to the hang.
-  const auto locked = slabDeploy(path, kSlabLockSeconds, 1);
-  CHECK(locked.clamped);
-  CHECK_FALSE(locked.clampHolds);
-  const float leg1 = std::hypot(s.pickCentre.x + s.mastOffset.x - s.parkCarriage.x,
-                                s.pickCentre.y + s.mastOffset.y - s.parkCarriage.y);
-  const float leg2 =
-      std::hypot(s.hangCentre.x - s.pickCentre.x, s.hangCentre.y - s.pickCentre.y);
-  CHECK(locked.roll == Approx((leg1 + leg2) / wheel).margin(1e-3));
-  // Played backwards (a stow) the same path rolls back: the roll falls to zero.
-  float previous = locked.roll;
-  for (int i = static_cast<int>(kSlabLockSeconds * 60); i >= 0; --i) {
-    const auto p = slabDeploy(path, static_cast<float>(i) / 60, 1);
-    CAPTURE(i);
-    CHECK(p.roll <= previous + 1e-4f);
-    previous = p.roll;
+  // From the lock on, and in a calm move, it is seated: the lock's own time.
+  CHECK(slabDeploy(path, path.departure + kSlabLockSeconds + 1, 1).pathTime >=
+        kSlabLockSeconds);
+  CHECK(slabDeploy(path, 0.3f, 0).pathTime == Approx(kSlabLockSeconds));
+  // A stow plays the path backwards, and the path time runs back with it.
+  auto back = path;
+  back.departure = 0;
+  back.reversed = true;
+  CHECK(slabDeploy(back, kSlabLockSeconds - 1.0f, 1).pathTime == Approx(kSlabLockSeconds - 1.0f));
+  // The ground tracks of the slide and the rail run 0..1 across their phases, monotone.
+  CHECK(slideProgress(kSlabBreakFreeEnd) == Approx(0).margin(1e-6));
+  CHECK(slideProgress(kSlabSlideEnd) == Approx(1).margin(1e-6));
+  CHECK(railProgress(kSlabTravelStart) == Approx(0).margin(1e-6));
+  CHECK(railProgress(kSlabTravelEnd) == Approx(1).margin(1e-6));
+  float lastSlide = 0, lastRail = 0;
+  for (float u = -1; u <= kSlabLockSeconds + 1; u += 0.01f) {
+    CHECK(slideProgress(u) >= lastSlide - 1e-6f);
+    CHECK(railProgress(u) >= lastRail - 1e-6f);
+    lastSlide = slideProgress(u);
+    lastRail = railProgress(u);
   }
-  // Beyond the lock the mount holds it for good.
-  const auto after = slabDeploy(path, kSlabLockSeconds + .5f, 1);
-  CHECK(after.clamped);
-  CHECK_FALSE(after.clampHolds);
-  CHECK(after.roll == Approx(locked.roll));
-}
-
-TEST_CASE("the floor carriage and clamp clear the adjacent copies when settled (M26.5)",
-          "[unit][view][rig][carriage]") {
-  // The board plane is the slab face at z; nothing of the settled carriage (base, wheels,
-  // column, head, arm or clamp) rises to it, let alone above it, so the projected copies
-  // cannot be cut. The clamp only reaches up while it is carrying a slab.
-  const auto s = samplePath();
-  const auto p = slabDeploy(s, s.departure + kSlabLockSeconds + .2f, 1);
-  CHECK(p.clamped);
-  CHECK(p.base.z < p.centre.z);
-  CHECK(p.head.z < p.centre.z);
-  CHECK(p.clampGrip.z < p.centre.z);
 }
 
 TEST_CASE("the slab lags its carriage by a few degrees, critically damped (M25.3)",

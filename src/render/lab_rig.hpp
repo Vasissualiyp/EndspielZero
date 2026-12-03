@@ -8,6 +8,7 @@
 #include "variant/variant.hpp"
 #include "view/light_bridge.hpp"
 #include "view/rig_deploy.hpp"
+#include "view/robot.hpp"
 
 namespace cb::app {
 class Session;
@@ -39,7 +40,11 @@ struct RigLayout {
   float lastLock{0};
   view::Bounds room;  ///< the room's inner box
   view::Bounds layoutBounds;
-  float floorZ{0};  ///< board space: the lab floor the carriages roll on (M26.5)
+  float floorZ{0};  ///< board space: the lab floor the robots roll on
+  /// M26.8: one robot per mast group (its plan: dock, rack front, play position), and
+  /// whether a relayout is moving the slabs, so the robots follow them (`robotPose` track).
+  std::vector<view::RobotPlan> robots;
+  bool trackRobots{false};
   std::string bayPrefix;
   float bayWidth{0},
       bayDepth{0};  ///< a parked slab's face, board units (edge-on in its bay)
@@ -65,14 +70,14 @@ enum class RigPhase : std::uint8_t { Rest, Deploy, Stow };
 /// One piece of rig hardware drawn, for tests and the `rig` console dump.
 struct RigPiece {
   enum class Kind : std::uint8_t {
-    Base,         ///< M26.5: the floor carriage's chassis
-    Wheel,        ///< a drive wheel (and its visible spoke)
-    ColumnOuter,  ///< the telescoping column's outer tube
-    ColumnInner,  ///< its inner tube
-    Head,         ///< the mount head at the column's top
-    HeadArm,      ///< the arm from the head to the mount point under the slab
-    Clamp,        ///< the clamp's lock glow
-    ClampArm,     ///< the articulated clamp: shoulder, elbow, wrist
+    Chassis,  ///< M26.8: the robot's low body on its wheels
+    Wheel,    ///< a tyre, its hub or the marker that shows the roll
+    Turret,   ///< the turntable, its pedestal and the shoulder block
+    Link,     ///< the upper arm or the forearm (and its sleeve)
+    Joint,    ///< a joint housing: shoulder, elbow, wrist
+    Gripper,  ///< the end effector: palm bar, jaws, mount plates
+    Tab,      ///< the slab's handle the jaws close on
+    Led,      ///< the status strip, and the dock's light
     Yoke,
     Back,
     TBar,   ///< a rack's horizontal bar from the column to a slab's arm (M24.6)
@@ -82,16 +87,30 @@ struct RigPiece {
   int slab{-1};
   view::Bounds bounds;
 };
-/// M26.5: the floor carriage - its wheeled base, drive wheels and spokes, telescoping
-/// column, mount head, head arm and articulated clamp - appended to the lab batches as
-/// copies of their templates, with the yokes, T-bars and slab backs. The yoke and a rack's
-/// T-bars are round tubes (the `rig.yoke` cylinder, its axis turned onto the bar; M25.4).
-/// `backFade` dims the slab backs through the screen door as a shape's skin lifts off them
-/// (`slabBackFade`, M25.4); at 0 they are not drawn.
+/// The robot of every mast group for these slab poses (`view::robotPose` on the group's
+/// primary slab, the lowest of its stack).
+[[nodiscard]] std::vector<view::RobotPose> rigRobots(const RigLayout& layout,
+                                                     const std::vector<view::SlabPose>& poses);
+/// The parked bay (0..7) slab `slab` leaves from and returns to (`RigLayout::bay` for the
+/// first eight).
+[[nodiscard]] int baySlot(std::size_t slab) noexcept;
+/// The slab a group's robot holds: the lowest of its stack.
+[[nodiscard]] std::size_t primarySlab(const RigLayout& layout, std::size_t group) noexcept;
+/// Where the lab's dock is, board space: the floor point under the docked robot's chassis.
+[[nodiscard]] view::Vec3 dockOf(const LabScene& lab, const view::RigXform& x) noexcept;
+/// The robot's parts, its status LED and (for a group beyond the lab's own dock) its dock
+/// pad, appended to the lab batches as copies of their templates (`rig.robot.*`), with the
+/// yokes, T-bars and slab backs and each slab's handle. `backFade` dims the slab backs through
+/// the screen door as a shape's skin lifts off them (`slabBackFade`, M25.4); at 0 they are
+/// not drawn.
 std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
                                 const RigLayout& layout,
                                 const std::vector<view::SlabPose>& poses,
                                 float backFade = 1.0f);
+/// The robot docked and powered down where the lab keeps it, drawn in the lab's own space
+/// (or board space through `xform`): the picture of every scene that has no game rig.
+std::vector<RigPiece> appendDockedRobot(InstanceSet& set, const LabScene& lab,
+                                        const view::RigXform* xform = nullptr);
 /// The board rides its travelling slabs (M24.5): each board instance (cells, pieces,
 /// shadows, flourishes, the standby LED) of a slab that is not clamped moves rigidly with
 /// the slab's pose, shrunk to the bay's size while it is edge-on; parked in the bay it is
@@ -223,7 +242,7 @@ std::size_t appendCables(InstanceSet& set, const std::vector<RigCable>& cables,
 /// to, a parked group *lowers* until its lowest slab's underside is `kParkUnderMetres`
 /// above the floor, its column retracts to a short pedestal, and the projected shape
 /// above is clear. `f` is 0 at the hang and 1 parked.
-inline constexpr float kParkUnderMetres = 0.15f;
+inline constexpr float kParkUnderMetres = 0.25f;
 /// The stacked shape's tiles as light (`BoardOptions::stackedLight`).
 inline constexpr float kStackedLightOpacity = 0.8f;
 /// How far the slabs have risen for a stacked shape view at morph point `formed`: they

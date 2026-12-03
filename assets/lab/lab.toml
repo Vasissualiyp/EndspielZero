@@ -20,9 +20,11 @@ min = [-1.45, -0.40, 0.45]
 max = [ 1.45,  1.60, 2.05]
 rail_z = 2.46            # top of the carrying envelope: the lift peaks here
 mast_edge_gap = 0.06     # metres between the slab's far bezel edge and the column axis
-yoke_drop = 0.035        # the yoke's centre below the slab's back face
+yoke_drop = 0.02         # the yoke's centre below the slab's back face
 floor_z = 0.0            # the lab floor the carriage's wheels stand on
 slab_bay = "magazine.slab"   # prefix of the parked stand-ins, 0..7
+robot_dock = [2.06, 1.1]  # M26.8: where the robot docks (x, y metres) ...
+robot_heading = 0        # ... and which way it faces (degrees about +Z; 0 = +X, toward the rack)
 
 [[part]]
 name = "floor"
@@ -374,6 +376,94 @@ rot = [90, 90, 0]
 ao = 0.1
 
 [[part]]
+name = "magazine.slab.0.tab"
+focus = "magazine"
+mesh = "bevel"
+pos = [2.285, 1.38075, 1.3]
+size = [0.08, 0.022, 0.05]
+material = "metal"
+color = "#D5DAE1"
+group = "rig"
+rot = [90, 90, 0]
+
+[[part]]
+name = "magazine.slab.1.tab"
+focus = "magazine"
+mesh = "bevel"
+pos = [2.285, 1.49075, 1.3]
+size = [0.08, 0.022, 0.05]
+material = "metal"
+color = "#D5DAE1"
+group = "rig"
+rot = [90, 90, 0]
+
+[[part]]
+name = "magazine.slab.2.tab"
+focus = "magazine"
+mesh = "bevel"
+pos = [2.285, 1.60075, 1.3]
+size = [0.08, 0.022, 0.05]
+material = "metal"
+color = "#D5DAE1"
+group = "rig"
+rot = [90, 90, 0]
+
+[[part]]
+name = "magazine.slab.3.tab"
+focus = "magazine"
+mesh = "bevel"
+pos = [2.285, 1.71075, 1.3]
+size = [0.08, 0.022, 0.05]
+material = "metal"
+color = "#D5DAE1"
+group = "rig"
+rot = [90, 90, 0]
+
+[[part]]
+name = "magazine.slab.4.tab"
+focus = "magazine"
+mesh = "bevel"
+pos = [2.285, 1.82075, 1.3]
+size = [0.08, 0.022, 0.05]
+material = "metal"
+color = "#D5DAE1"
+group = "rig"
+rot = [90, 90, 0]
+
+[[part]]
+name = "magazine.slab.5.tab"
+focus = "magazine"
+mesh = "bevel"
+pos = [2.285, 1.93075, 1.3]
+size = [0.08, 0.022, 0.05]
+material = "metal"
+color = "#D5DAE1"
+group = "rig"
+rot = [90, 90, 0]
+
+[[part]]
+name = "magazine.slab.6.tab"
+focus = "magazine"
+mesh = "bevel"
+pos = [2.285, 2.04075, 1.3]
+size = [0.08, 0.022, 0.05]
+material = "metal"
+color = "#D5DAE1"
+group = "rig"
+rot = [90, 90, 0]
+
+[[part]]
+name = "magazine.slab.7.tab"
+focus = "magazine"
+mesh = "bevel"
+pos = [2.285, 2.15075, 1.3]
+size = [0.08, 0.022, 0.05]
+material = "metal"
+color = "#D5DAE1"
+group = "rig"
+rot = [90, 90, 0]
+
+[[part]]
 name = "magazine.bayleds"
 focus = "magazine"
 mesh = "file:models/magazine_leds.obj"
@@ -467,73 +557,250 @@ group = "rig"
 rot = [90, 90, 0]
 ao = 0.1
 
-# M26.5: the floor carriage. A low wheeled base rolls on the lab floor; a telescoping
-# column rises from it to a mount head under the slab. The templates' origins are their
-# own centres (the column tubes' origins are their tops, as the gantry masts were).
+# M26.8: the robot. One wheeled robot docks on the floor pad at the rack's foot, folded and
+# powered down, and does the carrying: it rolls to the rack, reaches in with an arm, closes
+# its jaws on the slab's handle and tows the slab out, then rolls it to the play position and
+# seats it on its wrist's mount plate. These are templates (copies of them are placed each
+# frame by render::appendRobot, sized in metres by their placement); the dock pad, charger and
+# the handle on each parked slab are ordinary parts below.
 [[part]]
-name = "rig.carriage.base"
+name = "rig.robot.chassis"
 mesh = "bevel"
-pos = [0, 0.6, 0.045]
-size = [0.30, 0.26, 0.09]
+pos = [0, 0.6, 0.1]
+size = [0.60, 0.34, 0.12]
 material = "metal"
-color = "#3A3F47"
+color = "#59616D"
 group = "template"
 
 [[part]]
-name = "rig.carriage.wheel"
+name = "rig.robot.tyre"
 mesh = "cylinder"
-pos = [0, 0.6, 0.05]
-size = [0.05, 0.05, 0.035]
+pos = [0, 0.6, 0.065]
+size = [0.13, 0.13, 0.045]
 material = "matte"
-color = "#15171B"
+color = "#1B1D21"
 group = "template"
 
-# A spoke bar across the wheel's outer face: a plain cylinder is rotationally symmetric,
-# so this is what visibly rolls with the distance travelled.
 [[part]]
-name = "rig.carriage.spoke"
-mesh = "bevel"
-pos = [0, 0.6, 0.05]
-size = [0.07, 0.014, 0.04]
+name = "rig.robot.hub"
+mesh = "cylinder"
+pos = [0, 0.6, 0.065]
+size = [0.085, 0.085, 0.049]
 material = "metal"
-color = "#5A6069"
+color = "#AEB5C0"
+group = "template"
+
+# A bright bar across the wheel's outer face: a cylinder is rotationally symmetric, so this
+# is what visibly turns with the distance rolled.
+[[part]]
+name = "rig.robot.mark"
+mesh = "bevel"
+pos = [0, 0.6, 0.065]
+size = [0.1, 0.016, 0.004]
+material = "matte"
+color = "#F2F4F7"
 group = "template"
 
 [[part]]
-name = "rig.column.outer"
-mesh = "file:models/gantry_mast_outer.obj"
-pos = [0, 0.6, 2.46]
-size = [1, 1, 1]
+name = "rig.robot.fork"
+mesh = "bevel"
+pos = [0, 0.6, 0.065]
+size = [0.05, 0.012, 0.11]
+material = "metal"
+color = "#2F353D"
+group = "template"
+
+[[part]]
+name = "rig.robot.turret"
+mesh = "cylinder"
+pos = [0, 0.6, 0.2]
+size = [0.26, 0.26, 0.04]
 material = "metal"
 color = "#3A3F47"
 group = "template"
 
 [[part]]
-name = "rig.column.inner"
-mesh = "file:models/gantry_mast_inner.obj"
-pos = [0, 0.6, 1.86]
-size = [1, 1, 1]
-material = "metal"
-color = "#4A5059"
-group = "template"
-
-[[part]]
-name = "rig.carriage.head"
-mesh = "bevel"
-pos = [0, 0.6, 1.0]
-size = [0.16, 0.14, 0.05]
-material = "metal"
-color = "#4A5059"
-group = "template"
-
-[[part]]
-name = "rig.carriage.clamp"
+name = "rig.robot.pedestal"
 mesh = "cylinder"
-pos = [0, 0.6, 1.0]
-size = [0.03, 0.03, 0.03]
+pos = [0, 0.6, 0.3]
+size = [0.11, 0.11, 0.2]
+material = "metal"
+color = "#6C7480"
+group = "template"
+
+[[part]]
+name = "rig.robot.block"
+mesh = "bevel"
+pos = [0, 0.6, 0.4]
+size = [0.10, 0.13, 0.10]
+material = "metal"
+color = "#59616D"
+group = "template"
+
+[[part]]
+name = "rig.robot.joint"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.11, 0.11, 0.1]
+material = "metal"
+color = "#C98F34"
+group = "template"
+
+[[part]]
+name = "rig.robot.link"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.06, 0.06, 0.5]
+material = "metal"
+color = "#B9C0CA"
+group = "template"
+
+[[part]]
+name = "rig.robot.sleeve"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.08, 0.08, 0.14]
 material = "metal"
 color = "#4A5059"
 group = "template"
+
+[[part]]
+name = "rig.robot.post"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.03, 0.03, 0.1]
+material = "metal"
+color = "#8A919C"
+group = "template"
+
+[[part]]
+name = "rig.robot.palm"
+mesh = "bevel"
+pos = [0, 0.6, 0.4]
+size = [0.12, 0.27, 0.014]
+material = "metal"
+color = "#59616D"
+group = "template"
+
+[[part]]
+name = "rig.robot.plate"
+mesh = "bevel"
+pos = [0, 0.6, 0.4]
+size = [0.11, 0.08, 0.012]
+material = "metal"
+color = "#E8A33D"
+group = "template"
+
+[[part]]
+name = "rig.robot.jaw"
+mesh = "bevel"
+pos = [0, 0.6, 0.4]
+size = [0.075, 0.014, 0.06]
+material = "metal"
+color = "#F2A93B"
+group = "template"
+
+[[part]]
+name = "rig.robot.tab"
+mesh = "bevel"
+pos = [0, 0.6, 0.4]
+size = [0.08, 0.022, 0.05]
+material = "metal"
+color = "#D5DAE1"
+group = "template"
+
+[[part]]
+name = "rig.robot.led"
+mesh = "box"
+pos = [0, 0.6, 0.4]
+size = [0.1, 0.1, 0.1]
+material = "glow"
+color = "#6FE3FF"
+group = "template"
+
+[[part]]
+name = "rig.robot.led.standby"
+mesh = "box"
+pos = [0, 0.6, 0.4]
+size = [0.1, 0.1, 0.1]
+material = "glow"
+color = "#FF9F43"
+group = "template"
+
+[[part]]
+name = "rig.dock.led"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.05, 0.05, 0.012]
+material = "glow"
+color = "#6FE3FF"
+group = "template"
+
+[[part]]
+name = "rig.dock.led.standby"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.05, 0.05, 0.012]
+material = "glow"
+color = "#FF9F43"
+group = "template"
+
+# The dock: a marked floor plate and a charger post at the robot's tail (robot_dock in
+# [deploy] says where; the plate is 0.8 x 0.6 m and the post stands 0.395 m behind the
+# chassis centre). The robot docks facing +X, toward the rack, so the post is on its -X side.
+[[part]]
+name = "dock.pad"
+mesh = "bevel"
+pos = [2.06, 1.1, 0.006]
+size = [0.80, 0.60, 0.012]
+material = "matte"
+color = "#2C3138"
+group = "rig"
+
+[[part]]
+name = "dock.mark.n"
+mesh = "bevel"
+pos = [2.06, 1.385, 0.0135]
+size = [0.76, 0.02, 0.003]
+material = "matte"
+color = "#C99A2E"
+group = "rig"
+
+[[part]]
+name = "dock.mark.s"
+mesh = "bevel"
+pos = [2.06, 0.815, 0.0135]
+size = [0.76, 0.02, 0.003]
+material = "matte"
+color = "#C99A2E"
+group = "rig"
+
+[[part]]
+name = "dock.mark.e"
+mesh = "bevel"
+pos = [1.68, 1.1, 0.0135]
+size = [0.02, 0.55, 0.003]
+material = "matte"
+color = "#C99A2E"
+group = "rig"
+
+[[part]]
+name = "dock.mark.w"
+mesh = "bevel"
+pos = [2.44, 1.1, 0.0135]
+size = [0.02, 0.55, 0.003]
+material = "matte"
+color = "#C99A2E"
+group = "rig"
+
+[[part]]
+name = "dock.charger"
+mesh = "bevel"
+pos = [1.665, 1.1, 0.1]
+size = [0.08, 0.16, 0.20]
+material = "metal"
+color = "#3A3F47"
+group = "rig"
 
 # M25.4: the yoke (and a rack's T-bars, built from it) is a round tube, turned onto its
 # bar by appendRig; the rig's rails, bridges and tray are bevelled bars.

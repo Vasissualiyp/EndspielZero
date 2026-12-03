@@ -81,7 +81,8 @@ TEST_CASE("physical gantry loads obey speed and acceleration caps at 60 Hz (M25.
         float baseSpeed = 0, baseAcceleration = 0;
         auto previous = rigPoses(*layout, phase, -1.0f / 60, 1);
         std::vector<view::Vec3> velocity(previous.size());
-        std::vector<view::Vec3> baseVelocity(previous.size());
+        auto lastRobots = rigRobots(*layout, previous);
+        std::vector<view::Vec3> baseVelocity(lastRobots.size());
         const float metre = kCellsPerMetre * layout->xform.labScale;
         for (int i = 0; i <= static_cast<int>((end + .5f) * 60); ++i) {
           const auto poses = rigPoses(*layout, phase, static_cast<float>(i) / 60, 1);
@@ -91,14 +92,18 @@ TEST_CASE("physical gantry loads obey speed and acceleration caps at 60 Hz (M25.
             vertical = std::max(vertical, std::abs(v.z));
             acceleration = std::max(acceleration, view::length(v - velocity[k]) * 60);
             velocity[k] = v;
-            // M26.5: the floor carriage's base is a moving part carrying the load, so its
-            // roll obeys the same caps.
-            const auto bv = (poses[k].base - previous[k].base) * (60 / metre);
+          }
+          // M26.8: the robot's chassis is a moving mass carrying the load, so its roll
+          // obeys the same caps (one robot per group).
+          const auto robots = rigRobots(*layout, poses);
+          for (std::size_t k = 0; k < robots.size(); ++k) {
+            const auto bv = (robots[k].chassis - lastRobots[k].chassis) * (60 / metre);
             baseSpeed = std::max(baseSpeed, view::length(bv));
             baseAcceleration =
                 std::max(baseAcceleration, view::length(bv - baseVelocity[k]) * 60);
             baseVelocity[k] = bv;
           }
+          lastRobots = robots;
           previous = poses;
         }
         CAPTURE(phase, speed, vertical, acceleration, baseSpeed, baseAcceleration);
@@ -115,96 +120,6 @@ TEST_CASE("physical gantry loads obey speed and acceleration caps at 60 Hz (M25.
         CHECK(acceleration <= 1.5f);
         CHECK(baseSpeed <= .8f);
         CHECK(baseAcceleration <= 1.5f);
-      }
-    }
-  }
-}
-
-TEST_CASE("every slab is held by the clamp or the mount, and the carriage clears the copies",
-          "[render][rig][weight][carriage]") {
-  const auto lab = shippedLab();
-  // Every shipped variant, flat and in its shape view, at every 60 Hz frame of a deploy
-  // and a stow (a larger layout than the rack's bays is out of scope, as in the caps
-  // test).
-  std::vector<std::pair<std::string, bool>> cases;
-  for (const auto& file : std::filesystem::directory_iterator(test::repoRoot() / "variants"))
-    if (file.path().extension() == ".toml") {
-      cases.emplace_back(file.path().stem().string(), false);
-      cases.emplace_back(file.path().stem().string(), true);
-    }
-  for (const auto& [name, shape] : cases) {
-    CAPTURE(name, shape);
-    auto layout = rigLayout(lab, rigView(name.c_str(), shape));
-    REQUIRE(layout);
-    if (layout->slabs.size() > 8) continue;
-    const float metre = kCellsPerMetre * layout->xform.labScale;
-    const float halfMillimetre = 0.0005f * metre;
-    // Every frame of a deploy and a stow: the slab is never free. Its mount point sits on
-    // its underside and its clamp's grip on its back edge, both within 0.5 mm of where the
-    // slab's own pose puts them.
-    for (const auto phase : {RigPhase::Deploy, RigPhase::Stow}) {
-      const float end = phase == RigPhase::Deploy
-                            ? layout->lastLock
-                            : view::stowTravelSeconds(layout->slots);
-      for (int i = 0; i <= static_cast<int>(end * 60); ++i) {
-        const float age = static_cast<float>(i) / 60;
-        const auto poses = rigPoses(*layout, phase, age, 1);
-        for (std::size_t k = 0; k < poses.size(); ++k) {
-          const auto& p = poses[k];
-          const auto& path = layout->paths[k];
-          CAPTURE(phase, age, k);
-          CHECK((p.clampHolds || p.clamped));
-          CHECK(view::length(p.head - (p.centre + rotate(p.quat, {0, 0,
-                                                                   -view::kSlabHalfThickness}))) <=
-                halfMillimetre);
-          CHECK(view::length(p.clampGrip - (p.centre + rotate(p.quat, path.gripLocal))) <=
-                halfMillimetre);
-          CHECK(p.base.z == Catch::Approx(layout->floorZ).margin(1e-4));
-        }
-      }
-    }
-    // Settled play on a board with copies: nothing of the carriage reaches the board
-    // plane, over the board or over the projected copies a ring out. (A stacked D>=3
-    // board has no copies; its upper levels are planes the carriage legitimately reaches.)
-    const bool copies = !shape && (name == "torus" || name == "mobius" || name == "klein");
-    if (!copies) continue;
-    const auto rest = rigPoses(*layout, RigPhase::Rest, 0, 1);
-    InstanceSet set;
-    const auto pieces = appendRig(set, lab, *layout, rest);
-    const float plane = layout->slabs.front().z;
-    for (const auto& piece : pieces) {
-      using K = RigPiece::Kind;
-      if (piece.kind != K::Base && piece.kind != K::Wheel &&
-          piece.kind != K::ColumnOuter && piece.kind != K::ColumnInner &&
-          piece.kind != K::Head && piece.kind != K::HeadArm &&
-          piece.kind != K::ClampArm && piece.kind != K::Clamp)
-        continue;
-      CAPTURE(static_cast<int>(piece.kind), piece.group, piece.slab);
-      CHECK(piece.bounds.maxZ <= plane + 1e-3f);
-    }
-    // A relayout lifts every slab only 0.08 m, so the mount head and column stay under
-    // the plane through it too - the copies may still be drawn.
-    {
-      const auto before = rigView(name.c_str(), shape);
-      auto s2 = app::Session::create(test::loadVariant(name));
-      REQUIRE(s2);
-      auto a = app::parseAction((*s2)->variant(), "axes rank,file");
-      REQUIRE(a);
-      REQUIRE((*s2)->apply(*a));
-      const auto after = (*s2)->placements();
-      const auto from = rigLayout(lab, before);
-      REQUIRE(from);
-      const auto to = rigLayoutAfter(lab, *from, after);
-      REQUIRE(to);
-      const auto move = relayoutOf(lab, *from, before, *to, after);
-      for (int i = 0; i <= static_cast<int>((move.lead + move.seconds + .1f) * 60); ++i) {
-        const auto frame =
-            relayoutFrame(lab, move, after, static_cast<float>(i) / 60, 1);
-        for (const auto& p : frame.poses) {
-          CAPTURE(i);
-          CHECK(p.head.z <= plane + 1e-3f);
-          CHECK(p.base.z <= plane + 1e-3f);
-        }
       }
     }
   }

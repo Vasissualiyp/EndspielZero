@@ -134,8 +134,6 @@ TEST_CASE("the shipped lab uses the authored OBJ assemblies at their base origin
         Model{"lamp.head.emitter", "lamp_head_emitter.obj", io::LabMaterial::Glow},
         Model{"magazine.frame", "magazine.obj", io::LabMaterial::Metal},
         Model{"magazine.bayleds", "magazine_leds.obj", io::LabMaterial::Glow},
-        Model{"rig.column.outer", "gantry_mast_outer.obj", io::LabMaterial::Metal},
-        Model{"rig.column.inner", "gantry_mast_inner.obj", io::LabMaterial::Metal},
         Model{"door.panel", "door_roller.obj", io::LabMaterial::Metal},
         Model{"screen.old", "bench_monitor.obj", io::LabMaterial::Matte},
         Model{"tools.mug", "clutter_mug.obj", io::LabMaterial::Matte},
@@ -171,17 +169,24 @@ TEST_CASE("the shipped lab uses the authored OBJ assemblies at their base origin
   CHECK(part("magazine.frame").pos == part("magazine.bayleds").pos);
   CHECK(part("magazine.frame").pos[0] == Catch::Approx(2.5f));
   CHECK(part("door.panel").pos[2] == 0);
-  // M26.5: the floor carriage's templates - a bevelled chassis, round wheels, a
-  // telescoping column, a bevelled mount head and a round clamp.
-  const auto& base = part("rig.carriage.base");
-  CHECK(base.mesh == io::LabMesh::Bevel);
-  CHECK(base.pos[2] - base.size[2] / 2 == Catch::Approx(0.0f));  // on the floor
-  const auto& wheel = part("rig.carriage.wheel");
-  CHECK(wheel.mesh == io::LabMesh::Cylinder);
-  CHECK(wheel.size[0] == Catch::Approx(.05f));
-  CHECK(part("rig.carriage.spoke").mesh == io::LabMesh::Bevel);
-  CHECK(part("rig.carriage.head").mesh == io::LabMesh::Bevel);
-  CHECK(part("rig.carriage.clamp").mesh == io::LabMesh::Cylinder);
+  // M26.8: the robot's templates - a bevelled chassis, round tyres and hubs, round links
+  // and joint housings, bevelled gripper plates and jaws, a glowing status strip.
+  const auto& chassis = part("rig.robot.chassis");
+  CHECK(chassis.mesh == io::LabMesh::Bevel);
+  const auto& tyre = part("rig.robot.tyre");
+  CHECK(tyre.mesh == io::LabMesh::Cylinder);
+  CHECK(tyre.size[0] == Catch::Approx(.13f));
+  CHECK(part("rig.robot.mark").mesh == io::LabMesh::Bevel);
+  CHECK(part("rig.robot.link").mesh == io::LabMesh::Cylinder);
+  CHECK(part("rig.robot.joint").mesh == io::LabMesh::Cylinder);
+  CHECK(part("rig.robot.jaw").mesh == io::LabMesh::Bevel);
+  CHECK(part("rig.robot.led").material == io::LabMaterial::Glow);
+  CHECK(part("rig.robot.led.standby").material == io::LabMaterial::Glow);
+  // The dock the robot sleeps on, and the handle on every parked slab.
+  CHECK(part("dock.pad").pos[0] == Catch::Approx(d->deploy->robotDock[0]));
+  CHECK(part("dock.pad").pos[1] == Catch::Approx(d->deploy->robotDock[1]));
+  for (int slot = 0; slot < 8; ++slot)
+    CHECK(part("magazine.slab." + std::to_string(slot) + ".tab").rot == part("magazine.slab." + std::to_string(slot)).rot);
   CHECK(part("rig.yoke").mesh == io::LabMesh::Cylinder);
   for (const auto& p : d->parts) {
     CHECK_FALSE(p.name.starts_with("door.slats."));
@@ -451,9 +456,9 @@ TEST_CASE("the shipped lab has a deploy volume around gantry.centre",
     CHECK(c[a] <= d->deploy->max[a]);
   }
   CHECK(d->deploy->railZ > d->deploy->max[2]);
-  // The carriage template and the rig hardware the deploy copies (M24.5 Step 1.2).
-  for (const auto* name : {"rig.carriage.base", "rig.carriage.wheel", "rig.column.outer",
-                           "rig.column.inner", "rig.carriage.head", "rig.yoke",
+  // The robot templates and the rig hardware the deploy copies (M24.5 Step 1.2, M26.8).
+  for (const auto* name : {"rig.robot.chassis", "rig.robot.tyre", "rig.robot.link",
+                           "rig.robot.jaw", "rig.robot.tab", "rig.yoke",
                            "rig.slab.back", "rig.clamp.glow", "magazine.slab.0"}) {
     CAPTURE(name);
     CHECK(std::any_of(d->parts.begin(), d->parts.end(),

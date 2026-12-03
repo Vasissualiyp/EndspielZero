@@ -238,23 +238,6 @@ SlabPose slabDeploy(const SlabPathSpec& s, float t, float intensity) noexcept {
   const auto carriageAt = [&](const Vec3& centre) {
     return Vec3{centre.x + s.mastOffset.x, centre.y + s.mastOffset.y, s.railZ};
   };
-  // M26.5: the floor carriage under the slab. Its base rolls along the column's own
-  // ground track; its mount head touches the slab's underside and its clamp holds the
-  // slab's back edge until the mount takes it. `take` and `railProgress` are the two
-  // horizontal phases of the base's travel, so the wheels' roll is their arc length.
-  const float wheel = kCarriageWheelRadiusMetres * kCellsPerMetre * std::max(1e-3f, s.labScale);
-  const Vec3 pickCarriage = carriageAt(s.pickCentre);
-  const float leg1 = std::hypot(pickCarriage.x - s.parkCarriage.x,
-                                pickCarriage.y - s.parkCarriage.y);
-  const float leg2 = std::hypot(s.hangCentre.x - s.pickCentre.x,
-                                s.hangCentre.y - s.pickCentre.y);
-  const auto finish = [&](float take, float railProgress) {
-    p.base = {p.carriage.x, p.carriage.y, s.floorZ};
-    p.head = p.centre + qrotate(p.quat, {0, 0, -kSlabHalfThickness});
-    p.clampGrip = p.centre + qrotate(p.quat, s.gripLocal);
-    p.roll = (leg1 * take + leg2 * railProgress) / wheel;
-    p.clampHolds = !p.clamped;
-  };
   if (intensity < .5f || t - s.departure >= kSlabLockSeconds) {
     p.centre = s.hangCentre;
     p.quat = kIdentity;
@@ -263,31 +246,30 @@ SlabPose slabDeploy(const SlabPathSpec& s, float t, float intensity) noexcept {
     p.clamped = true;
     p.inBay = false;
     if (intensity >= .5f) p.clampPulse = clampPulse(t - s.departure - kSlabLockSeconds);
-    finish(1, 1);
+    p.pathTime = std::max(kSlabLockSeconds, t - s.departure);
     return p;
   }
   const float u = t - s.departure;
-  const float slide =
-      heavyEase((u - kSlabBreakFreeEnd) / (kSlabSlideEnd - kSlabBreakFreeEnd));
+  const float slide = slideProgress(u);
   const float lift = smoother((u - kSlabLiftStart) / (kSlabLiftEnd - kSlabLiftStart));
-  const float railProgress =
-      heavyEase((u - kSlabTravelStart) / (kSlabTravelEnd - kSlabTravelStart));
+  const float rail = railProgress(u);
   const float lower = smoother((u - kSlabLowerStart) / (kSlabLowerEnd - kSlabLowerStart));
   p.inBay = u < 0;
   p.centre = lerp3(s.bayCentre, s.pickCentre, slide);
-  p.centre.x += (s.hangCentre.x - s.pickCentre.x) * railProgress;
-  p.centre.y += (s.hangCentre.y - s.pickCentre.y) * railProgress;
+  p.centre.x += (s.hangCentre.x - s.pickCentre.x) * rail;
+  p.centre.y += (s.hangCentre.y - s.pickCentre.y) * rail;
   p.centre.z += (s.liftZ - s.pickCentre.z + kSlabDrop) * lift +
                 (s.hangCentre.z - s.liftZ) * lower - latchDrop(u) - settleDip(u);
   // The slab remains edge-on until it has slid clear of its bay. Rotation overlaps
   // the continuing rise and rail travel instead of introducing another stop.
   const float tilt = smoother((u - kSlabTravelStart) / (kSlabTiltEnd - kSlabTravelStart));
   p.quat = tilt <= 0 ? s.bayQuat : slerp(s.bayQuat, kIdentity, tilt);
+  p.pathTime = u;
   const float reach = s.departure + kSlabTakeUpEnd;
   const float take = reach > 0 ? smoother(std::max(0.f, t) / reach) : 1.f;
   // Once attached, the carriage tracks the load inside the rail's pick limit.
-  const Vec3 carried{std::lerp(s.pickCentre.x, s.hangCentre.x, railProgress),
-                     std::lerp(s.pickCentre.y, s.hangCentre.y, railProgress), p.centre.z};
+  const Vec3 carried{std::lerp(s.pickCentre.x, s.hangCentre.x, rail),
+                     std::lerp(s.pickCentre.y, s.hangCentre.y, rail), p.centre.z};
   const Vec3 target = carriageAt(carried);
   p.carriage = {std::lerp(s.parkCarriage.x, target.x, take),
                 std::lerp(s.parkCarriage.y, target.y, take), s.railZ};
@@ -306,8 +288,14 @@ SlabPose slabDeploy(const SlabPathSpec& s, float t, float intensity) noexcept {
       p.quat = qmul(q, p.quat);
     }
   }
-  finish(take, railProgress);
   return p;
+}
+
+float slideProgress(float u) noexcept {
+  return heavyEase((u - kSlabBreakFreeEnd) / (kSlabSlideEnd - kSlabBreakFreeEnd));
+}
+float railProgress(float u) noexcept {
+  return heavyEase((u - kSlabTravelStart) / (kSlabTravelEnd - kSlabTravelStart));
 }
 
 float departureStep(int slots) noexcept {
@@ -323,7 +311,10 @@ float deployLastLock(int slots) noexcept {
 
 float stowTravelSeconds(int slots) noexcept {
   const int n = std::max(1, slots);
-  return departureStep(n) * static_cast<float>(n - 1) + kSlabLockSeconds;
+  // The slabs' travel, then the robot's way home: it lets go, folds and rolls onto its
+  // dock (M26.8), the deploy's approach played backwards.
+  return departureStep(n) * static_cast<float>(n - 1) + kSlabLockSeconds +
+         kDeployFirstDeparture;
 }
 
 namespace {

@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "view/robot.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace cb::view {
+namespace {
+using Q = std::array<float, 4>;
+constexpr double kPi = std::numbers::pi;
+constexpr double D(float v) noexcept { return static_cast<double>(v); }
+constexpr float F(double v) noexcept { return static_cast<float>(v); }
+/// How far the chassis stands off to one side of the line from the arm to the grip.
+constexpr double kLateralMax = 0.28;
+/// How far behind the rack front the dock is, when a robot has its own.
+constexpr double kDockRetreat = 0.25;
+/// Folded joints: the turret has swung the arm back over the chassis, the upper arm lies along
+/// it and the forearm folds forward over that.
+constexpr double kFoldTurret = 2.6, kFoldShoulder = -0.03, kFoldElbow = 2.80;
+
+double sm(double x) noexcept {
+  x = std::clamp(x, 0.0, 1.0);
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+double wrapTo(double a, double lo) noexcept {
+  while (a < lo) a += 2 * kPi;
+  while (a >= lo + 2 * kPi) a -= 2 * kPi;
+  return a;
+}
+double wrapPi(double a) noexcept {
+  return wrapTo(a, -kPi);
+}
+Vec3 qrot(const Q& q, const Vec3& v) noexcept {
+  const Vec3 axis{q[0], q[1], q[2]};
+  const auto t = cross(axis, v) * 2;
+  return v + t * q[3] + cross(axis, t);
+}
+Q yawQuat(double yaw) noexcept {
+  return {0, 0, F(std::sin(yaw / 2)), F(std::cos(yaw / 2))};
+}
+Q slerpQ(Q a, const Q& b, float f) noexcept {
+  float d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  if (d < 0) {
+    for (float& c : a) c = -c;
+    d = -d;
+  }
+  float wa = 1 - f, wb = f;
+  if (d < .9995f) {
+    const float th = std::acos(std::clamp(d, -1.0f, 1.0f));
+    const float s = std::sin(th);
+    wa = std::sin((1 - f) * th) / s;
+    wb = std::sin(f * th) / s;
+  }
+  Q out{};
+  float n = 0;
+  for (std::size_t i = 0; i < 4; ++i) {
+    out[i] = wa * a[i] + wb * b[i];
+    n += out[i] * out[i];
+  }
+  n = std::sqrt(n);
+  for (float& c : out) c /= n;
+  return out;
+}
+struct P2 {
+  double x{0}, y{0};
+};
+P2 operator+(P2 a, P2 b) noexcept { return {a.x + b.x, a.y + b.y}; }
+P2 operator-(P2 a, P2 b) noexcept { return {a.x - b.x, a.y - b.y}; }
+P2 operator*(P2 a, double s) noexcept { return {a.x * s, a.y * s}; }
+double len(P2 a) noexcept { return std::hypot(a.x, a.y); }
+P2 unit(P2 a) noexcept {
+  const double l = len(a);
+  return l > 1e-12 ? P2{a.x / l, a.y / l} : P2{1, 0};
+}
+P2 hermite(P2 p0, P2 m0, P2 p1, P2 m1, double s) noexcept {
+  const double s2 = s * s, s3 = s2 * s;
+  return p0 * (2 * s3 - 3 * s2 + 1) + m0 * (s3 - 2 * s2 + s) + p1 * (-2 * s3 + 3 * s2) +
+         m1 * (s3 - s2);
+}
+P2 xy(const Vec3& v) noexcept { return {D(v.x), D(v.y)}; }
+P2 dirOf(double heading) noexcept { return {std::cos(heading), std::sin(heading)}; }
+
+/// The slab body's growth from edge-on to face-up (the fraction `carryBoard` uses).
+float faceFraction(const std::array<float, 4>& bay, const std::array<float, 4>& q) noexcept {
+  const float w0 = std::abs(bay[3]);
+  return w0 >= 1 ? 1.0f : std::clamp((std::abs(q[3]) - w0) / (1 - w0), 0.f, 1.f);
+}
+Vec3 wristLocal(float metre) noexcept {
+  return {kRobotWristLocal[0] * metre, kRobotWristLocal[1] * metre, kRobotWristLocal[2] * metre};
+}
+
+/// The chassis' ground track at path time `p`: the leg from the dock to the rack front, the
+/// slab's own slide (towed backwards), then the curve to the play position. A pure function
+/// of `p`, in double so its derivatives are clean.
+struct Track {
+  const RobotPlan& plan;
+  P2 dock, front, slideEnd, play;
+  P2 slideDir, playDir;
+  explicit Track(const RobotPlan& pl)
+      : plan(pl), dock(xy(pl.dock)), front(xy(pl.front)), slideEnd(xy(pl.slideEnd)),
+        play(xy(pl.play)) {
+    slideDir = len(slideEnd - front) > 1e-9 ? unit(slideEnd - front) : dirOf(D(pl.dockHeading));
+    playDir = dirOf(D(pl.playHeading));
+  }
+  [[nodiscard]] P2 at(double p) const noexcept {
+    const double start = D(kRobotRollStart), end = D(kRobotRollEnd);
+    if (p <= start) return dock;
+    if (p < end) {
+      const double chord = len(front - dock);
+      const double k = std::max(chord * 1.1, 1e-3);
+      // The robot drives in reverse: its tail leads, so it moves away from where it faces.
+      return hermite(dock, dirOf(D(plan.dockHeading)) * (-k), front, slideDir * k,
+                     sm((p - start) / (end - start)));
+    }
+    const double slide = D(slideProgress(F(p)));
+    const double rail = D(railProgress(F(p)));
+    const P2 chord = play - slideEnd;
+    const double k = len(chord) * 0.8;
+    const P2 q = hermite({0, 0}, slideDir * k, chord, playDir * (-k), rail);
+    return front + (slideEnd - front) * slide + q;
+  }
+  [[nodiscard]] double heading(double p) const noexcept {
+    constexpr double d = 2e-3;
+    const P2 v = at(p + d) - at(p - d);
+    // Facing the rack and then the board while it backs away from them. On the first leg
+    // the track is a clean double polynomial, so its direction is exact however slowly it
+    // starts; later it is made of float progress curves, which are noise below a
+    // thousandth of a millimetre.
+    const bool first = p > D(kRobotRollStart) && p < D(kRobotRollEnd);
+    if (len(v) > (first ? 1e-12 : 2e-4)) return std::atan2(-v.y, -v.x);
+    if (p <= D(kRobotRollStart)) return D(plan.dockHeading);
+    if (p < D(kSlabTravelStart)) return std::atan2(-slideDir.y, -slideDir.x);
+    return D(plan.playHeading);
+  }
+  [[nodiscard]] double distance(double p) const noexcept {
+    const double start = D(kRobotRollStart);
+    if (p <= start) return 0;
+    const double hi = std::min(p, D(kSlabLockSeconds));
+    const int n = std::max(16, static_cast<int>(std::ceil((hi - start) / 0.02)));
+    const double h = (hi - start) / n;
+    double sum = 0;
+    P2 prev = at(start);
+    for (int i = 1; i <= n; ++i) {
+      const P2 cur = at(start + h * i);
+      sum += len(cur - prev);
+      prev = cur;
+    }
+    return sum;
+  }
+};
+}  // namespace
+
+Vec3 gripLocal(float depth, float metre) noexcept {
+  return {0, depth * .5f - kRobotTabInset * metre, -kSlabHalfThickness};
+}
+float gripDepth(const RobotPlan& plan, const std::array<float, 4>& q) noexcept {
+  const float f = faceFraction(plan.bayQuat, q);
+  const float d = plan.bayDepth > 0 ? plan.bayDepth : plan.depth;
+  return d + (plan.depth - d) * f;
+}
+
+Vec3 shoulderPoint(const Vec3& c, float heading, float metre) noexcept {
+  const float o = kRobotTurretX * metre;
+  return {c.x + std::cos(heading) * o, c.y + std::sin(heading) * o,
+          c.z + kRobotShoulderZ * metre};
+}
+
+ArmPoints armPoints(const Vec3& chassis, float heading, float turret, float shoulder,
+                    float elbow, float metre) noexcept {
+  ArmPoints a;
+  a.shoulder = shoulderPoint(chassis, heading, metre);
+  const float az = heading + turret;
+  const Vec3 out{std::cos(az), std::sin(az), 0};
+  a.hinge = {-out.y, out.x, 0};
+  const float l1 = kRobotUpperArm * metre, l2 = kRobotForearm * metre;
+  a.elbow = a.shoulder + out * (l1 * std::cos(shoulder)) + Vec3{0, 0, l1 * std::sin(shoulder)};
+  const float a2 = shoulder + elbow;
+  a.wrist = a.elbow + out * (l2 * std::cos(a2)) + Vec3{0, 0, l2 * std::sin(a2)};
+  return a;
+}
+
+ArmSolution solveArm(const Vec3& chassis, float heading, const Vec3& wrist,
+                     float metre) noexcept {
+  ArmSolution s;
+  const Vec3 sh = shoulderPoint(chassis, heading, metre);
+  const double l1 = D(kRobotUpperArm * metre), l2 = D(kRobotForearm * metre);
+  const double dx = D(wrist.x - sh.x), dy = D(wrist.y - sh.y), h = D(wrist.z - sh.z);
+  const double rho = std::hypot(dx, dy);
+  double dist = std::hypot(rho, h);
+  const double reachMax = (l1 + l2) * 0.999, reachMin = std::abs(l1 - l2) + 0.02 * l1;
+  if (dist > reachMax || dist < reachMin) {
+    s.ok = false;
+    dist = std::clamp(dist, reachMin, reachMax);
+  }
+  const double lim = D(kRobotTurretLimit);
+  double rel = wrapTo(std::atan2(dy, dx) - D(heading), -lim);
+  const double cq2 = std::clamp((dist * dist - l1 * l1 - l2 * l2) / (2 * l1 * l2), -1.0, 1.0);
+  const double q2 = std::acos(cq2);
+  const double c1 = std::clamp((dist * dist + l1 * l1 - l2 * l2) / (2 * dist * l1), -1.0, 1.0);
+  const double a1 = std::atan2(h, rho) - std::acos(c1);
+  if (std::abs(rel) > lim || a1 < D(kRobotShoulderMin) || a1 > D(kRobotShoulderMax) ||
+      q2 < D(kRobotElbowMin) || q2 > D(kRobotElbowMax))
+    s.ok = false;
+  s.turret = F(std::clamp(rel, -lim, lim));
+  s.shoulder = F(std::clamp(a1, D(kRobotShoulderMin), D(kRobotShoulderMax)));
+  s.elbow = F(std::clamp(q2, D(kRobotElbowMin), D(kRobotElbowMax)));
+  return s;
+}
+
+RobotPlan planRobot(const SlabPathSpec& path, const Vec3& dock, float dockHeading,
+                    float bayDepth, float depth, float metre, bool ownDock) {
+  RobotPlan plan;
+  plan.metre = metre;
+  plan.dock = {dock.x, dock.y, path.floorZ};
+  plan.dockHeading = dockHeading;
+  plan.bayDepth = bayDepth;
+  plan.depth = depth;
+  plan.bayQuat = path.bayQuat;
+  plan.floorZ = path.floorZ;
+  plan.path = path;
+  const double stand = D(kRobotStandoff * metre);
+  // The grip and wrist with the slab in its bay.
+  const Vec3 gb =
+      path.bayCentre + qrot(path.bayQuat, gripLocal(bayDepth > 0 ? bayDepth : depth, metre));
+  const Vec3 wb = gb + qrot(path.bayQuat, wristLocal(metre));
+  const P2 slide = xy(path.pickCentre - path.bayCentre);
+  const P2 s = len(slide) > 1e-4 ? unit(slide) : P2{-1, 0};
+  const P2 perp{-s.y, s.x};
+  // The chassis stands ahead of the grip along the slide, facing it: it reverses away from
+  // the rack with its arm reaching forward to the slab's handle and tows it out.
+  const P2 ahead = xy(wb) + s * stand;
+  const P2 toDock = xy(plan.dock) - ahead;
+  const double lat = std::clamp(toDock.x * perp.x + toDock.y * perp.y, -kLateralMax * D(metre),
+                                kLateralMax * D(metre));
+  const P2 f = ahead + perp * lat;
+  plan.front = {F(f.x), F(f.y), path.floorZ};
+  if (ownDock) {
+    const P2 d = f - s * (kDockRetreat * D(metre));
+    plan.dock = {F(d.x), F(d.y), path.floorZ};
+    plan.dockHeading = F(std::atan2(-s.y, -s.x));
+  }
+  plan.slideEnd = {F(f.x + slide.x), F(f.y + slide.y), path.floorZ};
+  // The play position: behind the back edge, facing the board.
+  const Vec3 gp = path.hangCentre + gripLocal(depth, metre);
+  const Vec3 wp = gp + wristLocal(metre);
+  plan.play = {wp.x, F(D(wp.y) + stand), path.floorZ};
+  plan.playHeading = -std::numbers::pi_v<float> / 2;
+  return plan;
+}
+
+RobotPose robotPose(const RobotPlan& plan, const SlabPose& slab) noexcept {
+  RobotPose r;
+  const bool track = slab.tracked;
+  const float m = plan.metre;
+  const double p = D(slab.pathTime);
+  const Vec3 gripSlab = slab.centre + qrot(slab.quat, gripLocal(gripDepth(plan, slab.quat), m));
+  const Vec3 wristHold = gripSlab + qrot(slab.quat, wristLocal(m));
+  const double tabW = D(kRobotTabWidth) * D(m);
+  const double wheel = D(kRobotWheelRadius) * D(m);
+  if (track) {
+    // A relayout moves the slab; the robot stands behind its back edge facing it.
+    Vec3 e = qrot(slab.quat, {0, 1, 0});
+    e.z = 0;
+    const P2 dir = len({D(e.x), D(e.y)}) > .2 ? unit({D(e.x), D(e.y)}) : P2{0, 1};
+    r.chassis = {F(D(wristHold.x) + dir.x * D(kRobotStandoff * m)),
+                 F(D(wristHold.y) + dir.y * D(kRobotStandoff * m)), plan.floorZ};
+    r.heading = F(std::atan2(-dir.y, -dir.x));
+    r.wheelRoll = F(len(xy(r.chassis) - xy(plan.play)) / wheel);
+    r.power = 1;
+    r.jaw = F(tabW);
+    r.held = true;
+  } else {
+    const Track tr(plan);
+    const P2 c = tr.at(p);
+    r.chassis = {F(c.x), F(c.y), plan.floorZ};
+    r.heading = F(tr.heading(p));
+    r.wheelRoll = F(tr.distance(p) / wheel);
+    constexpr double d = 0.02;
+    const double ds = len(tr.at(p + d) - tr.at(p - d));
+    if (ds > 1e-7) {
+      // The front wheels steer by the path's curvature, and straighten as the robot slows
+      // to a stop (the heading of a robot that has all but stopped is not a curvature).
+      const double dpsi = wrapPi(tr.heading(p + d) - tr.heading(p - d));
+      const double wheelbase = 2.0 * D(kRobotWheelAxleX) * D(m);
+      const double speed = ds / (2 * d) / (20.0 * D(m) / 20.0);  // board units per second
+      const double moving = sm(speed / (0.10 * D(m)));
+      r.steer = F(std::clamp(std::atan(wheelbase * dpsi / ds) * moving, -0.6, 0.6));
+    }
+    r.power = p >= 0 ? 1.0f : F(sm((p - D(kRobotRollStart) + 0.05) / 0.45));
+    const double j0 = sm((p - D(kRobotJawOpenStart)) / D(kRobotJawOpenEnd - kRobotJawOpenStart));
+    const double j1 = sm((p - D(kRobotJawCloseStart)) / D(kRobotJawCloseEnd - kRobotJawCloseStart));
+    const double open = tabW + D(kRobotJawOpenExtra) * D(m);
+    const double folded = D(kRobotJawFolded) * D(m);
+    r.jaw = F(folded + (open - folded) * j0 + (tabW - open) * j1);
+    r.held = p >= D(kRobotJawCloseEnd);
+  }
+
+  // The arm: folded at the dock, unfolding into the solution that puts its wrist on the
+  // slab's, joint by joint.
+  const ArmSolution hold = solveArm(r.chassis, r.heading, wristHold, m);
+  r.reachable = hold.ok;
+  const double w =
+      track ? 1.0 : sm((p - D(kRobotUnfoldStart)) / D(kRobotUnfoldEnd - kRobotUnfoldStart));
+  const auto mix = [&](double a, double b) { return F(a + (b - a) * w); };
+  r.turret = mix(kFoldTurret, D(hold.turret));
+  r.shoulder = mix(kFoldShoulder, D(hold.shoulder));
+  r.elbow = mix(kFoldElbow, D(hold.elbow));
+  const ArmPoints a = armPoints(r.chassis, r.heading, r.turret, r.shoulder, r.elbow, m);
+  r.shoulderAt = a.shoulder;
+  r.elbowAt = a.elbow;
+  r.wristAt = a.wrist;
+  r.hinge = a.hinge;
+  r.tool = slerpQ(yawQuat(D(r.heading)), slab.quat, F(w));
+  // The grip point sits above the wrist, in the tool's own frame; once the arm has the slab
+  // it *is* the slab's grip point.
+  r.grip = r.wristAt - qrot(r.tool, wristLocal(m));
+  return r;
+}
+
+}  // namespace cb::view

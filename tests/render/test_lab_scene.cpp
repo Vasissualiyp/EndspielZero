@@ -258,9 +258,9 @@ TEST_CASE("every lab station renders a nonuniform room", "[render][lab]") {
   REQUIRE(doc.has_value());
   auto lab = LabScene::create(*doc);
   REQUIRE(lab.has_value());
-  // 14 room models plus the two rig templates of M26.5 (the column tubes; the slab back
-  // is the third rig file).
-  REQUIRE(lab->fileMeshes().size() == 16);
+  // 13 room models plus the slab back (M26.8: the robot is built from procedural parts, so
+  // the column tubes of M26.5 are gone).
+  REQUIRE(lab->fileMeshes().size() == 14);
   auto ctx = VulkanContext::create();
   REQUIRE(ctx.has_value());
   auto renderer = BoardRenderer::create(*ctx);
@@ -427,7 +427,8 @@ TEST_CASE("rack offsets move selected slabs toward the room only",
       CHECK(moved.lab[i].center[0] == Catch::Approx(parked.lab[i].center[0] - 1.2f));
     }
   }
-  CHECK(changed == 1);
+  // The slab and its handle (M26.8: `magazine.slab.0.tab`) slide out together.
+  CHECK(changed == 2);
 }
 namespace {
 struct ProjectedBox {

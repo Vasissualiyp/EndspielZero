@@ -213,7 +213,7 @@ Result<LabDoc> parseLabDoc(std::string_view text, std::string_view sourceName) {
       const auto* t = n->as_table();
       if (!t) r.bad(*n, "deploy must be a table");
       r.keys(*t, {"min", "max", "rail_z", "mast_edge_gap", "yoke_drop", "floor_z",
-                  "slab_bay"});
+                  "slab_bay", "robot_dock", "robot_heading"});
       LabDeploy d;
       d.min = r.triple(r.need(*t, "min"));
       d.max = r.triple(r.need(*t, "max"));
@@ -222,6 +222,12 @@ Result<LabDoc> parseLabDoc(std::string_view text, std::string_view sourceName) {
       d.yokeDrop = r.number(r.need(*t, "yoke_drop"));
       d.floorZ = r.number(r.need(*t, "floor_z"));
       d.slabBay = r.string(r.need(*t, "slab_bay"));
+      if (const auto* dock = t->get("robot_dock")) {
+        const auto* a = dock->as_array();
+        if (!a || a->size() != 2) r.bad(*dock, "robot_dock must be [x, y]");
+        d.robotDock = {r.number(*a->get(0)), r.number(*a->get(1))};
+      }
+      if (const auto* h = t->get("robot_heading")) d.robotHeading = r.number(*h);
       for (std::size_t a = 0; a < 3; ++a)
         if (!(d.min[a] < d.max[a])) r.bad(r.need(*t, "max"), "min must be below max");
       if (!(d.railZ > d.max[2])) r.bad(r.need(*t, "rail_z"), "rail_z must be above max");

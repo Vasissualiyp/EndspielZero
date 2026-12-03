@@ -84,14 +84,14 @@ struct MastGroup {
 inline constexpr float kSlabTakeUpEnd = 0.40f;
 inline constexpr float kSlabBreakFreeEnd = 0.60f;
 inline constexpr float kSlabLiftStart = 0.70f;
-inline constexpr float kSlabLiftEnd = 5.20f;
+inline constexpr float kSlabLiftEnd = 5.00f;
 inline constexpr float kSlabTravelStart = 2.90f;
 inline constexpr float kSlabLowerStart = 3.10f;
 inline constexpr float kSlabSlideEnd = 3.90f;
-inline constexpr float kSlabTiltEnd = 4.60f;
-inline constexpr float kSlabTravelEnd = 7.00f;
-inline constexpr float kSlabLowerEnd = 7.05f;
-inline constexpr float kSlabLockSeconds = 7.30f;  ///< the lock: the path's full length
+inline constexpr float kSlabTiltEnd = 4.50f;
+inline constexpr float kSlabTravelEnd = 6.45f;
+inline constexpr float kSlabLowerEnd = 6.50f;
+inline constexpr float kSlabLockSeconds = 6.75f;  ///< the lock: the path's full length
 /// The settle: one dip below the hang and back, from 0.1 s before the lowering ends to
 /// the lock. 2 mm, in cells.
 inline constexpr float kSlabOvershoot = 0.04f;
@@ -102,11 +102,14 @@ inline constexpr float kSlabSwingDegrees = 2.5f;
 inline constexpr float kSlabSwingOmega = 20.0f;  ///< rad/s: a stiff hanger
 inline constexpr float kClampPulseRise = 0.03f;
 inline constexpr float kClampPulseEnd = 0.25f;
-/// Departures overlap: slot i leaves at kDeployFirstDeparture + departureStep(n) * i.
-inline constexpr float kDeployFirstDeparture = 0.2f;
+/// Departures: slot i leaves at kDeployFirstDeparture + departureStep(n) * i. M26.8: the
+/// first departure is the robot's approach (it leaves the dock, rolls to the rack front,
+/// unfolds and opens its jaws: `kRobotApproachSeconds`); every group has its own robot, so
+/// the slots no longer have to be staggered and the span is 0.
+inline constexpr float kDeployFirstDeparture = 1.2f;
 inline constexpr float kDeployStagger = 0.12f;
 /// The last departure is at most this long after the first (M24.6).
-inline constexpr float kDeployDepartureSpan = 0.5f;
+inline constexpr float kDeployDepartureSpan = 0.0f;
 
 /// M24.6 routing, in metres of the lab (board distances divide by 20 x labScale).
 /// Carriages on different bridges stand this far apart in x; ...
@@ -148,44 +151,34 @@ struct SlabPathSpec {
   float railZ{0};       ///< board space: the top of the carrying envelope (M25.3b)
   float liftZ{0};       ///< slab centre z while it is carried up under that envelope
   Vec3 parkCarriage{};  ///< the parked carriage (x, y) the move starts from
-  /// M26.5: the clamp's grip point in the slab's own frame (its back edge, toward the
-  /// column). The floor carriage's arm holds the slab here until the mount takes it.
-  Vec3 gripLocal{};
-  float floorZ{0};  ///< board space: the floor the carriage's wheels stand on
+  float floorZ{0};  ///< board space: the lab floor the robot's wheels stand on
   /// M25.3: the path is played backwards in time (a stow), so the slab's inertia answers
   /// the reversed motion: its swing is causal in the stow's own time.
   bool reversed{false};
   float labScale{1};  ///< board units per lab unit, for physical acceleration/swing
 };
-/// M26.5: the floor carriage that carries a slab in the lab. A low wheeled base rolls on
-/// the floor; a telescoping column rises from it to a mount head under the slab, and an
-/// articulated clamp arm (shoulder on the column, elbow, wrist at the grip) reaches into
-/// the rack bay, holds the slab and draws it out until the mount takes it.
-inline constexpr float kCarriageWheelRadiusMetres = 0.05f;
-inline constexpr float kCarriageBaseHalfXMetres = 0.15f;
-inline constexpr float kCarriageBaseHalfYMetres = 0.13f;
-inline constexpr float kCarriageBaseHeightMetres = 0.09f;
-/// How high above its settled height a carried slab rides on the floor carriage: a low
-/// lift, not the old ceiling gantry's rail height (M26.5).
+/// How high above its settled height a carried slab rides: a low lift, not the old ceiling
+/// gantry's rail height (M26.5).
 inline constexpr float kCarriageLiftMetres = 0.15f;
 struct SlabPose {
   Vec3 centre{};
   std::array<float, 4> quat{};  ///< slab orientation
-  Vec3 carriage{};              ///< the column axis at the top of the carrying envelope
+  Vec3 carriage{};              ///< the yoke axis at the top of the carrying envelope
   float mastLength{0};          ///< from the envelope top to the yoke
   float clampPulse{0};          ///< 0..1, the short glow when it locks
   bool clamped{false};          ///< true from the lock on (deploy)
   bool inBay{true};
-  /// M26.5: the floor carriage under this slab. `base` is its wheel contact centre on
-  /// the floor, `head` the mount's contact on the slab's underside and `clampGrip` where
-  /// the clamp holds it. The slab is always held: `clampHolds` through the whole path,
-  /// then `clamped` (the mount) from the lock on.
-  Vec3 base{};
-  Vec3 head{};
-  Vec3 clampGrip{};
-  float roll{0};            ///< the wheels' roll, radians (arc travelled / wheel radius)
-  bool clampHolds{false};   ///< held by the clamp rather than the mount
+  /// M26.8: seconds on the slab's own path (`t - departure`; a stow plays it backwards).
+  /// Negative before the slab leaves its bay and while the robot goes home: the robot's
+  /// whole timeline is a function of it (`robotPose`). Calm poses are at the lock.
+  float pathTime{kSlabLockSeconds};
+  /// Moved by a relayout rather than by the path: the robot follows the slab (`robotPose`).
+  bool tracked{false};
 };
+/// How far the slab has slid out of its bay (0..1) and how far along its rail (0..1) at
+/// `u` seconds after it leaves: the ground track of whatever tows it.
+[[nodiscard]] float slideProgress(float u) noexcept;
+[[nodiscard]] float railProgress(float u) noexcept;
 /// Deploy pose at `t` seconds after the move start. Stow is the same path reversed
 /// in time with its own departure order.
 [[nodiscard]] SlabPose slabDeploy(const SlabPathSpec& s, float t,
@@ -194,7 +187,8 @@ struct SlabPose {
 /// The lock time of the last of `slots` departure slots (deploy). Every layout travels
 /// (M24.6 removed M24.5's static fallback).
 [[nodiscard]] float deployLastLock(int slots) noexcept;
-/// Total seconds of the stow's slab travel for `slots` departure slots (no shutdown).
+/// Total seconds of the stow's slab travel for `slots` departure slots, plus the robot's
+/// way home (no shutdown).
 [[nodiscard]] float stowTravelSeconds(int slots) noexcept;
 
 /// M25.3: a slab leaves and enters the rack only as a flat screen. These gates are the

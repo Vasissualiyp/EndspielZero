@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include <array>
+
+#include "view/rig_deploy.hpp"
+
+namespace cb::view {
+
+/// M26.8 - the robot. One wheeled robot per mast group docks at the foot of the rack, rolls
+/// to its front, reaches in with an articulated arm, closes a pair of jaws on the slab's
+/// handle, tows the slab out, rolls it to the play position and seats it on the wrist's
+/// mount plate. Everything here is a pure function of the slab's own pose (which carries
+/// its path time), so a stow is the same machine played backwards and a capture at any
+/// age needs no history.
+///
+/// Dimensions are metres; a layout converts them with its `metre` (board units per metre).
+inline constexpr float kRobotWheelRadius = 0.065f;
+inline constexpr float kRobotWheelWidth = 0.045f;
+inline constexpr float kRobotChassisHalfX = 0.30f;  ///< along the heading
+inline constexpr float kRobotChassisHalfY = 0.17f;
+inline constexpr float kRobotChassisBottom = 0.05f;
+inline constexpr float kRobotChassisTop = 0.17f;
+inline constexpr float kRobotWheelAxleX = 0.21f;  ///< wheel axles at +-this along the heading
+inline constexpr float kRobotWheelTrack = 0.215f;   ///< wheel centre planes at +-this sideways
+inline constexpr float kRobotTurretX = 0.17f;       ///< the turret axis, along the heading (forward)
+inline constexpr float kRobotShoulderZ = 0.45f;     ///< the shoulder axis above the floor
+inline constexpr float kRobotUpperArm = 0.50f;
+inline constexpr float kRobotForearm = 0.48f;
+/// The wrist ball is this far from the grip point along the slab's own axes: just behind
+/// the tab (+y, still within a thumb of the slab's back edge) and below the underside (-z). Rigid with the slab while it is held.
+inline constexpr std::array<float, 3> kRobotWristLocal{0.0f, 0.035f, -0.12f};
+/// The slab's handle: a tab on the underside at the back edge, `kRobotTabWidth` thick
+/// along the slab's y, which the jaws pinch.
+inline constexpr float kRobotTabWidth = 0.022f;
+inline constexpr float kRobotTabLength = 0.08f;  ///< along the slab's x
+inline constexpr float kRobotTabDrop = 0.050f;   ///< below the underside
+inline constexpr float kRobotTabInset = 0.025f;  ///< from the slab's back edge
+inline constexpr float kRobotJawOpenExtra = 0.030f;  ///< open this much wider than the tab
+inline constexpr float kRobotJawFolded = 0.006f;     ///< closed on nothing, folded away
+
+/// Joint limits, radians.
+inline constexpr float kRobotTurretLimit = 3.5f;  ///< +- (a slip-ring turret turns past a half-turn)
+inline constexpr float kRobotShoulderMin = -0.70f;
+inline constexpr float kRobotShoulderMax = 2.60f;
+inline constexpr float kRobotElbowMin = 0.09f;
+inline constexpr float kRobotElbowMax = 3.05f;
+
+/// Seconds of approach before the slab's first motion: the robot leaves the dock, rolls
+/// to the rack front, unfolds and opens its jaws. Path time `p` runs from -this (docked)
+/// through 0 (the slab's departure) to `kSlabLockSeconds` (seated).
+inline constexpr float kRobotApproachSeconds = kDeployFirstDeparture;
+/// Seconds into the approach at which the wheels start and stop turning, the arm unfolds
+/// and the jaws open.
+inline constexpr float kRobotRollStart = -kRobotApproachSeconds + 0.05f;
+inline constexpr float kRobotRollEnd = -0.10f;
+inline constexpr float kRobotUnfoldStart = -kRobotApproachSeconds + 0.15f;
+inline constexpr float kRobotUnfoldEnd = -0.05f;
+inline constexpr float kRobotJawOpenStart = -0.80f;
+inline constexpr float kRobotJawOpenEnd = -0.35f;
+inline constexpr float kRobotJawCloseStart = 0.05f;
+inline constexpr float kRobotJawCloseEnd = 0.38f;
+/// How far the chassis stands from the grip, along the ground, when it is working.
+inline constexpr float kRobotStandoff = 0.42f;
+
+/// Where one robot lives and works, board space (cells). Built per mast group.
+struct RobotPlan {
+  float metre{20};  ///< board units per metre
+  Vec3 dock{};      ///< the floor point under the chassis centre, docked
+  float dockHeading{0};
+  Vec3 front{};         ///< the floor point when the jaws close on the slab in its bay
+  Vec3 slideEnd{};      ///< ... and when the slab has been towed out to the pick point
+  Vec3 play{};          ///< ... and when the slab sits on the mount
+  float playHeading{0};  ///< facing the board
+  float bayDepth{0};    ///< the parked slab's depth (its local y extent), board units
+  float depth{0};       ///< the slab's own depth, board units
+  std::array<float, 4> bayQuat{0, 0, 0, 1};
+  float floorZ{0};
+  SlabPathSpec path;    ///< the primary slab's path (the one the jaws hold)
+};
+
+struct RobotPose {
+  Vec3 chassis{};       ///< the floor point under the chassis centre
+  float heading{0};     ///< yaw of the chassis' forward axis, radians
+  float steer{0};       ///< the front wheels' steering angle
+  float wheelRoll{0};   ///< radians: distance rolled / wheel radius
+  float turret{0}, shoulder{0}, elbow{0};  ///< joint angles relative to the chassis, the
+                                           ///< arm's upper link and the forearm's bend
+  Vec3 shoulderAt{}, elbowAt{}, wristAt{};
+  Vec3 hinge{1, 0, 0};  ///< the unit axis the shoulder and elbow turn about
+  std::array<float, 4> tool{0, 0, 0, 1};  ///< the gripper's orientation (the slab's, when held)
+  Vec3 grip{};          ///< the grip point (the tab's underside centre)
+  float jaw{0};         ///< the gap between the jaw pads, board units
+  float power{0};       ///< 0 docked and powered down .. 1 working: the LED's state
+  bool reachable{true};
+  bool held{false};     ///< the jaws are closed on the slab's tab (or the mount holds it)
+};
+
+/// The gripper's local frame offsets, board units. `slabGrip` is the tab's top centre on
+/// the slab's own frame at back-edge depth `depth`.
+[[nodiscard]] Vec3 gripLocal(float depth, float metre) noexcept;
+/// The slab's grip depth as the slab grows from edge-on in its bay to face-up: its back
+/// edge moves with the body's own scale (the same fraction `carryBoard` uses).
+[[nodiscard]] float gripDepth(const RobotPlan& plan, const std::array<float, 4>& slabQuat) noexcept;
+
+/// The plan for the primary slab of a group: where the chassis stands, docked and working.
+/// `dock` is the floor point and `dockHeading` the way the robot docks (board space).
+/// `ownDock` puts the dock just behind the rack front instead (a robot beyond the lab's
+/// own dock: M26.5b gathers several slabs on one carriage).
+[[nodiscard]] RobotPlan planRobot(const SlabPathSpec& path, const Vec3& dock,
+                                  float dockHeading, float bayDepth, float depth,
+                                  float metre, bool ownDock = false);
+
+/// The robot with the slab in pose `slab`, whose `pathTime` places it on the timeline.
+/// A `tracked` slab is being moved by a relayout rather than by its path: the chassis
+/// stands behind the grip, facing it.
+[[nodiscard]] RobotPose robotPose(const RobotPlan& plan, const SlabPose& slab) noexcept;
+
+/// The two-link arm: where the shoulder is for a chassis pose, and the joint angles that
+/// put the wrist at `wrist` (elbow below the line shoulder-wrist). `ok` is false when the
+/// point is out of reach or a joint limit would be passed; the angles are then clamped.
+struct ArmSolution {
+  float turret{0}, shoulder{0}, elbow{0};
+  bool ok{true};
+};
+[[nodiscard]] Vec3 shoulderPoint(const Vec3& chassis, float heading, float metre) noexcept;
+[[nodiscard]] ArmSolution solveArm(const Vec3& chassis, float heading, const Vec3& wrist,
+                                   float metre) noexcept;
+/// The joint points for angles (forward kinematics), the inverse of `solveArm`.
+struct ArmPoints {
+  Vec3 shoulder, elbow, wrist, hinge;
+};
+[[nodiscard]] ArmPoints armPoints(const Vec3& chassis, float heading, float turret,
+                                  float shoulder, float elbow, float metre) noexcept;
+
+}  // namespace cb::view

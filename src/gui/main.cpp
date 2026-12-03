@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <numbers>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -640,6 +641,16 @@ LivingFrame stepLiving(render::Ui& ui, app::Shell& shell, view::OrbitCamera& cam
 /// --deploy-t / --stow-t: a lab game's deploy or stow pinned at that age; --focus pins
 /// the room-light focus level (M24.5). Negative means off.
 float gDeployT = -1.0f;
+/// `--cam-eye "x y z"`, `--cam-aim "x y z"` (lab metres, as lab.toml's anchors) and
+/// `--cam-fov degrees`: a capture camera, to look at one part of the lab (M26.8).
+std::optional<std::array<float, 3>> gCamEye, gCamAim;
+/// `--cam-follow "x y z"`: the eye rides this offset (metres) from the first robot's grip,
+/// aimed at it - the close-up of the jaws through a whole deploy.
+std::optional<std::array<float, 3>> gCamFollow;
+/// `--cam-tool "x y z"`: the same, the offset (metres) in the gripper's own frame, so the
+/// eye turns with the slab it holds (x along the tab, y toward the back edge, z up).
+std::optional<std::array<float, 3>> gCamTool;
+float gCamFov = 0;
 float gStowT = -1.0f;
 float gFocus = -1.0f;
 /// --skin 0|1: the lab game's slab skin (M24.5b; default on, the console's `skin`
@@ -971,6 +982,50 @@ void appendSkinFrame(render::InstanceSet& instances, const app::Shell& shell,
   (void)render::appendRibs(instances,
                            render::outsideHoops(surf, render::kRibCount, pose.formed),
                            render::kHoopDiameter);
+}
+
+/// The capture camera of `--cam-eye`/`--cam-aim`, in the drawn space (board space in a lab
+/// game, through `xform`; the lab's own in the room).
+void applyCamOverride(view::OrbitCamera& camera, const view::RigXform* xform,
+                      const view::RobotPose* robot = nullptr) {
+  if ((gCamFollow || gCamTool) && robot && xform) {
+    const float metre = render::kCellsPerMetre * xform->labScale;
+    const view::Vec3 aim = robot->grip;
+    view::Vec3 offset{};
+    if (gCamTool) {
+      const auto& q = robot->tool;
+      const view::Vec3 v{(*gCamTool)[0], (*gCamTool)[1], (*gCamTool)[2]};
+      const view::Vec3 axis{q[0], q[1], q[2]};
+      const auto t = view::cross(axis, v) * 2;
+      offset = v + t * q[3] + view::cross(axis, t);
+    } else {
+      offset = {(*gCamFollow)[0], (*gCamFollow)[1], (*gCamFollow)[2]};
+    }
+    const view::Vec3 eye = aim + offset * metre;
+    const auto back = eye - aim;
+    camera.target = aim;
+    camera.distance = std::max(1e-3f, view::length(back));
+    camera.pitch = std::asin(std::clamp(back.z / camera.distance, -1.f, 1.f));
+    camera.yaw = std::atan2(back.x, -back.y);
+    camera.roll = 0;
+    camera.orthographic = false;
+    if (gCamFov > 0) camera.fovY = gCamFov * std::numbers::pi_v<float> / 180;
+    return;
+  }
+  if (!gCamEye || !gCamAim) return;
+  const auto drawn = [&](const std::array<float, 3>& metres) {
+    const auto world = gLabScene->toWorld(metres);
+    return xform ? xform->toBoard(world) : world;
+  };
+  const auto eye = drawn(*gCamEye), aim = drawn(*gCamAim);
+  const auto back = eye - aim;
+  camera.target = aim;
+  camera.distance = std::max(1e-3f, view::length(back));
+  camera.pitch = std::asin(std::clamp(back.z / camera.distance, -1.f, 1.f));
+  camera.yaw = std::atan2(back.x, -back.y);
+  camera.roll = 0;
+  camera.orthographic = false;
+  if (gCamFov > 0) camera.fovY = gCamFov * std::numbers::pi_v<float> / 180;
 }
 
 /// Draw the lab around the board (M24.5): the camera flies between the lab's station and
@@ -2854,6 +2909,10 @@ int captureFrame(const std::string& variantName, const std::string& path,
     if (inLab) {
       gameLights =
           drawLabGame(rig, *shell, **ui, *renderer, instances, camera, intensity);
+      {
+        const auto robots = render::rigRobots(*rig.layout, rig.poses);
+        applyCamOverride(camera, &rig.layout->xform, robots.empty() ? nullptr : &robots[0]);
+      }
       camera = camera.withNearClip(labOptions.nearClip);
       if (vr.physicalCode > 0.0f)
         (void)render::appendNeuralCode(instances, *rig.layout, rig.poses, vr.physicalCode,
@@ -2884,6 +2943,8 @@ int captureFrame(const std::string& variantName, const std::string& path,
 #else
       gLabScene->appendTo(instances, renderer->theme());
 #endif
+      // M26.8: the robot is always in the lab - docked and powered down when no game moves it.
+      (void)render::appendDockedRobot(instances, *gLabScene);
 #ifdef CB_HAVE_IMGUI
       projected = appendProjector(**ui, shell->settings(), instances, renderer->theme());
 #endif
@@ -2893,6 +2954,7 @@ int captureFrame(const std::string& variantName, const std::string& path,
       if (!(*ui)->stationPin().empty()) camera = *gLabScene->station((*ui)->stationPin());
 #endif
       if (!gStation.empty()) camera = *gLabScene->station(gStation);
+      applyCamOverride(camera, nullptr);
       frame = {};
       renderer->setBlur(0);
     }
@@ -3571,6 +3633,27 @@ int main(int argc, char** argv) {
         return 1;
       }
       (arg == "--deploy-t" ? gDeployT : arg == "--stow-t" ? gStowT : gFocus) = v;
+    } else if (arg == "--cam-eye" || arg == "--cam-aim" || arg == "--cam-follow" ||
+               arg == "--cam-tool") {
+      float x = 0, y = 0, z = 0;
+      const char* value = i + 1 < argc ? argv[++i] : "";
+      if (std::sscanf(value, "%f%*[ ,]%f%*[ ,]%f", &x, &y, &z) != 3) {
+        std::fprintf(stderr, "%s requires \"x y z\" in lab metres\n", arg.c_str());
+        return 1;
+      }
+      (arg == "--cam-eye"      ? gCamEye
+       : arg == "--cam-aim"    ? gCamAim
+       : arg == "--cam-follow" ? gCamFollow
+                               : gCamTool) =
+          std::array<float, 3>{x, y, z};
+    } else if (arg == "--cam-fov") {
+      const char* value = i + 1 < argc ? argv[++i] : "";
+      char* end = nullptr;
+      gCamFov = std::strtof(value, &end);
+      if (end == value || *end != '\0' || !(gCamFov > 1 && gCamFov < 170)) {
+        std::fprintf(stderr, "--cam-fov requires degrees from 1 to 170\n");
+        return 1;
+      }
     } else if (arg == "--room-light") {
       if (i + 1 >= argc) {
         std::fprintf(stderr, "--room-light requires a scale from 0 to 2\n");
@@ -4926,6 +5009,10 @@ int main(int argc, char** argv) {
     if (inLab) {
       gameLights =
           drawLabGame(rig, *shell, **ui, *renderer, instances, camera, intensity);
+      {
+        const auto robots = render::rigRobots(*rig.layout, rig.poses);
+        applyCamOverride(camera, &rig.layout->xform, robots.empty() ? nullptr : &robots[0]);
+      }
       camera = camera.withNearClip(labOptions.nearClip);
 #ifdef CB_HAVE_IMGUI
       if (vr.physicalCode > 0.0f)
@@ -4959,6 +5046,8 @@ int main(int argc, char** argv) {
 #else
       gLabScene->appendTo(instances, renderer->theme());
 #endif
+      // M26.8: the robot is always in the lab - docked and powered down when no game moves it.
+      (void)render::appendDockedRobot(instances, *gLabScene);
 #ifdef CB_HAVE_IMGUI
       projected = appendProjector(**ui, shell->settings(), instances, renderer->theme());
 #endif
@@ -4968,6 +5057,7 @@ int main(int argc, char** argv) {
       if (!(*ui)->stationPin().empty()) camera = *gLabScene->station((*ui)->stationPin());
 #endif
       if (!gStation.empty()) camera = *gLabScene->station(gStation);
+      applyCamOverride(camera, nullptr);
       renderer->setBlur(0);
     }
     renderer->setLights(room ? render::labLightBlock(
