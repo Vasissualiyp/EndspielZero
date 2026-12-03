@@ -12,6 +12,7 @@
 #include <imgui.h>
 
 #include "render/ui_widgets.hpp"
+#include "view/adjacent.hpp"
 
 using namespace cb;
 
@@ -528,6 +529,21 @@ TEST_CASE("station pane fades include custom chrome and child draw lists",
           expected);
     CHECK(((child->VtxBuffer[childFirst].col & IM_COL32_A_MASK) >> IM_COL32_A_SHIFT) ==
           expected);
+  }
+}
+
+TEST_CASE("a flat copy token's packed ink carries I(d) in alpha once (M26.7b)",
+          "[render][ui]") {
+  // The token path packs `u32(projectedInk(c, a), 1.0f)`: the colour stays straight and the
+  // alpha byte is I(d). A premultiplied colour or a second alpha would dim it by I(d)^2.
+  const view::Rgba c{0.8f, 0.6f, 0.4f, 1.0f};
+  for (const float a : {0.97f, 0.5f, 0.14f, 0.07f}) {
+    const ImU32 packed = render::widgets::u32(view::projectedInk(c, a), 1.0f);
+    const auto byte = [&](int shift) { return static_cast<int>((packed >> shift) & 0xFFu); };
+    CHECK(std::abs(byte(IM_COL32_A_SHIFT) - static_cast<int>(std::lround(a * 255.0f))) <= 1);
+    CHECK(std::abs(byte(IM_COL32_R_SHIFT) - 204) <= 1);
+    CHECK(std::abs(byte(IM_COL32_G_SHIFT) - 153) <= 1);
+    CHECK(std::abs(byte(IM_COL32_B_SHIFT) - 102) <= 1);
   }
 }
 #endif
