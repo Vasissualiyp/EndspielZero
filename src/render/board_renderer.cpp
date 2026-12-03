@@ -89,6 +89,8 @@ constexpr float kHoverBrighten = 0.14f;
 constexpr float kAdjacentRailFade = 0.55f;
 // The last move's tint, shared by the centre and its copies.
 constexpr float kLastMoveTint = 0.22f;
+// Intermediate cells of a selected move's route (M26.7b): lighter than a target's 0.72.
+constexpr float kMovePathTint = 0.30f;
 
 /// The `Instance::fxCell` of a cell, or of the piece standing on it.
 float fxIndex(CellId cell, bool piece) {
@@ -468,6 +470,18 @@ Result<void> BoardRenderer::buildPipeline() {
     return fail(ErrorCode::Internal,
                 "cannot create the ghost board pipeline: " + describe(r));
   }
+  VkPipelineColorBlendAttachmentState adjacentBlend = blendOn;
+  adjacentBlend.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+  VkPipelineColorBlendStateCreateInfo cbAdjacent = cbOn;
+  cbAdjacent.pAttachments = &adjacentBlend;
+  VkGraphicsPipelineCreateInfo gpiAdjacent = gpiOn;
+  gpiAdjacent.pColorBlendState = &cbAdjacent;
+  if (const VkResult r = vkCreateGraphicsPipelines(
+          ctx_->device(), VK_NULL_HANDLE, 1, &gpiAdjacent, nullptr, &adjacentPipeline_);
+      r != VK_SUCCESS) {
+    return fail(ErrorCode::Internal, "cannot create the adjacent-light pipeline: " +
+                                         describe(r));
+  }
   if (!post_.valid()) return {};
   // The float scene attachment's variants (ADR-0025): identical state, other format.
   const VkFormat hdrFormat = PostProcess::kSceneFormat;
@@ -483,6 +497,12 @@ Result<void> BoardRenderer::buildPipeline() {
       r != VK_SUCCESS) {
     return fail(ErrorCode::Internal,
                 "cannot create the HDR ghost board pipeline: " + describe(r));
+  }
+  if (const VkResult r = vkCreateGraphicsPipelines(
+          ctx_->device(), VK_NULL_HANDLE, 1, &gpiAdjacent, nullptr, &hdrAdjacentPipeline_);
+      r != VK_SUCCESS) {
+    return fail(ErrorCode::Internal, "cannot create the HDR adjacent-light pipeline: " +
+                                         describe(r));
   }
   return {};
 }
@@ -2339,6 +2359,44 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
   }
   std::vector<Instance> fadedRails;
 
+  // One cue resolver for the real board and every projection of it (M26.7b). The copy
+  // adds only route-specific information: its source cell, precedence and colours are
+  // exactly the centre's, before hologram shading and the projector's intensity.
+  const auto fillFor = [&](CellId cell, int parity, bool routeTarget, bool routePath,
+                           bool* cueOut = nullptr) {
+    view::Rgba fill = (parity % 2 == 0) ? theme_.boardDark : theme_.boardLight;
+    bool cue = false;
+    if (cell == p.selected()) {
+      fill = theme_.ember;
+      cue = true;
+    } else if (options_.showLegalMoves &&
+               (isHighlighted(cell) || routeTarget)) {
+      fill = p.at(cell).empty() ? mix(fill, theme_.moss, 0.72f)
+                                : mix(fill, theme_.blood, 0.62f);
+      cue = true;
+    } else if (options_.showLegalMoves &&
+               (cellIn(p.pathCells(), cell) || routePath)) {
+      fill = mix(fill, theme_.moss, kMovePathTint);
+      cue = true;
+    } else if (cellIn(p.peekMoves(), cell)) {
+      fill = mix(fill, theme_.peek, p.at(cell).empty() ? kPeekTint : kPeekTint + 0.15f);
+      cue = true;
+    } else {
+      if (options_.showLastMove && (cell == lastFrom_ || cell == lastTo_)) {
+        fill = mix(fill, theme_.ember, kLastMoveTint);
+        cue = true;
+      }
+      const view::Rgba before = fill;
+      fill = withHint(fill, p, cell, theme_);
+      cue = cue || fill.r != before.r || fill.g != before.g || fill.b != before.b;
+    }
+    const view::Rgba before = fill;
+    fill = withHover(fill, p, cell);
+    cue = cue || fill.r != before.r || fill.g != before.g || fill.b != before.b;
+    if (cueOut != nullptr) *cueOut = cue;
+    return fill;
+  };
+
   std::uint32_t panelCellCount = 0;
   for (const view::Placement& pl : placements) {
     const Coord c = v.dims.toCoord(pl.cell);
@@ -2359,24 +2417,7 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     cell.scale[1] = 1.0f;
     cell.scale[2] = 1.0f;
 
-    view::Rgba fill = (parity % 2 == 0) ? theme_.boardDark : theme_.boardLight;
-    if (pl.cell == p.selected()) {
-      fill = theme_.ember;
-    } else if (options_.showLegalMoves && isHighlighted(pl.cell)) {
-      // A legal destination that would take something is marked differently from an
-      // empty one, so a capture never comes as a surprise.
-      fill = p.at(pl.cell).empty() ? mix(fill, theme_.moss, 0.72f)
-                                   : mix(fill, theme_.blood, 0.62f);
-    } else if (cellIn(p.peekMoves(), pl.cell)) {
-      fill =
-          mix(fill, theme_.peek, p.at(pl.cell).empty() ? kPeekTint : kPeekTint + 0.15f);
-    } else {
-      if (options_.showLastMove && (pl.cell == lastFrom_ || pl.cell == lastTo_)) {
-        fill = mix(fill, theme_.ember, kLastMoveTint);
-      }
-      fill = withHint(fill, p, pl.cell, theme_);
-    }
-    fill = withHover(fill, p, pl.cell);
+    const view::Rgba fill = fillFor(pl.cell, parity, false, false);
     toFloat4(fill, cell.color);
     bool pulseCell = false;
     if (ledCells && moving && anim->captures() && pl.cell == anim->captureCell()) {
@@ -2475,14 +2516,11 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     if (!options_.flat) emitShadow(pl.x, pl.y, pl.z);
   }
 
-  // M22.2/M26.4 the copies: the same board thrown beside itself by the main board, through
-  // its glued edges. A copy's cell shows its *source* cell - its parity colour and the
-  // last-move tint, never a selection, legal-move, hint, hover or check mark - and is
-  // drawn as projected light: flat and emissive (no LED panel, no wood, no hardware),
-  // lifted into a glow and translucent by the projector's strength at that cell. Its
-  // pieces are the same light, keeping their own orientation (a mirrored knight would read
-  // as another piece). No plinth and no shadows: the copies stand on the page as more of
-  // the same world.
+  // M22.2/M26.7b the copies: the same position and every cell/piece cue, thrown beside
+  // the main board through its glued edges. Only the treatment differs: translucent
+  // hologram light, with the projector's per-cell intensity after the exact cue colour.
+  // Pieces keep their own orientation (a mirrored knight would read as another piece).
+  // No plinth and no shadows: the copies stand on the page as light, not more hardware.
   std::vector<std::vector<Instance>> byShapeAdjacent(kShapeSlots);
   std::vector<std::vector<InstanceSet::AdjacentMeta>> byShapeAdjacentMeta(kShapeSlots);
   // M26.4 the arrival: every copy grows out of the main board's edge as the projector
@@ -2496,6 +2534,10 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     if (reveal <= 0.0f) continue;
     const auto lit = [&](view::Rgba c, Instance& inst, float strength) {
       c = view::projectedLight(c);
+      // M26.7b applies I(d) to the emitted colour and to alpha, after cue resolution.
+      c.r *= strength;
+      c.g *= strength;
+      c.b *= strength;
       c.a = strength;
       toFloat4(c, inst.color);
     };
@@ -2508,33 +2550,29 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       // board (the start of the arrival) neither its cell nor its piece is drawn at all, so
       // the copies grow out of the board's edge instead of painting over it (M26.4 r1).
       const view::Placement home = view::copyPlacement(copy, central, v, cfg);
-      const float strength = reveal * view::copyStrength(boardEdge, home.x, home.y) *
-                             view::projectionMask(boardEdge, pl.x, pl.y);
-      if (strength <= 0.0f) continue;
+      const float baseStrength = view::copyStrength(boardEdge, home.x, home.y);
+      const float aperture = reveal * view::projectionMask(boardEdge, pl.x, pl.y);
+      if (aperture <= 0.0f) continue;
+      const auto strengthFor = [&](bool cue) {
+        return aperture * (cue ? std::max(baseStrength, view::kProjectionCueFloor)
+                               : baseStrength);
+      };
       const Coord c = v.dims.toCoord(src);
       std::uint8_t drawn[3] = {};
       std::size_t drawnCount = 0;
       for (std::uint8_t a : cfg.screenAxes) drawn[drawnCount++] = a;
       const int parity = squareParity(c, drawn, drawnCount, options_.swapLayerColors);
-      view::Rgba fill = (parity % 2 == 0) ? theme_.boardDark : theme_.boardLight;
-      if (options_.showLastMove && (src == lastFrom_ || src == lastTo_))
-        fill = mix(fill, theme_.ember, kLastMoveTint);
-      // M22.5 the one copy under the pointer answers it with the centre's own hover lift
-      // (the copy is dimmed and translucent, so it stays faint): the cell the pointer is
-      // on, not every copy of it.
-      if (src == p.hover() && copy.stepU == options_.hoverCopyU &&
-          copy.stepV == options_.hoverCopyV) {
-        fill = mix(fill, view::Rgba{1.0f, 1.0f, 1.0f, fill.a}, kHoverBrighten);
+      bool routeTarget = false;
+      bool routePath = false;
+      for (const view::CopyHighlight& hit : options_.adjacentHighlights) {
+        if (hit.stepU != copy.stepU || hit.stepV != copy.stepV || hit.source != src)
+          continue;
+        routeTarget = routeTarget || hit.target;
+        routePath = routePath || !hit.target;
       }
-      // M26.3 a legal target the move reaches on this copy: the centre's own cue, on the
-      // cell that shows it and on that copy only - the copy does not name the move, the
-      // route does, so the same source on another copy stays plain.
-      if (options_.showLegalMoves &&
-          view::copyHighlighted(options_.adjacentHighlights, copy.stepU, copy.stepV,
-                                src)) {
-        fill = p.at(src).empty() ? mix(fill, theme_.moss, 0.72f)
-                                 : mix(fill, theme_.blood, 0.62f);
-      }
+      bool cue = false;
+      const view::Rgba fill = fillFor(src, parity, routeTarget, routePath, &cue);
+      const float strength = strengthFor(cue);
 
       Instance cell{};
       cell.fxCell = fxIndex(src, false);
@@ -2560,6 +2598,28 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       byShapeAdjacentMeta[static_cast<std::size_t>(Archetype::Cell)].push_back(
           {src, copy.order});
 
+      // M26.7b the seam colour cue, mirrored: the copy's edges carry the same coloured rails
+      // as the main board's (the copy is laid out like the board, so its local cell's faces
+      // are the faces on that edge), as light at the cell's own intensity.
+      if (options_.showSeams && seams != nullptr && !options_.vrLight) {
+        for (const view::SeamFace& f : seams->at(central.cell)) {
+          const float dir = f.side == Side::Min ? -1.0f : 1.0f;
+          Instance rail{};
+          rail.center[0] = pl.x + (f.screenAxis == 0 ? dir * 0.5f : 0.0f);
+          rail.center[1] = pl.y + (f.screenAxis == 1 ? dir * 0.5f : 0.0f);
+          rail.center[2] = pl.z + half.z * 0.6f;
+          rail.scale[0] = (f.screenAxis == 0 ? 0.07f : 0.5f) / half.x;
+          rail.scale[1] = (f.screenAxis == 1 ? 0.07f : 0.5f) / half.y;
+          rail.scale[2] = 0.055f / half.z;
+          lit(hoveredSeam(f.color, f.screenAxis, f.kind, options_.seamHighlightAxis), rail,
+              strengthFor(true));
+          rail.material = shaderMaterial(view::Material::Projected, Cut::Plank, 0.0f);
+          byShapeAdjacent[static_cast<std::size_t>(Archetype::Cell)].push_back(rail);
+          byShapeAdjacentMeta[static_cast<std::size_t>(Archetype::Cell)].push_back(
+              {src, copy.order});
+        }
+      }
+
       // The flat board's pieces are the interface's tokens (`view::adjacentTokens`).
       if (options_.flat) continue;
       const Piece piece = p.at(src);
@@ -2579,8 +2639,14 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       body.scale[0] = 0.8f;
       body.scale[1] = 0.8f;
       body.scale[2] = 0.8f * h;
-      lit(piece.colorOf() == Color::White ? theme_.whitePiece : theme_.blackPiece, body,
-          strength * (landing ? handover : 1.0f));
+      view::Rgba pieceColor =
+          piece.colorOf() == Color::White ? theme_.whitePiece : theme_.blackPiece;
+      const bool inCheck = options_.showCheck && src == checkCell_;
+      if (inCheck) pieceColor = mix(pieceColor, theme_.blood, 0.65f);
+      pieceColor = view::tintedPiece(pieceColor, p, src, false, theme_);
+      const bool pieceCue = inCheck || src == p.selected() || src == p.hover() ||
+                            cellIn(p.hintAttackers(), src) || cellIn(p.hintDefenders(), src);
+      lit(pieceColor, body, strengthFor(pieceCue) * (landing ? handover : 1.0f));
       // The same light treatment as the squares: a ghost of the piece, with no specular
       // hardware and no material of its own.
       body.material = options_.vrLight
@@ -2592,7 +2658,12 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     }
   }
   // The centre's faded rails, last in the cell batch: over the copies they border.
-  for (const Instance& rail : fadedRails) {
+  for (Instance rail : fadedRails) {
+    // The adjacent pipeline takes premultiplied emission; these centre rails are the only
+    // instances that did not already pass through `lit` above.
+    rail.color[0] *= rail.color[3];
+    rail.color[1] *= rail.color[3];
+    rail.color[2] *= rail.color[3];
     byShapeAdjacent[static_cast<std::size_t>(Archetype::Cell)].push_back(rail);
     byShapeAdjacentMeta[static_cast<std::size_t>(Archetype::Cell)].push_back(
         {kInvalidCell, 0});
@@ -3262,6 +3333,7 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
   }
   const VkPipeline scenePipeline = hdr ? hdrPipeline_ : pipeline_;
   const VkPipeline blendPipeline = hdr ? hdrBlendPipeline_ : surfaceBlendPipeline_;
+  const VkPipeline adjacentPipeline = hdr ? hdrAdjacentPipeline_ : adjacentPipeline_;
   const VkPipeline backdropPipeline = hdr ? hdrBackdropPipeline_ : backdropPipeline_;
 
   const BoardRect board = boardRect.valid()
@@ -3629,7 +3701,7 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
     // depth-tested against the opaque centre and writing none, so a far ring never hides
     // a nearer one. The same meshes as the opaque board (a VR cell is the light sheet).
     if (!set.adjacent.empty()) {
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, blendPipeline);
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, adjacentPipeline);
       vkCmdPushConstants(cmd, layout_,
                          VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                          sizeof(PushConstants), &push);
@@ -3937,8 +4009,10 @@ BoardRenderer& BoardRenderer::operator=(BoardRenderer&& o) noexcept {
   std::swap(layout_, o.layout_);
   std::swap(pipeline_, o.pipeline_);
   std::swap(surfaceBlendPipeline_, o.surfaceBlendPipeline_);
+  std::swap(adjacentPipeline_, o.adjacentPipeline_);
   std::swap(hdrPipeline_, o.hdrPipeline_);
   std::swap(hdrBlendPipeline_, o.hdrBlendPipeline_);
+  std::swap(hdrAdjacentPipeline_, o.hdrAdjacentPipeline_);
   std::swap(hdrBackdropPipeline_, o.hdrBackdropPipeline_);
   std::swap(postEnabled_, o.postEnabled_);
   std::swap(bloomScale_, o.bloomScale_);
@@ -4004,6 +4078,9 @@ BoardRenderer::~BoardRenderer() {
   if (pipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(d, pipeline_, nullptr);
   if (surfaceBlendPipeline_ != VK_NULL_HANDLE)
     vkDestroyPipeline(d, surfaceBlendPipeline_, nullptr);
+  if (adjacentPipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(d, adjacentPipeline_, nullptr);
+  if (hdrAdjacentPipeline_ != VK_NULL_HANDLE)
+    vkDestroyPipeline(d, hdrAdjacentPipeline_, nullptr);
   for (VkPipeline hp : {hdrPipeline_, hdrBlendPipeline_, hdrBackdropPipeline_})
     if (hp != VK_NULL_HANDLE) vkDestroyPipeline(d, hp, nullptr);
   if (layout_ != VK_NULL_HANDLE) vkDestroyPipelineLayout(d, layout_, nullptr);

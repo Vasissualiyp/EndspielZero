@@ -20,6 +20,7 @@
 #include <limits>
 #include <map>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -529,6 +530,357 @@ TEST_CASE("visual time changes hologram pixels without changing instances",
     CHECK(std::memcmp(before.instances.data(), after.instances.data(),
                       before.instances.size() * sizeof(Instance)) == 0);
   }
+}
+
+TEST_CASE("adjacent copy pixels have real falloff, scanlines, rims and drift (M26.7b)",
+          "[render][gpu][adjacent]") {
+  if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
+  const VariantSpec v = test::loadVariant("torus");
+  const Position position = Position::startPosition(v);
+  const view::PositionView snap = view::PositionView::capture(position);
+  const view::ViewConfig cfg = view::ViewConfig::forBoard(v.dims);
+  const auto central = view::layout(v.dims, cfg);
+  const auto copies = view::fitAdjacent(
+      view::adjacentCopies(v, cfg, view::kAdjacentRings), 2 * central.size());
+  const view::BoardEdge edge = view::boardEdge(central);
+  auto target = OffscreenTarget::create(gpu().ctx, 1200, 800);
+  auto renderer = BoardRenderer::create(gpu().ctx);
+  REQUIRE(target.has_value());
+  REQUIRE(renderer.has_value());
+  renderer->setTheme(view::Theme::console());  // the real board itself has no time animation
+  const view::SeamMap seams = view::SeamMap::build(v, cfg, renderer->theme());
+  BoardOptions on = renderer->options();
+  on.showAdjacent = true;
+  on.adjacentAmount = 1.0f;
+  std::vector<view::Placement> all = central;
+  for (const view::AdjacentCopy& copy : copies) {
+    if (copy.order == 0) continue;
+    for (const view::Placement& pl : central)
+      all.push_back(view::copyPlacement(copy, pl, v, cfg));
+  }
+  const view::OrbitCamera cam =
+      view::OrbitCamera::frame(view::boundsOf(all), 1200.0f / 800.0f, 0.0f);
+  const auto shot = [&](const BoardOptions& options, double seconds) {
+    renderer->setOptions(options);
+    renderer->setVisualTime(seconds);
+    const InstanceSet instances = renderer->buildInstances(snap, cfg, &seams);
+    REQUIRE(renderer->render(*target, instances, cam).has_value());
+    auto pixels = target->readPixels();
+    REQUIRE(pixels.has_value());
+    REQUIRE(gpu().ctx.takeValidationMessages().empty());
+    return Image{1200, 800, std::move(*pixels)};
+  };
+  const auto samePixels = [](const Image& a, const Image& b) { return a.rgba == b.rgba; };
+  BoardOptions off = on;
+  off.showAdjacent = false;
+  const Image background = shot(off, 0.0);
+  const Image first = shot(on, 0.0);
+  const Image drifted = shot(on, 0.5);
+  CHECK(samePixels(first, shot(on, 0.0)));
+  CHECK_FALSE(samePixels(first, drifted));
+  BoardOptions calm = on;
+  calm.presentationIntensity = 0.0f;
+  CHECK(samePixels(shot(calm, 0.0), shot(calm, 0.5)));
+  float mainMinX = std::numeric_limits<float>::infinity();
+  float mainMaxX = -mainMinX, mainMinY = mainMinX, mainMaxY = -mainMinX;
+  for (const view::Placement& pl : central) {
+    const auto point = cam.project({pl.x, pl.y, pl.z}, 1200.0f / 800.0f, 1200, 800);
+    mainMinX = std::min(mainMinX, point.x);
+    mainMaxX = std::max(mainMaxX, point.x);
+    mainMinY = std::min(mainMinY, point.y);
+    mainMaxY = std::max(mainMaxY, point.y);
+  }
+  int copyChanges = 0, mainChanges = 0;
+  for (std::uint32_t y = 0; y < first.height; ++y) {
+    for (std::uint32_t x = 0; x < first.width; ++x) {
+      if (first.at(x, y) == drifted.at(x, y)) continue;
+      const float px = static_cast<float>(x) + 0.5f, py = static_cast<float>(y) + 0.5f;
+      // The central core excludes the outer anti-aliased rim, where the neighbouring
+      // projection legitimately touches the board. Nothing of the board itself moves.
+      const bool mainBoard = px >= mainMinX + 60.0f && px <= mainMaxX - 60.0f &&
+                             py >= mainMinY + 60.0f && py <= mainMaxY - 60.0f;
+      if (mainBoard)
+        ++mainChanges;
+      else
+        ++copyChanges;
+    }
+  }
+  CHECK(mainChanges == 0);
+  CHECK(copyChanges > 0);
+
+  const auto luminance = [](const Image::Rgba& p) {
+    return 0.2126 * static_cast<double>(p.r) + 0.7152 * static_cast<double>(p.g) +
+           0.0722 * static_cast<double>(p.b);
+  };
+  const auto above = [&](const Image& image, const Image& base,
+                         const view::OrbitCamera& camera, const view::Vec3& world,
+                         int radius = 1) {
+    const auto point = camera.project(world, 1200.0f / 800.0f, 1200, 800);
+    REQUIRE(point.visible);
+    double sum = 0.0;
+    int count = 0;
+    for (int dy = -radius; dy <= radius; ++dy) {
+      for (int dx = -radius; dx <= radius; ++dx) {
+        const int x = std::clamp(static_cast<int>(std::lround(point.x)) + dx, 0,
+                                 static_cast<int>(image.width) - 1);
+        const int y = std::clamp(static_cast<int>(std::lround(point.y)) + dy, 0,
+                                 static_cast<int>(image.height) - 1);
+        const auto a = image.at(static_cast<std::uint32_t>(x),
+                                static_cast<std::uint32_t>(y));
+        const auto b = base.at(static_cast<std::uint32_t>(x),
+                               static_cast<std::uint32_t>(y));
+        sum += std::max(0.0, luminance(a) - luminance(b));
+        ++count;
+      }
+    }
+    return sum / count;
+  };
+
+  renderer->setOptions(on);
+  const InstanceSet set = renderer->buildInstances(snap, cfg, &seams);
+  double near = 0.0, sideFar = 0.0, diagonalFar = 0.0;
+  int nearCount = 0, sideCount = 0, diagonalCount = 0;
+  Instance closeCell{};
+  bool haveClose = false;
+  std::map<int, double> row;
+  for (std::uint32_t i = 0; i < set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)].count;
+       ++i) {
+    const auto batch = set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
+    const Instance& in = set.adjacent[batch.first + i];
+    const auto& meta = set.adjacentCells[batch.first + i];
+    if (meta.order == 0 || in.fxCell <= 0.0f || static_cast<int>(in.fxCell) % 2 != 0)
+      continue;
+    const Coord co = v.dims.toCoord(meta.source);
+    const int parity = co.c[cfg.screenAxes[0]] + co.c[cfg.screenAxes[1]];
+    if (parity % 2 == 0 || !position.at(meta.source).empty()) continue;  // light, empty
+    const float d = view::edgeDistance(edge, in.center[0], in.center[1]);
+    const double light = above(first, background, cam,
+                               {in.center[0], in.center[1], in.center[2]});
+    if (d <= 0.5001f) {
+      near += light;
+      ++nearCount;
+      if (!haveClose && in.center[0] > edge.maxX) {
+        closeCell = in;
+        haveClose = true;
+      }
+    }
+    const bool side = in.center[0] > edge.maxX && in.center[1] >= edge.minY &&
+                      in.center[1] <= edge.maxY;
+    if (side && d >= 7.499f) {
+      sideFar += light;
+      ++sideCount;
+    }
+    const bool diagonal = (in.center[0] < edge.minX || in.center[0] > edge.maxX) &&
+                          (in.center[1] < edge.minY || in.center[1] > edge.maxY);
+    if (diagonal && d >= 10.0f) {
+      diagonalFar += light;
+      ++diagonalCount;
+    }
+    if (side && co.c[cfg.screenAxes[1]] == 4) {
+      const int file = co.c[cfg.screenAxes[0]];
+      if (file % 2 == 1) row[file] = light;
+    }
+  }
+  REQUIRE(nearCount > 0);
+  REQUIRE(sideCount > 0);
+  REQUIRE(diagonalCount > 0);
+  near /= nearCount;
+  sideFar /= sideCount;
+  diagonalFar /= diagonalCount;
+  CAPTURE(near, sideFar, diagonalFar);
+  CHECK(near > sideFar);
+  CHECK(sideFar > diagonalFar);
+  CHECK(diagonalFar > 0.0);
+  CHECK(near / diagonalFar >= 6.0);
+  REQUIRE(row.size() == 4);
+  double previous = std::numeric_limits<double>::infinity();
+  for (const auto& [file, light] : row) {
+    CAPTURE(file, light);
+    CHECK(light < previous);
+    previous = light;
+  }
+
+  // A close, real capture: the cell is not a flat fill, and its bright rim out-reads its
+  // centre. The wide capture above proves falloff; this one resolves the raster.
+  REQUIRE(haveClose);
+  view::OrbitCamera close;
+  close.target = {closeCell.center[0], closeCell.center[1], closeCell.center[2]};
+  close.distance = 4.0f;
+  close.pitch = 1.2f;
+  close.yaw = 0.0f;
+  close.orthographic = true;
+  close.fovY = 0.8f;
+  close.farZ = 100.0f;
+  auto closeTarget = OffscreenTarget::create(gpu().ctx, 512, 512);
+  REQUIRE(closeTarget.has_value());
+  const auto closeShot = [&](double seconds) {
+    renderer->setOptions(on);
+    renderer->setVisualTime(seconds);
+    const InstanceSet instances = renderer->buildInstances(snap, cfg, &seams);
+    REQUIRE(renderer->render(*closeTarget, instances, close).has_value());
+    auto pixels = closeTarget->readPixels();
+    REQUIRE(pixels.has_value());
+    REQUIRE(gpu().ctx.takeValidationMessages().empty());
+    return Image{512, 512, std::move(*pixels)};
+  };
+  const Image closeFirst = closeShot(0.0);
+  const Image closeDrift = closeShot(0.5);
+  const Image closeBackground = [&] {
+    renderer->setOptions(off);
+    const InstanceSet instances = renderer->buildInstances(snap, cfg, &seams);
+    REQUIRE(renderer->render(*closeTarget, instances, close).has_value());
+    auto pixels = closeTarget->readPixels();
+    REQUIRE(pixels.has_value());
+    return Image{512, 512, std::move(*pixels)};
+  }();
+  const view::Vec3 centre{closeCell.center[0], closeCell.center[1], closeCell.center[2]};
+  const view::Vec3 rim{closeCell.center[0] + 0.41f, closeCell.center[1],
+                       closeCell.center[2]};
+  const auto closeAbove = [&](const Image& image, const view::Vec3& world) {
+    const auto point = close.project(world, 1.0f, 512, 512);
+    REQUIRE(point.visible);
+    double sum = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+      for (int x = -1; x <= 1; ++x) {
+        const int px = std::clamp(static_cast<int>(std::lround(point.x)) + x, 0, 511);
+        const int py = std::clamp(static_cast<int>(std::lround(point.y)) + y, 0, 511);
+        sum += std::max(0.0, luminance(image.at(static_cast<std::uint32_t>(px),
+                                                static_cast<std::uint32_t>(py))) -
+                                 luminance(closeBackground.at(static_cast<std::uint32_t>(px),
+                                                              static_cast<std::uint32_t>(py))));
+      }
+    }
+    return sum / 9.0;
+  };
+  const double centreLight = closeAbove(closeFirst, centre);
+  const double rimLight = closeAbove(closeFirst, rim);
+  CAPTURE(centreLight, rimLight);
+  CHECK(rimLight > centreLight * 1.05);
+  const auto c0 = close.project(centre, 1.0f, 512, 512);
+  const auto c1 = close.project({centre.x, centre.y + 0.32f, centre.z}, 1.0f, 512, 512);
+  std::vector<double> scan;
+  const int x = std::clamp(static_cast<int>(std::lround(c0.x)), 0, 511);
+  const int y0 = std::clamp(static_cast<int>(std::lround(std::min(c0.y, c1.y))), 0, 511);
+  const int y1 = std::clamp(static_cast<int>(std::lround(std::max(c0.y, c1.y))), 0, 511);
+  for (int y = y0; y <= y1; ++y) {
+    scan.push_back(std::max(0.0, luminance(closeFirst.at(static_cast<std::uint32_t>(x),
+                                                        static_cast<std::uint32_t>(y))) -
+                                      luminance(closeBackground.at(static_cast<std::uint32_t>(x),
+                                                                   static_cast<std::uint32_t>(y)))));
+  }
+  REQUIRE(scan.size() > 4);
+  const double mean = std::accumulate(scan.begin(), scan.end(), 0.0) /
+                      static_cast<double>(scan.size());
+  double variance = 0.0;
+  for (double value : scan) variance += (value - mean) * (value - mean);
+  variance /= static_cast<double>(scan.size());
+  CAPTURE(mean, variance);
+  CHECK(variance > 1.0);
+  CHECK_FALSE(samePixels(closeFirst, closeDrift));
+}
+
+TEST_CASE("every cue of the main board shows its colour on all eight copies (M26.7b)",
+          "[render][gpu][adjacent]") {
+  if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
+  const VariantSpec v = test::loadVariant("torus");
+  const Position position = Position::startPosition(v);
+  const view::ViewConfig cfg = view::ViewConfig::forBoard(v.dims);
+  const auto central = view::layout(v.dims, cfg);
+  const auto copies = view::fitAdjacent(
+      view::adjacentCopies(v, cfg, view::kAdjacentRings), 2 * central.size());
+  auto target = OffscreenTarget::create(gpu().ctx, 1200, 800);
+  auto renderer = BoardRenderer::create(gpu().ctx);
+  REQUIRE(target.has_value());
+  REQUIRE(renderer.has_value());
+  renderer->setTheme(view::Theme::console());
+  const view::SeamMap seams = view::SeamMap::build(v, cfg, renderer->theme());
+  BoardOptions on = renderer->options();
+  on.showAdjacent = true;
+  on.adjacentAmount = 1.0f;
+  on.showLegalMoves = true;
+  std::vector<view::Placement> all = central;
+  for (const view::AdjacentCopy& copy : copies) {
+    if (copy.order == 0) continue;
+    for (const view::Placement& pl : central)
+      all.push_back(view::copyPlacement(copy, pl, v, cfg));
+  }
+  const view::OrbitCamera cam =
+      view::OrbitCamera::frame(view::boundsOf(all), 1200.0f / 800.0f, 0.0f);
+  const auto shot = [&](const view::PositionView& snap) {
+    renderer->setOptions(on);
+    renderer->setVisualTime(0.0);
+    const InstanceSet instances = renderer->buildInstances(snap, cfg, &seams);
+    REQUIRE(renderer->render(*target, instances, cam).has_value());
+    auto pixels = target->readPixels();
+    REQUIRE(pixels.has_value());
+    return Image{1200, 800, std::move(*pixels)};
+  };
+  // Empty cells only (ranks 3-6 and 10-13 of Monteiro's array): the pixel is the square.
+  const CellId selected = v.dims.toCell(Coord::of({1, 3}));
+  const CellId legal = v.dims.toCell(Coord::of({4, 3}));
+  const CellId peek = v.dims.toCell(Coord::of({6, 11}));
+  view::PositionView plain = view::PositionView::capture(position);
+  view::PositionView cued = plain;
+  cued.setSelected(selected);
+  cued.setHighlighted({legal});
+  cued.setPeekMoves({peek});
+  const Image before = shot(plain);
+  const Image after = shot(cued);
+  const view::Theme& t = renderer->theme();
+  struct Cue {
+    CellId cell;
+    view::Rgba colour;
+    const char* name;
+  };
+  const Cue cues[] = {{selected, t.ember, "selected"}, {legal, t.moss, "legal"},
+                      {peek, t.peek, "ctrl-hover"}};
+  for (const Cue& cue : cues) {
+    int seen = 0;
+    for (const view::AdjacentCopy& copy : copies) {
+      if (copy.order == 0) continue;
+      for (const view::Placement& home : central) {
+        if (view::copyPlacement(copy, home, v, cfg).cell != cue.cell) continue;
+        const view::Placement at = view::copyPlacement(copy, home, v, cfg);
+        const auto pt = cam.project({at.x, at.y, at.z}, 1200.0f / 800.0f, 1200, 800);
+        REQUIRE(pt.visible);
+        const auto x = static_cast<std::uint32_t>(std::lround(pt.x));
+        const auto y = static_cast<std::uint32_t>(std::lround(pt.y));
+        const auto a = after.at(x, y);
+        const auto b = before.at(x, y);
+        // The change the cue made points the way the cue's colour pulls the square: its
+        // dominant chroma moves toward the cue's own.
+        const double dr = (static_cast<double>(a.r) - b.r) / 255.0;
+        const double dg = (static_cast<double>(a.g) - b.g) / 255.0;
+        const double db = (static_cast<double>(a.b) - b.b) / 255.0;
+        const double norm = std::sqrt(dr * dr + dg * dg + db * db);
+        CAPTURE(cue.name, copy.stepU, copy.stepV, dr, dg, db);
+        REQUIRE(norm > 0.0);
+        // Cosine against the cue colour's deviation from the mean.
+        const double cueR = static_cast<double>(cue.colour.r);
+        const double cueG = static_cast<double>(cue.colour.g);
+        const double cueB = static_cast<double>(cue.colour.b);
+        const double mean = (cueR + cueG + cueB) / 3.0;
+        const double cr = cueR - mean, cg = cueG - mean, cb = cueB - mean;
+        const double cn = std::sqrt(cr * cr + cg * cg + cb * cb);
+        const double dm = (dr + dg + db) / 3.0;
+        const double dev = std::sqrt((dr - dm) * (dr - dm) + (dg - dm) * (dg - dm) +
+                                     (db - dm) * (db - dm));
+        CHECK(norm > 0.01);
+        if (dev > 0.0 && cn > 0.0)
+          CHECK(((dr - dm) * cr + (dg - dm) * cg + (db - dm) * cb) / (dev * cn) > 0.3);
+        ++seen;
+        break;
+      }
+    }
+    CAPTURE(cue.name);
+    CHECK(seen == 8);
+  }
+  // With ADJ off the cues change nothing outside the main board: the copies are not drawn.
+  BoardOptions off = on;
+  off.showAdjacent = false;
+  renderer->setOptions(off);
+  const InstanceSet offSet = renderer->buildInstances(cued, cfg, &seams);
+  CHECK(offSet.adjacent.empty());
 }
 
 #ifdef CB_HAVE_IMGUI
@@ -1376,13 +1728,16 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     const auto& cellBatch =
         set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
     for (std::uint32_t i = 0; i < cellBatch.count; ++i) {
-      if (set.adjacentCells[cellBatch.first + i].order >= 1)
+      const Instance& in = set.adjacent[cellBatch.first + i];
+      if (set.adjacentCells[cellBatch.first + i].order >= 1 && in.fxCell > 0.0f)
         ++copyCells;
       else
         ++rails;
     }
     CHECK(copyCells + cells == 9 * cells);
-    CHECK(rails == t.seams.faces().size());
+    // M26.7b: the seam/portal colour cue is mirrored too - one projected rail per face
+    // on each of the eight copies, plus the centre's existing faded rails.
+    CHECK(rails == 9 * t.seams.faces().size());
     // Every copy also shows every piece once: 8 copies of 48 (Monteiro's army).
     std::size_t pieces = 0;
     for (std::size_t s = 0; s < set.adjacentBatches.size(); ++s)
@@ -1400,8 +1755,9 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
   SECTION("a copy's cell is projected light: its source's colour, lifted, no hardware") {
     const CellId sel = t.v.dims.toCell(Coord::of({4, 1}));
     const CellId dest = t.v.dims.toCell(Coord::of({4, 3}));
+    const CellId lastFrom = t.v.dims.toCell(Coord::of({2, 6}));
     const CellId lastTo = t.v.dims.toCell(Coord::of({2, 4}));
-    renderer.setLastMove(t.v.dims.toCell(Coord::of({2, 6})), lastTo);
+    renderer.setLastMove(lastFrom, lastTo);
     renderer.setOptions(on);
     view::PositionView lit = snap;
     lit.setSelected(sel);
@@ -1410,7 +1766,7 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       BoardOptions quiet = on;
       quiet.showAdjacent = false;
       renderer.setOptions(quiet);
-      auto r = renderer.buildInstances(snap, t.cfg, &t.seams);
+      auto r = renderer.buildInstances(lit, t.cfg, &t.seams);
       renderer.setOptions(on);
       return r;
     }();
@@ -1425,33 +1781,38 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       centre[cell] = view::Rgba{in.color[0], in.color[1], in.color[2], in.color[3]};
     }
     REQUIRE(centre.size() == cells);
-    const view::Rgba ember = renderer.theme().ember;
     const view::BoardEdge edge = view::boardEdge(view::layout(t.v.dims, t.cfg));
     const float projected = shaderMaterial(view::Material::Projected, Cut::Plank, 0.0f);
     const auto& cb = set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
     int checked = 0;
+    int selectedSeen = 0;
+    int targetSeen = 0;
     for (std::uint32_t i = 0; i < cb.count; ++i) {
       const auto& meta = set.adjacentCells[cb.first + i];
-      if (meta.order == 0) continue;
       const Instance& in = set.adjacent[cb.first + i];
+      if (meta.order == 0 || in.fxCell <= 0.0f) continue;
       // M26.4: the board's colour carried into light - never mixed toward the background.
       const view::Rgba src = view::projectedLight(centre.at(meta.source));
-      CHECK(std::abs(in.color[0] - src.r) < 1e-5f);
-      CHECK(std::abs(in.color[1] - src.g) < 1e-5f);
-      CHECK(std::abs(in.color[2] - src.b) < 1e-5f);
-      // Its opacity is the projector's strength at its own cell, not a ring's alpha.
-      CHECK(std::abs(in.color[3] - view::copyStrength(edge, in.center[0], in.center[1])) <
-            1e-6f);
+      const float base = view::copyStrength(edge, in.center[0], in.center[1]);
+      const bool cue = meta.source == sel || meta.source == dest ||
+                       meta.source == lastFrom || meta.source == lastTo;
+      const float strength = cue ? std::max(base, view::kProjectionCueFloor) : base;
+      CHECK(std::abs(in.color[0] - src.r * strength) < 1e-5f);
+      CHECK(std::abs(in.color[1] - src.g * strength) < 1e-5f);
+      CHECK(std::abs(in.color[2] - src.b * strength) < 1e-5f);
+      CHECK(std::abs(in.color[3] - strength) < 1e-6f);
       // No LED panel and no hardware: a copy is light.
       CHECK(in.material == projected);
       for (float s : in.panelSignal) CHECK(s == 0.0f);
-      // Never the selection accent, even on the selected cell's copies.
-      CHECK_FALSE((std::abs(in.color[0] - ember.r) < 0.01f &&
-                   std::abs(in.color[1] - ember.g) < 0.01f &&
-                   std::abs(in.color[2] - ember.b) < 0.01f));
+      // M26.7b: every main-board cell cue is mirrored at the same source cell on every
+      // copy, before the hologram and falloff are applied.
+      if (meta.source == sel) ++selectedSeen;
+      if (meta.source == dest) ++targetSeen;
       ++checked;
     }
     CHECK(checked == static_cast<int>(8 * cells));
+    CHECK(selectedSeen == 8);
+    CHECK(targetSeen == 8);
     // The last move's tint does carry: its copies differ from a plain cell of its parity.
     CHECK(centre.at(lastTo).r != centre.at(t.v.dims.toCell(Coord::of({2, 2}))).r);
   }
@@ -1487,38 +1848,66 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     renderer.setOptions(on);
   }
 
-  SECTION("hovering a copy brightens that one copy's cell, faintly (M22.5)") {
+  SECTION("a selected piece is mirrored with its cue floor on every copy (M26.7b)") {
+    const CellId selected = t.v.dims.toCell(Coord::of({4, 1}));
+    view::PositionView lit = snap;
+    lit.setSelected(selected);
+    renderer.setOptions(on);
+    const InstanceSet plain = renderer.buildInstances(snap, t.cfg, &t.seams);
+    const InstanceSet set = renderer.buildInstances(lit, t.cfg, &t.seams);
+    const view::BoardEdge edge = view::boardEdge(view::layout(t.v.dims, t.cfg));
+    int selectedCopies = 0;
+    for (std::size_t i = 0; i < set.adjacent.size(); ++i) {
+      if (set.adjacentCells[i].order == 0) continue;
+      const Instance& now = set.adjacent[i];
+      if (static_cast<int>(now.fxCell) % 2 == 0) continue;  // cells: pieces only here
+      const Instance& old = plain.adjacent[i];
+      if (set.adjacentCells[i].source != selected) {
+        CHECK(std::memcmp(&now, &old, sizeof(Instance)) == 0);
+        continue;
+      }
+      if (std::memcmp(&now, &old, sizeof(Instance)) == 0) continue;
+      ++selectedCopies;
+      const float base = view::copyStrength(edge, now.center[0], now.center[1]);
+      CHECK(std::abs(now.color[3] - std::max(base, view::kProjectionCueFloor)) < 1e-6f);
+      CHECK((now.color[0] != old.color[0] || now.color[1] != old.color[1] ||
+             now.color[2] != old.color[2]));
+    }
+    CHECK(selectedCopies == 8);
+  }
+
+  SECTION("hover is mirrored on the centre and every copy (M26.7b)") {
     const CellId hovered = t.v.dims.toCell(Coord::of({3, 3}));
     renderer.setOptions(on);
     const InstanceSet plain = renderer.buildInstances(snap, t.cfg, &t.seams);
+    const view::BoardEdge edge = view::boardEdge(view::layout(t.v.dims, t.cfg));
     view::PositionView hot = snap;
     hot.setHover(hovered);
-    // The pointer is on the board itself: no copy answers.
-    const InstanceSet centreOnly = renderer.buildInstances(hot, t.cfg, &t.seams);
-    CHECK(sameInstances(centreOnly.adjacent, plain.adjacent));
+    // Whether the pointer is on the centre or on any one copy, the source cell is hovered
+    // everywhere. The copy under the pointer gets no exclusive cue.
+    const InstanceSet centreHot = renderer.buildInstances(hot, t.cfg, &t.seams);
+    const auto changed = [&](const InstanceSet& a, const InstanceSet& b) {
+      int n = 0;
+      REQUIRE(a.adjacent.size() == b.adjacent.size());
+      for (std::size_t i = 0; i < a.adjacent.size(); ++i) {
+        if (std::memcmp(&a.adjacent[i], &b.adjacent[i], sizeof(Instance)) == 0) continue;
+        ++n;
+        CHECK(a.adjacentCells[i].source == hovered);
+        const float base = view::copyStrength(edge, a.adjacent[i].center[0],
+                                              a.adjacent[i].center[1]);
+        CHECK(std::abs(a.adjacent[i].color[3] -
+                       std::max(base, view::kProjectionCueFloor)) < 1e-6f);
+      }
+      return n;
+    };
+    CHECK(changed(centreHot, plain) == 8);
     BoardOptions over = on;
     over.hoverCopyU = 1;
     over.hoverCopyV = -1;
     renderer.setOptions(over);
-    const InstanceSet set = renderer.buildInstances(hot, t.cfg, &t.seams);
-    REQUIRE(set.adjacent.size() == plain.adjacent.size());
-    int lit = 0;
-    for (std::size_t i = 0; i < set.adjacent.size(); ++i) {
-      if (std::memcmp(&set.adjacent[i], &plain.adjacent[i], sizeof(Instance)) == 0)
-        continue;
-      ++lit;
-      CHECK(set.adjacentCells[i].source == hovered);
-      // Lifted toward white, so a bright square may already sit at the clamp: at least
-      // one channel rises and the light treatment is otherwise untouched.
-      CHECK((set.adjacent[i].color[0] > plain.adjacent[i].color[0] ||
-             set.adjacent[i].color[1] > plain.adjacent[i].color[1] ||
-             set.adjacent[i].color[2] > plain.adjacent[i].color[2]));
-      // Faint: no brighter than the centre's own hover brightening, and alpha is kept.
-      CHECK(set.adjacent[i].color[3] == plain.adjacent[i].color[3]);
-    }
-    CHECK(lit == 1);
-    // The centre is marked exactly as it always was.
-    CHECK(sameInstances(set.instances, centreOnly.instances));
+    const InstanceSet copyHot = renderer.buildInstances(hot, t.cfg, &t.seams);
+    CHECK(changed(copyHot, plain) == 8);
+    CHECK(sameInstances(copyHot.instances, centreHot.instances));
   }
 
   SECTION("one ring: every copy cell's opacity is its own projector strength (M26.4)") {
@@ -1533,14 +1922,14 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
         set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
     for (std::uint32_t i = 0; i < cellBatch.count; ++i) {
       const auto& meta = set.adjacentCells[cellBatch.first + i];
-      if (meta.order == 0) continue;
       const Instance& in = set.adjacent[cellBatch.first + i];
+      if (meta.order == 0 || in.fxCell <= 0.0f) continue;
       // The tiled view draws the ring that touches the board and nothing beyond it.
       CHECK(meta.order == 1);
       const float s = view::copyStrength(edge, in.center[0], in.center[1]);
       CHECK(std::abs(in.color[3] - s) < 1e-6f);
-      CHECK(s >= view::kProjectionFar);
-      CHECK(s <= view::kProjectionNear);
+      CHECK(s > 0.0f);
+      CHECK(s <= 1.0f);
       nearest = std::max(nearest, s);
       farthest = std::min(farthest, s);
       ++copies;
@@ -1548,8 +1937,10 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     CHECK(copies == static_cast<int>(8 * cells));
     // The cell of a side copy touching the board is the brightest, a diagonal copy's far
     // corner the faintest - the projector, not a ring.
-    CHECK(std::abs(nearest - view::kProjectionNear) < 1e-6f);
-    CHECK(std::abs(farthest - view::kProjectionFar) < 1e-6f);
+    CHECK(std::abs(nearest - view::projectionStrength(0.5f, edge)) < 1e-6f);
+    const float farD = std::hypot(t.v.dims.extent(t.cfg.screenAxes[0]) - 0.5f,
+                                  t.v.dims.extent(t.cfg.screenAxes[1]) - 0.5f);
+    CHECK(std::abs(farthest - view::projectionStrength(farD, edge)) < 1e-6f);
     // Farthest first within each batch: the blended pass draws back to front.
     for (const auto& batch : set.adjacentBatches) {
       int last = 255;
@@ -1589,8 +1980,8 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     int ring1 = 0;
     for (std::uint32_t i = 0; i < mb.count; ++i) {
       const auto& meta = set.adjacentCells[mb.first + i];
-      if (meta.order == 0) continue;
       const Instance& now = set.adjacent[mb.first + i];
+      if (meta.order == 0 || now.fxCell <= 0.0f) continue;
       const view::Placement pl = placementOf(meta.source);
       // M26.4 round 1: a copy still over the main board is not drawn - only its light
       // past the board's edge is - so the copies never paint over the real board.
@@ -1636,6 +2027,7 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
         // The centre's faded glued rails ride the same batch and are not copy light.
         if (set.adjacentCells[i].order == 0) continue;
         const Instance& in = set.adjacent[i];
+        if (in.fxCell <= 0.0f) continue;
         ++drawn;
         CHECK(in.color[3] > 0.0f);
         CHECK(view::edgeDistance(edge, in.center[0], in.center[1]) > 0.0f);
@@ -1665,7 +2057,8 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       std::size_t pieceCount = 0;
       for (CellId c = 0; c < n; ++c)
         if (!g.pos.at(c).empty()) ++pieceCount;
-      CHECK(copyInstances == (copies.size() - 1) * (n + pieceCount));
+      CHECK(copyInstances == (copies.size() - 1) *
+                                 (n + pieceCount + g.seams.faces().size()));
       CHECK(copies.size() ==
             (std::string(name) == "klein" ? std::size_t{9} : std::size_t{3}));
     }
@@ -1726,7 +2119,12 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       c = {c.r + (cue.r - c.r) * k, c.g + (cue.g - c.g) * k, c.b + (cue.b - c.b) * k,
            c.a};
       c = view::projectedLight(c);
-      c.a = view::copyStrength(edge, at.center[0], at.center[1]);
+      const float base = view::copyStrength(edge, at.center[0], at.center[1]);
+      const float strength = std::max(base, view::kProjectionCueFloor);
+      c.r *= strength;
+      c.g *= strength;
+      c.b *= strength;
+      c.a = strength;
       return c;
     };
     const view::Placement& homeTarget = homeOf(target);

@@ -802,6 +802,7 @@ void Session::refreshSnapshot() {
 
 void Session::refreshCopyHighlights() {
   copyHighlights_.clear();
+  snapshot_.setPathCells({});
   if (game_ == nullptr || reviewPly_ || selected_ == kInvalidCell) return;
   // Only copies that are actually drawn and arrived carry a mark: a ghost in flight is
   // not a target, the same rule picking uses (M22.5).
@@ -810,6 +811,7 @@ void Session::refreshCopyHighlights() {
       view::adjacentCopies(*variant_, viewCfg_, view::kAdjacentRings),
       2 * placements_.size());
   if (copies.empty()) return;
+  std::vector<CellId> centralPath;
   for (const Move& m : game_->legalMoves()) {
     if (m.from != selected_) continue;
     const Piece mover = game_->position().at(m.from);
@@ -822,11 +824,23 @@ void Session::refreshCopyHighlights() {
     if (path.unexplained || path.steps.empty()) continue;
     const view::TiledPath tiled =
         view::tiledPath(*variant_, viewCfg_, copies, placements_, path);
-    if (tiled.route.empty() || !tiled.onCopy()) continue;
-    const view::CopyHighlight hit{tiled.stepU, tiled.stepV, m.to};
-    if (!view::copyHighlighted(copyHighlights_, hit.stepU, hit.stepV, hit.source))
-      copyHighlights_.push_back(hit);
+    // M26.3 recorded only the final copy/target. M26.7b keeps every step: intermediate
+    // cells use the lighter path cue and the target keeps its legal-target/capture cue.
+    for (const view::CopyHighlight& cue : tiled.cues) {
+      if (cue.stepU == 0 && cue.stepV == 0 && !cue.target) centralPath.push_back(cue.source);
+      const auto duplicate = std::find_if(copyHighlights_.begin(), copyHighlights_.end(),
+                                          [&](const view::CopyHighlight& old) {
+                                            return old.stepU == cue.stepU &&
+                                                   old.stepV == cue.stepV &&
+                                                   old.source == cue.source &&
+                                                   old.target == cue.target;
+                                          });
+      if (duplicate == copyHighlights_.end()) copyHighlights_.push_back(cue);
+    }
   }
+  std::sort(centralPath.begin(), centralPath.end());
+  centralPath.erase(std::unique(centralPath.begin(), centralPath.end()), centralPath.end());
+  snapshot_.setPathCells(std::move(centralPath));
 }
 
 void Session::setAdjacent(const AdjacentView& a) noexcept {

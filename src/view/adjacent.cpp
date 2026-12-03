@@ -11,6 +11,16 @@ namespace cb::view {
 
 namespace {
 
+bool tokenCue(const PositionView& snapshot, CellId cell) {
+  const auto in = [&](std::span<const CellId> cells) {
+    return std::find(cells.begin(), cells.end(), cell) != cells.end();
+  };
+  return cell == snapshot.selected() || cell == snapshot.hover() ||
+         in(snapshot.highlighted()) || in(snapshot.pathCells()) || in(snapshot.peekMoves()) ||
+         in(snapshot.hintAttackers()) || in(snapshot.hintPath()) ||
+         in(snapshot.hintDefenders()) || in(snapshot.hintDefendPath());
+}
+
 /// Fold the covering-space coordinate `q` back onto the board through the glued faces,
 /// composing the face transforms in the order the engine crosses them (Geometry::
 /// stepBoundary: lowest axis first). Returns false when a face on the way is not glued.
@@ -145,18 +155,9 @@ float edgeDistance(const BoardEdge& edge, float x, float y) noexcept {
 }
 
 float projectionStrength(float d, const BoardEdge& edge) noexcept {
-  // The far corner of a diagonal copy: one board further out than the edge, less the half
-  // cell the copy's own outermost cell centre sits inside its board. A copy cell that
-  // touches the board's edge is half a cell from it, so that is where the near constant
-  // starts.
-  constexpr float kTouch = 0.5f;
-  const float spanX = std::max(0.0f, (edge.maxX - edge.minX) - kTouch);
-  const float spanY = std::max(0.0f, (edge.maxY - edge.minY) - kTouch);
-  const float far = std::hypot(spanX, spanY);
-  if (far <= kTouch) return kProjectionNear;
-  const float t = std::clamp((d - kTouch) / (far - kTouch), 0.0f, 1.0f);
-  const float e = t * t * (3.0f - 2.0f * t);
-  return kProjectionNear + (kProjectionFar - kProjectionNear) * e;
+  (void)edge;
+  const float x = std::max(d, 0.0f) / kProjectionDistance;
+  return 1.0f / (1.0f + x * x);
 }
 
 float copyStrength(const BoardEdge& edge, float x, float y) noexcept {
@@ -171,12 +172,7 @@ float projectionMask(const BoardEdge& edge, float x, float y) noexcept {
   return t * t * (3.0f - 2.0f * t);
 }
 
-Rgba projectedLight(const Rgba& c) noexcept {
-  const auto lift = [](float v) {
-    return std::clamp(v * kProjectionGain + kProjectionFloor, 0.0f, 1.0f);
-  };
-  return {lift(c.r), lift(c.g), lift(c.b), c.a};
-}
+Rgba projectedLight(const Rgba& c) noexcept { return c; }
 
 float adjacentReveal(float amount, int order) noexcept {
   if (order <= 0) return 1.0f;
@@ -310,6 +306,12 @@ TiledPath tiledPath(const VariantSpec& v, const ViewConfig& cfg,
     if (i == 0 || y > maxV) maxV = y;
   }
 
+  const auto ordinary = [&] {
+    TiledPath result;
+    result.path = path;
+    result.cues = out.cues;
+    return result;
+  };
   std::vector<Placement> route;
   route.push_back(*first);
   const AdjacentCopy* cur = centre;
@@ -331,14 +333,14 @@ TiledPath tiledPath(const VariantSpec& v, const ViewConfig& cfg,
   for (std::size_t i = 0; i < path.steps.size(); ++i) {
     const PathStep& step = path.steps[i];
     const Placement* dst = placementAt(central, step.to);
-    if (dst == nullptr) return TiledPath{path, {}, 0, 0};
+    if (dst == nullptr) return ordinary();
     if (step.kind == StepKind::Portal) {
       // The direction the piece left in; its image in the copy's own frame is the
       // displacement the plane sees. Off the drawn plane there is nothing to walk.
       const Direction pre = i == 0 ? path.startDir : path.steps[i - 1].dir;
       const Direction local = cur->viaSeams.inverse().applyToDir(pre);
       for (std::uint8_t a = 0; a < v.dims.dims(); ++a) {
-        if (a != au && a != av && local.v[a] != 0) return TiledPath{path, {}, 0, 0};
+        if (a != au && a != av && local.v[a] != 0) return ordinary();
       }
       px += local.v[au];
       py += local.v[av];
@@ -347,14 +349,16 @@ TiledPath tiledPath(const VariantSpec& v, const ViewConfig& cfg,
       while (py < minV + sv * ev) --sv;
       while (py > maxV + sv * ev) ++sv;
       const AdjacentCopy* next = copyAt(copies, su, sv);
-      if (next == nullptr) return TiledPath{path, {}, 0, 0};  // off the one ring
+      if (next == nullptr) return ordinary();  // off the one ring
       cur = next;
       out.path.steps[i].kind = StepKind::Interior;  // on the plane there is no portal
     }
     // Interior, bounce or the far side of a crossing: the piece is in `cur`'s copy, on
     // the cell that shows the board's own destination. (A bounce leads nowhere, so the
     // copies never contain one.)
-    if (!drawn(step.to, su, sv, px, py)) return TiledPath{path, {}, 0, 0};
+    if (!drawn(step.to, su, sv, px, py)) return ordinary();
+    out.cues.push_back({static_cast<std::int8_t>(su), static_cast<std::int8_t>(sv),
+                        step.to, i + 1 == path.steps.size()});
     Placement at = *dst;
     at.x = static_cast<float>(px);
     at.y = static_cast<float>(py);
@@ -386,7 +390,10 @@ std::vector<AdjacentToken> adjacentTokens(const PositionView& snapshot,
       // M26.4 round 1 the aperture: nothing is drawn over the board itself.
       const float mask = projectionMask(edge, at.x, at.y);
       if (mask <= 0.0f) continue;
-      out.push_back({piece, at, copy.order, strength, reveal * strength * mask});
+      const float visible = tokenCue(snapshot, at.cell)
+                                ? std::max(strength, kProjectionCueFloor)
+                                : strength;
+      out.push_back({piece, at, copy.order, strength, reveal * visible * mask});
     }
   }
   return out;
@@ -416,7 +423,10 @@ std::vector<AdjacentToken> arrivingTokens(const PositionView& snapshot,
       const float strength = copyStrength(edge, home.x, home.y);
       const float mask = projectionMask(edge, at.x, at.y);
       if (mask <= 0.0f) continue;
-      out.push_back({piece, at, copy.order, strength, reveal * strength * mask});
+      const float visible = tokenCue(snapshot, at.cell)
+                                ? std::max(strength, kProjectionCueFloor)
+                                : strength;
+      out.push_back({piece, at, copy.order, strength, reveal * visible * mask});
     }
   }
   return out;

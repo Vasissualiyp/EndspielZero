@@ -78,20 +78,12 @@ inline constexpr std::size_t kAdjacentMaxInstances = 16 * 128;
 // board, weakest at the far corner of a diagonal copy - and they arrive by growing out of
 // the board's edges, never in from beyond the frame.
 
-/// A copy cell's opacity at the board's own edge ...
-inline constexpr float kProjectionNear = 0.85f;
-/// ... and at the far corner of a diagonal copy: still readable as light, but clearly
-/// weaker than the squares touching the board. 0.34 rather than M26.4's first 0.42: at
-/// 0.42 the ramp read mostly on the pieces, because a light square is already bright
-/// enough that a half-strength one still looks near-white (round-1 review).
-inline constexpr float kProjectionFar = 0.34f;
-/// The lift that turns the board's paint into light: each channel gains
-/// `kProjectionGain * c + kProjectionFloor`, so the console theme's wood reads as a warm
-/// glow rather than as grain and a black piece is a dim light, never a hole. 1.3 keeps
-/// the console theme's light square (0.663) below the clamp: 0.663 * 1.3 + 0.12 = 0.982,
-/// where 1.5 clipped it to a flat white and hid the falloff (round-1 review).
-inline constexpr float kProjectionGain = 1.3f;
-inline constexpr float kProjectionFloor = 0.12f;
+/// M26.7b: the projector's distance scale, in cells. Every copy cell, piece and cue has
+/// intensity I(d) = 1 / (1 + (d / kProjectionDistance)^2), with no far clamp.
+inline constexpr float kProjectionDistance = 3.0f;
+/// A gameplay cue stays findable on the far copies; its colour and precedence are still
+/// exactly the main board's, only its light is floored before the reveal/aperture.
+inline constexpr float kProjectionCueFloor = 0.25f;
 
 /// The central board's outer edge in the drawn plane, in board units (one unit is one
 /// cell): half a cell beyond the outermost cell centres.
@@ -109,10 +101,9 @@ struct BoardEdge {
 /// board's footprint and the perpendicular distance beyond it.
 [[nodiscard]] float edgeDistance(const BoardEdge& edge, float x, float y) noexcept;
 
-/// The projector's strength at that distance: `kProjectionNear` for a cell touching the
-/// board's edge (d = half a cell), falling smoothly (monotone, never increasing) to
-/// `kProjectionFar` at the far corner of a diagonal copy - the board's own diagonal in
-/// board units.
+/// The projector's strength at distance `d`: 1 / (1 + (d / 3)^2), strictly decreasing
+/// with Euclidean distance from the main board. `edge` remains in the signature because
+/// callers measure d against it; the formula itself needs only d.
 [[nodiscard]] float projectionStrength(float d, const BoardEdge& edge) noexcept;
 
 /// The strength of a copy cell drawn at (x, y): its settled position's strength. The
@@ -133,9 +124,9 @@ inline constexpr float kProjectionEdgeFade = 0.5f;
 /// is *drawn*, so a copy still over the board contributes nothing.
 [[nodiscard]] float projectionMask(const BoardEdge& edge, float x, float y) noexcept;
 
-/// A colour carried into the projector's light, for both views: the board's own colours
-/// and a piece's own colour, lifted so a copy reads as light thrown on the page. The
-/// alpha is the caller's.
+/// A colour carried into the projector, unchanged (M26.7b). M26.4 lifted and clamped it,
+/// saturating cream squares to the same white and hiding the falloff; the hologram shader
+/// now supplies the light after the main board's exact cue colour has been resolved.
 [[nodiscard]] Rgba projectedLight(const Rgba& c) noexcept;
 
 /// The one rule for where the tiled view is drawn: switched on, and not on the shape (a
@@ -208,6 +199,8 @@ struct CopyHighlight {
   std::int8_t stepU{0};
   std::int8_t stepV{0};
   CellId source{kInvalidCell};
+  /// True for the move's target; false for an intermediate path cell (M26.7b).
+  bool target{true};
 };
 
 /// Is `source` marked on the copy at (stepU, stepV)?
@@ -235,6 +228,10 @@ struct TiledPath {
   /// The copy the route ends in (0, 0: it stays on the central board).
   std::int8_t stepU{0};
   std::int8_t stepV{0};
+  /// Every route step, including central-board ones, with its role (M26.7b). If the
+  /// route leaves the one ring, `route` is empty as before but the cues reached before
+  /// that point remain: the ray does not lose the cells it already crossed.
+  std::vector<CopyHighlight> cues;
   [[nodiscard]] bool onCopy() const noexcept { return stepU != 0 || stepV != 0; }
 };
 

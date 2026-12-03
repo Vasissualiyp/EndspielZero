@@ -195,71 +195,56 @@ TEST_CASE("the picture and the engine agree about what is across an edge",
 // instance budget, and the flat tokens - are pure here so the 3-D board and the flat
 // tokens cannot disagree.
 
-TEST_CASE("the projector is strongest at the board's edge and weakest at a far corner",
+TEST_CASE("the projector falls off as inverse-square Euclidean distance (M26.7b)",
           "[unit][view]") {
   const VariantSpec v = test::loadAny("torus8");
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
   const auto central = layout(v.dims, cfg);
   const BoardEdge edge = boardEdge(central);
-  REQUIRE(boardEdge(central).maxX > boardEdge(central).minX);
+  REQUIRE(edge.maxX > edge.minX);
 
-  // The strength is a pure monotone function of the distance to the board's edge: the
-  // near constant on it, the far constant at the far corner of a diagonal copy, never
-  // increasing.
-  CHECK(projectionStrength(0.0f, edge) == kProjectionNear);
-  CHECK(projectionStrength(-3.0f, edge) == kProjectionNear);
+  // I(d) = 1 / (1 + (d / 3)^2), sampled at each cell centre. Unlike M26.4's ramp there
+  // is no far clamp: every farther cell is dimmer, including cells beyond this ring.
+  const auto intensity = [](float d) { return 1.0f / (1.0f + (d / 3.0f) * (d / 3.0f)); };
+  CHECK(projectionStrength(0.0f, edge) == Catch::Approx(1.0f));
+  CHECK(projectionStrength(-3.0f, edge) == Catch::Approx(1.0f));
+  CHECK(projectionStrength(0.5f, edge) == Catch::Approx(intensity(0.5f)));
+  CHECK(projectionStrength(7.5f, edge) == Catch::Approx(intensity(7.5f)));
+  CHECK(projectionStrength(20.0f, edge) == Catch::Approx(intensity(20.0f)));
   float last = projectionStrength(-1.0f, edge);
-  for (int i = 0; i <= 200; ++i) {
+  for (int i = 0; i <= 300; ++i) {
     const float d = static_cast<float>(i) * 0.1f;
     const float now = projectionStrength(d, edge);
+    CHECK(now == Catch::Approx(intensity(d)));
     CHECK(now <= last);
-    CHECK(now >= kProjectionFar);
+    CHECK(now > 0.0f);
     last = now;
   }
-  // The board's far diagonal is the end of the ramp: an 8x8 board's diagonal copy reaches
-  // hypot(7.5, 7.5) board units from the edge.
-  const float far = std::hypot(edge.maxX - edge.minX - 0.5f,
-                               edge.maxY - edge.minY - 0.5f);
-  CHECK(std::abs(far - std::hypot(7.5f, 7.5f)) < 1e-4f);
-  CHECK(std::abs(projectionStrength(far, edge) - kProjectionFar) < 1e-6f);
-  CHECK(std::abs(projectionStrength(far + 100.0f, edge) - kProjectionFar) < 1e-6f);
-  CHECK(kProjectionFar < kProjectionNear);
 
-  // Every cell of the ring is somewhere on that ramp, and the cell of a side copy that
-  // touches the board is stronger than any cell of a diagonal copy - the far corners of
-  // the diagonal copies are the weakest of all.
   float sideNearest = 0.0f;
-  float diagonalNearest = 0.0f;
+  float sideFarthest = 1.0f;
   float diagonalFarthest = 1.0f;
   for (const AdjacentCopy& copy : adjacentCopies(v, cfg, kAdjacentRings)) {
     if (copy.order == 0) continue;
     for (const Placement& pl : central) {
       const Placement at = copyPlacement(copy, pl, v, cfg);
+      const float d = edgeDistance(edge, at.x, at.y);
       const float s = copyStrength(edge, at.x, at.y);
-      CHECK(s >= kProjectionFar);
-      CHECK(s <= kProjectionNear);
+      CHECK(s == Catch::Approx(intensity(d)));
       if (copy.stepU != 0 && copy.stepV != 0) {
-        diagonalNearest = std::max(diagonalNearest, s);
         diagonalFarthest = std::min(diagonalFarthest, s);
       } else {
         sideNearest = std::max(sideNearest, s);
+        sideFarthest = std::min(sideFarthest, s);
       }
     }
   }
-  CHECK(sideNearest == kProjectionNear);
-  CHECK(sideNearest > diagonalNearest);
-  CHECK(diagonalNearest > kProjectionFar);
-  CHECK(std::abs(diagonalFarthest - kProjectionFar) < 1e-6f);
-  // The far corner square of a diagonal copy is the weakest cell of the tiling.
-  const AdjacentCopy* diag = find(adjacentCopies(v, cfg, kAdjacentRings), 1, 1);
-  REQUIRE(diag != nullptr);
-  const Placement* corner = nullptr;
-  for (const Placement& pl : central)
-    if (corner == nullptr || pl.x > corner->x || (pl.x == corner->x && pl.y > corner->y))
-      corner = &pl;
-  REQUIRE(corner != nullptr);
-  const Placement farCell = copyPlacement(*diag, *corner, v, cfg);
-  CHECK(std::abs(copyStrength(edge, farCell.x, farCell.y) - kProjectionFar) < 1e-6f);
+  CHECK(sideNearest == Catch::Approx(intensity(0.5f)));
+  CHECK(sideFarthest == Catch::Approx(intensity(7.5f)));
+  CHECK(sideNearest > sideFarthest);
+  CHECK(sideFarthest > diagonalFarthest);
+  CHECK(sideNearest / diagonalFarthest >= 6.0f);
+  CHECK(diagonalFarthest == Catch::Approx(intensity(std::hypot(7.5f, 7.5f))));
 
   // The edge is half a cell beyond the outermost cell centres, and a cell centre inside
   // the board is at distance zero.
@@ -337,30 +322,21 @@ TEST_CASE("the projector only throws light past the board's edge", "[unit][view]
   }
 }
 
-TEST_CASE("a copy's light keeps the board's colours and lifts them", "[unit][view]") {
-  const view::Theme console = view::Theme::console();
-  const auto luminance = [](const view::Rgba& c) {
-    return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
-  };
-  // A light version of the square: brighter than the board's own colour in both themes,
-  // so it reads as light thrown on the page rather than as paint, and the light and dark
-  // squares stay apart.
-  for (const view::Theme& t : {console, view::Theme::manifold()}) {
-    const view::Rgba light = projectedLight(t.boardLight);
-    const view::Rgba dark = projectedLight(t.boardDark);
-    CHECK(luminance(light) > luminance(t.boardLight));
-    CHECK(luminance(dark) > luminance(t.boardDark));
-    CHECK(luminance(light) > luminance(dark));
-    CHECK(light.a == t.boardLight.a);
-    CHECK(dark.a == t.boardDark.a);
-    CHECK(dark.r <= 1.0f);
+TEST_CASE("a copy keeps the exact cue colour before hologram shading (M26.7b)",
+          "[unit][view]") {
+  // M26.4 lifted and clamped colours, which saturated every cream square and hid the
+  // falloff. The copy now carries the main board's colour unchanged; its shader supplies
+  // the light, and I(d) is applied only afterwards.
+  for (const view::Theme& t : {view::Theme::console(), view::Theme::manifold()}) {
+    for (const view::Rgba& c : {t.boardLight, t.boardDark, t.whitePiece, t.blackPiece,
+                                t.ember, t.moss, t.blood, t.peek}) {
+      const view::Rgba projected = projectedLight(c);
+      CHECK(projected.r == c.r);
+      CHECK(projected.g == c.g);
+      CHECK(projected.b == c.b);
+      CHECK(projected.a == c.a);
+    }
   }
-  // A piece's own colour lifted the same way: the black piece is a dim light, never a
-  // hole in the page, and the white piece stays the brighter of the two.
-  const view::Rgba white = projectedLight(console.whitePiece);
-  const view::Rgba black = projectedLight(console.blackPiece);
-  CHECK(luminance(white) > luminance(black));
-  CHECK(luminance(black) > luminance(console.blackPiece));
 }
 
 TEST_CASE("the tiled view is drawn off the shape only", "[unit][view]") {
@@ -449,6 +425,47 @@ TEST_CASE("flat tokens show the source cell's piece at the copy's place",
   REQUIRE_FALSE(snap.at(moving).empty());
   CHECK(adjacentTokens(snap, copies, central, cfg, 1.0f, moving).size() ==
         4 * (occupied - 1));
+
+  PositionView cued = snap;
+  cued.setSelected(moving);
+  const auto selected = adjacentTokens(cued, copies, central, cfg, 1.0f);
+  int selectedCopies = 0;
+  for (const AdjacentToken& token : selected) {
+    if (token.at.cell != moving) {
+      CHECK(token.alpha == token.strength);
+      continue;
+    }
+    ++selectedCopies;
+    CHECK(token.alpha == std::max(token.strength, kProjectionCueFloor));
+  }
+  CHECK(selectedCopies == 4);
+}
+
+TEST_CASE("a tiled route names every step and its board, not only its target (M26.7b)",
+          "[unit][view]") {
+  const VariantSpec v = test::loadAny("torus8");
+  const ViewConfig cfg = ViewConfig::forBoard(v.dims);
+  const auto central = layout(v.dims, cfg);
+  const auto copies = adjacentCopies(v, cfg, kAdjacentRings);
+  auto pos = fromFen(v, "RP5P/P7/8/8/8/8/8/8 w - - 0 1");
+  REQUIRE(pos.has_value());
+  Move move;
+  move.from = v.dims.toCell(Coord::of({0, 7}));
+  move.to = v.dims.toCell(Coord::of({0, 2}));
+  const MovePath path = tracePath(v, *pos, v.findPiece("rook"), Color::White, move);
+  const TiledPath tiled = tiledPath(v, cfg, copies, central, path);
+  REQUIRE(tiled.onCopy());
+  REQUIRE(tiled.cues.size() == 3);
+  CHECK(tiled.cues[0].stepU == 0);
+  CHECK(tiled.cues[0].stepV == 1);
+  CHECK(tiled.cues[0].source == v.dims.toCell(Coord::of({0, 0})));
+  CHECK_FALSE(tiled.cues[0].target);
+  CHECK(tiled.cues[1].source == v.dims.toCell(Coord::of({0, 1})));
+  CHECK_FALSE(tiled.cues[1].target);
+  CHECK(tiled.cues[2].stepU == 0);
+  CHECK(tiled.cues[2].stepV == 1);
+  CHECK(tiled.cues[2].source == move.to);
+  CHECK(tiled.cues[2].target);
 }
 
 // M26.4 the arrival: the copies grow out of the main board's edges as the projector

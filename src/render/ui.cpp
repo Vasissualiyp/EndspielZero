@@ -3814,6 +3814,62 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
                   v.pieces[piece.type], iconStyle_, piece.flipped());
     };
 
+    const app::Settings& st = shell.settings();
+    const CellId checkedRoyal = st.showCheck && !session.reviewPly() && game.inCheck()
+                                    ? game.position().findRoyal(game.position().sideToMove())
+                                    : kInvalidCell;
+    // M26.7b: the flat copies use the same cue resolver as the centre's tokens, then a
+    // screen-space version of the shared hologram vocabulary - translucent body, moving
+    // raster, bright rim and a slight chromatic fringe. Calm keeps the static hologram.
+    const auto drawProjectedToken = [&](const Piece& piece, const view::Vec3& world,
+                                        CellId cell, float strength) {
+      if (piece.empty()) return;
+      const view::OrbitCamera::ScreenPoint sp = cam.project(world, w / h, w, h);
+      if (!sp.visible) return;
+      const ImVec2 centre(sp.x, sp.y);
+      const float motion = st.presentationIntensity >= 0.5f ? 1.0f : 0.0f;
+      const float phase = static_cast<float>(std::fmod(visualTime_, 4.0) / 4.0) * motion;
+      const float flicker = 1.0f + motion * 0.035f *
+                                      std::sin(static_cast<float>(visualTime_ * 0.55) +
+                                               static_cast<float>(cell) * 0.731f);
+      const float a = focus * strength * flicker;
+      if (a <= 0.01f) return;
+      view::Rgba figure = piece.colorOf() == Color::White ? t.whitePiece : t.blackPiece;
+      if (cell == checkedRoyal) {
+        figure = {figure.r + (t.blood.r - figure.r) * 0.65f,
+                  figure.g + (t.blood.g - figure.g) * 0.65f,
+                  figure.b + (t.blood.b - figure.b) * 0.65f, figure.a};
+      }
+      figure = view::tintedPiece(figure, session.snapshot(), cell, false, t);
+      const auto ink = [&](view::Rgba c, float alpha) {
+        c = view::projectedLight(c);
+        c.r *= alpha;
+        c.g *= alpha;
+        c.b *= alpha;
+        c.a = 1.0f;
+        return u32(c, alpha);
+      };
+      dl->AddCircleFilled(centre, radius, ink(t.pieceToken, a * 0.32f), 24);
+      // The fringes stay faint and slightly displaced, while the main rim is the bright
+      // fresnel-like edge of the projection.
+      const float fringe = std::max(0.45f, px(0.35f));
+      dl->AddCircle(ImVec2(centre.x - fringe, centre.y), radius, ink(t.blood, a * 0.12f),
+                    24, px(0.7f));
+      dl->AddCircle(ImVec2(centre.x + fringe, centre.y), radius, ink(t.peek, a * 0.14f),
+                    24, px(0.7f));
+      dl->AddCircle(centre, radius, ink(t.boardRim, a * 0.88f), 24, px(1.5f));
+      drawPieceOf(dl, centre, radius * 0.82f, ink(figure, a * 0.90f),
+                  ink(t.pieceToken, a * 0.24f), v.pieces[piece.type], iconStyle_,
+                  piece.flipped());
+      for (int line = -4; line <= 4; ++line) {
+        const float y = (static_cast<float>(line) + phase) * radius * 0.24f;
+        const float half = std::sqrt(std::max(0.0f, radius * radius - y * y)) * 0.88f;
+        dl->AddLine(ImVec2(centre.x - half, centre.y + y),
+                    ImVec2(centre.x + half, centre.y + y), ink(figure, a * 0.13f),
+                    std::max(0.6f, px(0.55f)));
+      }
+    };
+
     const view::MoveAnimation& anim = session.animation();
     const CellId movingTo = anim.active() ? anim.travellingTo() : kInvalidCell;
     // M26.3: a flight that lands on a copy hands over to that copy's own token over the
@@ -3823,11 +3879,9 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         movingTo != kInvalidCell && landing.source != kInvalidCell &&
         (landing.stepU != 0 || landing.stepV != 0);
     const float handover = view::tiledHandover(anim.progress(), landsOnCopy);
-    // M22.2 the tiled view: the copies' tokens first, farthest ring first, under the
-    // centre's. The same copies, cap and fade as the renderer's cells
-    // (`view::adjacentTokens`), so the two cannot disagree. No cue tints; the figure and
-    // the disc are mixed toward the background and fade with their board.
-    const app::Settings& st = shell.settings();
+    // M22.2/M26.7b the tiled view: the copies' hologram tokens first, farthest ring
+    // first, under the centre's. Every source-cell cue is mirrored; intensity and the
+    // arrival are the same numbers as the renderer's cells.
     const auto& central = session.placements();
     std::vector<view::AdjacentCopy> copies;
     if (view::adjacentDrawn(st.showAdjacent, st.adjacentLeaving, surfaceView))
@@ -3840,21 +3894,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       for (const view::AdjacentToken& tok :
            view::arrivingTokens(session.snapshot(), copies, central, session.viewConfig(),
                                 std::clamp(st.adjacentFormed, 0.0f, 1.0f), movingTo)) {
-        const view::OrbitCamera::ScreenPoint sp =
-            cam.project(view::Vec3{tok.at.x, tok.at.y, tok.at.z}, w / h, w, h);
-        if (!sp.visible) continue;
-        const float a = focus * tok.alpha;
-        const ImVec2 centre(sp.x, sp.y);
-        // A copy is projected light, not a token of furniture: its colours are lifted
-        // into a glow in both themes (M22.2's one token colour stays the centre's).
-        dl->AddCircleFilled(centre, radius, u32(view::projectedLight(t.pieceToken), a), 24);
-        dl->AddCircle(centre, radius, u32(view::projectedLight(t.boardRim), a), 24,
-                      px(1.5f));
-        const bool white = tok.piece.colorOf() == Color::White;
-        drawPieceOf(dl, centre, radius * 0.82f,
-                    u32(view::projectedLight(white ? t.whitePiece : t.blackPiece), a),
-                    u32(view::projectedLight(t.pieceToken), a), v.pieces[tok.piece.type],
-                    iconStyle_, tok.piece.flipped());
+        drawProjectedToken(tok.piece, view::Vec3{tok.at.x, tok.at.y, tok.at.z},
+                           tok.at.cell, tok.alpha);
       }
     }
     if (handover > 0.0f && landsOnCopy) {
@@ -3868,26 +3909,14 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         });
         if (found == copies.end()) continue;
         const view::Placement at = view::copyPlacement(*found, pl, v, session.viewConfig());
-        const float strength = view::copyStrength(edge, at.x, at.y) *
+        const float strength = std::max(view::copyStrength(edge, at.x, at.y),
+                                        view::kProjectionCueFloor) *
                                view::projectionMask(edge, at.x, at.y);
-        const float a = focus *
-                        view::adjacentReveal(std::clamp(st.adjacentFormed, 0.0f, 1.0f),
+        const float a = view::adjacentReveal(std::clamp(st.adjacentFormed, 0.0f, 1.0f),
                                              found->order) *
                         strength * handover;
-        const view::OrbitCamera::ScreenPoint sp =
-            cam.project(view::Vec3{at.x, at.y, at.z}, w / h, w, h);
-        if (!sp.visible) continue;
         const Piece piece = session.snapshot().at(at.cell);
-        if (piece.empty()) continue;
-        const ImVec2 centre(sp.x, sp.y);
-        dl->AddCircleFilled(centre, radius, u32(view::projectedLight(t.pieceToken), a), 24);
-        dl->AddCircle(centre, radius, u32(view::projectedLight(t.boardRim), a), 24,
-                      px(1.5f));
-        const bool white = piece.colorOf() == Color::White;
-        drawPieceOf(dl, centre, radius * 0.82f,
-                    u32(view::projectedLight(white ? t.whitePiece : t.blackPiece), a),
-                    u32(view::projectedLight(t.pieceToken), a), v.pieces[piece.type],
-                    iconStyle_, piece.flipped());
+        drawProjectedToken(piece, view::Vec3{at.x, at.y, at.z}, at.cell, a);
         break;
       }
     }

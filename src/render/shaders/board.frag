@@ -200,6 +200,27 @@ float bayer4(vec2 p) {
     return (m[q.y * 4 + q.x] + 0.5) / 16.0;
 }
 
+// The lab/projector hologram's shared light model (M23.4/M24.3). Adjacent copies use
+// exactly this same base, rim and descending scan; only their cell UV ruler and gentle
+// projection noise are added by material 9 below (M26.7b).
+vec3 hologramBase(vec3 colour, vec3 accent, vec3 normal, vec3 viewDir, float height,
+                  float seconds, float jitter, float jitterStep) {
+    vec3 coolKey = normalize(vec3(0.35, 0.6, 0.72));
+    float face = max(dot(normal, coolKey), 0.0);
+    float rim = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0);
+    float lineCoord = height * 28.0;
+    float footprint = fwidth(lineCoord);
+    float lines = 0.5 + 0.5 * cos(lineCoord * 6.2831853);
+    lines = mix(lines, 0.5, smoothstep(0.25, 1.0, footprint));
+    float centre = 1.08 - 1.16 * fract(seconds / 4.0) + jitter * 0.25 * jitterStep;
+    float scan = 1.0 - smoothstep(0.0, 0.055, abs(height - centre));
+    vec3 emission = mix(colour, accent, 0.20);
+    float luminance = dot(colour, vec3(0.2126, 0.7152, 0.0722));
+    vec3 base = mix(colour, vec3(luminance), 0.35);
+    return base * (0.86 + 0.16 * face) * (0.92 + 0.08 * lines) +
+           emission * (0.12 * rim + 0.16 * scan);
+}
+
 struct Light { vec4 posRadius; vec4 colorIntensity; vec4 dirCone; };
 layout(std140, set = 0, binding = 1) uniform LightBlock {
     vec4 header;
@@ -207,6 +228,37 @@ layout(std140, set = 0, binding = 1) uniform LightBlock {
     Light lights[12];
     vec4 implant;
 } lightBuf;
+
+// M23.4/M24.3's shared hologram light. Material 4 uses it for the lab's figures; the
+// adjacent projections (material 9) feed cell-local height into the same raster, rim and
+// descending scan instead of inventing a second hologram style (M26.7b).
+struct HologramShade {
+    vec3 rgb;
+    vec3 emission;
+    vec3 base;
+    float face;
+    float lines;
+    float scan;
+};
+HologramShade hologramLight(vec3 colour, vec3 n, float height, float jitter,
+                            float jitterStep, float seconds) {
+    vec3 viewDir = normalize(push.eyePos.xyz - fragWorld);
+    vec3 coolKey = normalize(vec3(0.35, 0.6, 0.72));
+    float face = max(dot(n, coolKey), 0.0);
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+    float lineCoord = height * 28.0;
+    float footprint = fwidth(lineCoord);
+    float lines = 0.5 + 0.5 * cos(lineCoord * 6.2831853);
+    lines = mix(lines, 0.5, smoothstep(0.25, 1.0, footprint));
+    float centre = 1.08 - 1.16 * fract(seconds / 4.0) + jitter * 0.25 * jitterStep;
+    float scan = 1.0 - smoothstep(0.0, 0.055, abs(height - centre));
+    vec3 emission = mix(colour, push.material.rgb, 0.20);
+    float luminance = dot(colour, vec3(0.2126, 0.7152, 0.0722));
+    vec3 base = mix(colour, vec3(luminance), 0.35);
+    vec3 rgb = base * (0.86 + 0.16 * face) * (0.92 + 0.08 * lines) +
+               emission * (0.12 * rim + 0.16 * scan);
+    return HologramShade(rgb, emission, base, face, lines, scan);
+}
 
 void main() {
     int matId = int(fragMaterial);
@@ -318,21 +370,14 @@ void main() {
                 if (bayer4(gl_FragCoord.xy) < 1.0 - opacity) discard;
             } else if (k < (1.0 - opacity) * 0.9) discard;
         }
-        vec3 viewDir = normalize(push.eyePos.xyz - fragWorld);
-        vec3 coolKey = normalize(vec3(0.35, 0.6, 0.72));
-        float face = max(dot(n, coolKey), 0.0);
-        float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
-        float lineCoord = height * 28.0;
-        float footprint = fwidth(lineCoord);
-        float lines = 0.5 + 0.5 * cos(lineCoord * 6.2831853);
-        lines = mix(lines, 0.5, smoothstep(0.25, 1.0, footprint));
-        float centre = 1.08 - 1.16 * fract(push.visual.x / 4.0) + jitter * 0.25 * jitterStep;
-        float scan = 1.0 - smoothstep(0.0, 0.055, abs(height - centre));
-        vec3 emission = mix(fragColor.rgb, push.material.rgb, 0.20);
-        float luminance = dot(fragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-        vec3 base = mix(fragColor.rgb, vec3(luminance), 0.35);
-        rgb = base * (0.86 + 0.16 * face) * (0.92 + 0.08 * lines) +
-              emission * (0.12 * rim + 0.16 * scan);
+        const HologramShade holo =
+            hologramLight(fragColor.rgb, n, height, jitter, jitterStep, push.visual.x);
+        rgb = holo.rgb;
+        const vec3 emission = holo.emission;
+        const vec3 base = holo.base;
+        const float face = holo.face;
+        const float lines = holo.lines;
+        const float scan = holo.scan;
         // A projector-handoff copy (M23.9 D): `fragPanelSignal.w` is its scan dominance.
         // A partial projection is mostly the moving scan line and faint raster, not a
         // solid figure; only the destination resolves (w -> 0).
@@ -554,11 +599,33 @@ void main() {
     }
 
     if (matId == 9) {
-        // M26.4 the projector's light: a flat emitter carrying the board's own colours,
-        // with no room light, no wood, no hardware and no LED grid. A mild facing term
-        // keeps a ghostly piece's form readable against its square (both are light).
-        vec3 toEye = normalize(push.eyePos.xyz - fragWorld);
-        rgb = fragColor.rgb * (0.88 + 0.12 * max(dot(n, toEye), 0.0));
+        // M26.7b the adjacent projection is the same hologram vocabulary as material 4,
+        // adapted to a cell's UV as well as a figure's foot-to-crown height. I(d) has
+        // already scaled fragColor's emission and alpha, so the raster, rim, fringe and
+        // noise all inherit it. Calm keeps the static raster/rim but stops drift/flicker.
+        const float intensity = clamp(push.visual.y, 0.0, 1.0);
+        const float seconds = intensity >= 0.5 ? push.visual.x : 0.0;
+        const float localHeight = isPiece ? clamp(fragHeight, 0.0, 1.0)
+                                          : clamp(fragPanel.y, 0.0, 1.0);
+        const float height = fract(localHeight + seconds * 0.035);
+        const HologramShade holo = hologramLight(fragColor.rgb, n, height, 0.0, 0.0, seconds);
+        rgb = holo.rgb;
+        if (!isPiece) {
+            // A fresnel-like cell rim, in cell-local UV rather than a painted plinth.
+            const vec2 border = min(fragPanel.xy, vec2(1.0) - fragPanel.xy);
+            const float rim = 1.0 - smoothstep(0.025, 0.13, min(border.x, border.y));
+            rgb += fragColor.rgb * (0.32 * rim);
+            // A slight chromatic fringe on the raster; never enough to change a cue's hue.
+            rgb.r *= 1.0 + 0.035 * holo.lines;
+            rgb.b *= 1.0 + 0.035 * (1.0 - holo.lines);
+            // The same check colour event as the source cell, without the LED hardware's
+            // emitter-grid animation.
+            if (fx.b.z > 0.0) rgb = mix(rgb, fxBuf.g1.rgb, fx.b.z);
+        } else {
+            rgb *= fx.c.z;
+        }
+        const float noise = valueNoise(vec3(fragPanel.xy * 7.0, seconds * 0.55));
+        rgb *= 1.0 + intensity * 0.035 * (noise - 0.5);
     }
 
     // A mirror face is polished metal rather than a painted band: a tight specular

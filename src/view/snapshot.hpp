@@ -37,6 +37,10 @@ class PositionView {
     return highlight_;
   }
   void setHighlighted(std::vector<CellId> cells) { highlight_ = std::move(cells); }
+  /// Intermediate cells of the selected piece's legal move paths (M26.7b). Targets stay
+  /// in `highlighted`, so the lighter path cue never replaces the stronger target cue.
+  [[nodiscard]] std::span<const CellId> pathCells() const noexcept { return movePath_; }
+  void setPathCells(std::vector<CellId> cells) { movePath_ = std::move(cells); }
   /// Hover aids (M20): where the piece under Ctrl can go, and the faint hint of what
   /// attacks / defends the hovered square (the pieces, and the cells their rays cross).
   /// All sorted and unique; empty when the aid is off or nothing is hovered.
@@ -63,6 +67,7 @@ class PositionView {
   const VariantSpec* variant_{nullptr};
   std::vector<Piece> cells_;
   std::vector<CellId> highlight_;
+  std::vector<CellId> movePath_;
   std::vector<CellId> peek_, hintFrom_, hintPath_, defFrom_, defPath_;
   CellId selected_{kInvalidCell};
   CellId hover_{kInvalidCell};

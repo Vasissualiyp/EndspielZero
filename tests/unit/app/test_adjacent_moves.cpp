@@ -70,8 +70,11 @@ using Highlight = std::tuple<int, int, CellId>;
 
 std::vector<Highlight> highlights(const Session& s) {
   std::vector<Highlight> out;
+  // M26.3's cases below inspect route targets on copies only. M26.7b adds central-board
+  // and intermediate-step cues; its own test below inspects the complete role-bearing set.
   for (const view::CopyHighlight& h : s.copyHighlights())
-    out.emplace_back(h.stepU, h.stepV, h.source);
+    if ((h.stepU != 0 || h.stepV != 0) && h.target)
+      out.emplace_back(h.stepU, h.stepV, h.source);
   std::sort(out.begin(), out.end());
   return out;
 }
@@ -295,4 +298,54 @@ TEST_CASE("every marked copy agrees with the path walk it came from (M26.3)",
     CHECK(std::abs(std::get<1>(h)) <= 1);
     CHECK(h != Highlight{0, 0, std::get<2>(h)});
   }
+}
+
+TEST_CASE("every selected move path step is lit on its own board (M26.7b)",
+          "[unit][app]") {
+  auto s = open("torus8");
+  // a8 touches both seams. g2 is a capture through the corner: a8 -> h1 -> g2.
+  REQUIRE(s->loadFen("Q7/8/8/8/8/8/6p1/8 w - - 0 1").has_value());
+  s->setAdjacent(on());
+  const CellId queen = cell(*s, {0, 7});
+  click(*s, queen);
+
+  using Cue = std::tuple<int, int, CellId, bool>;
+  std::vector<Cue> want;
+  bool captureThroughCorner = false;
+  for (const Move& m : s->game().legalMoves()) {
+    if (m.from != queen) continue;
+    const Piece mover = s->game().position().at(m.from);
+    const view::MovePath path = view::tracePath(
+        s->variant(), s->game().position(), mover.type, Color::White, m);
+    const auto copies = view::fitAdjacent(
+        view::adjacentCopies(s->variant(), s->viewConfig(), view::kAdjacentRings),
+        2 * s->placements().size());
+    const view::TiledPath tiled =
+        view::tiledPath(s->variant(), s->viewConfig(), copies, s->placements(), path);
+    for (const view::CopyHighlight& cue : tiled.cues) {
+      want.emplace_back(cue.stepU, cue.stepV, cue.source, cue.target);
+      if (cue.target && m.to == cell(*s, {6, 1}) && cue.stepU == -1 && cue.stepV == 1)
+        captureThroughCorner = true;
+    }
+  }
+  std::sort(want.begin(), want.end());
+  want.erase(std::unique(want.begin(), want.end()), want.end());
+  REQUIRE(captureThroughCorner);
+
+  std::vector<Cue> got;
+  std::vector<CellId> centralPath;
+  for (const view::CopyHighlight& cue : s->copyHighlights()) {
+    got.emplace_back(cue.stepU, cue.stepV, cue.source, cue.target);
+    if (cue.stepU == 0 && cue.stepV == 0 && !cue.target) centralPath.push_back(cue.source);
+  }
+  std::sort(got.begin(), got.end());
+  got.erase(std::unique(got.begin(), got.end()), got.end());
+  CHECK(got == want);
+  std::sort(centralPath.begin(), centralPath.end());
+  centralPath.erase(std::unique(centralPath.begin(), centralPath.end()), centralPath.end());
+  CHECK(std::vector<CellId>(s->snapshot().pathCells().begin(), s->snapshot().pathCells().end()) ==
+        centralPath);
+  CHECK(std::any_of(got.begin(), got.end(), [](const Cue& cue) {
+    return std::get<0>(cue) != 0 && !std::get<3>(cue);
+  }));
 }

@@ -553,10 +553,14 @@ class BoardRenderer {
   /// The same shaders and vertex input as `pipeline_`, with alpha blending and no depth
   /// writes - the geometry view's ghost board (M17.10). The opaque path is unchanged.
   VkPipeline surfaceBlendPipeline_{VK_NULL_HANDLE};
+  /// Adjacent projections carry emission premultiplied by I(d): source ONE keeps that
+  /// light exact while alpha still lets the room through (M26.7b).
+  VkPipeline adjacentPipeline_{VK_NULL_HANDLE};
   /// The same two pipelines, built for the float scene attachment (ADR-0025). Null when
   /// the device cannot run post.
   VkPipeline hdrPipeline_{VK_NULL_HANDLE};
   VkPipeline hdrBlendPipeline_{VK_NULL_HANDLE};
+  VkPipeline hdrAdjacentPipeline_{VK_NULL_HANDLE};
 
   // The lit ground the board stands on, drawn first across the whole frame.
   VkShaderModule backdropVert_{VK_NULL_HANDLE};
