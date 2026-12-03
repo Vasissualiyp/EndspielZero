@@ -1,23 +1,35 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# klein - a Klein bottle board.
+# klein - Alberto Monteiro's chess in a Klein bottle, on his 8x14 board.
 #
-# The files are glued straight and the ranks are glued with a flip of the file
-# coordinate. The surface is closed and non-orientable, and it has a consequence you
-# can feel while playing: **a bishop is no longer confined to one colour.** No
-# global two-colouring of the board exists, so a bishop can reach every cell. The
-# engine's test suite asserts exactly that, because it is a sharper check on the
+# After Alberto Monteiro's Chess in a Klein Bottle (chessvariants.com), on his 8x14 board.
+# It is the Moebius board of mobius.toml with the files a/h glued as well: the ranks are
+# glued with a flip of the file coordinate and the files straight. The surface is closed and
+# non-orientable, and it has a consequence you can feel while playing: **a bishop is no longer
+# confined to one colour.** No global two-colouring exists, so a bishop can reach every cell.
+# The engine's test suite asserts exactly that, because it is a sharper check on the
 # direction-transport code than any hand-written move list could be.
 #
-# As with mobius.toml there are no pawns: "forward" is not globally definable here.
+# The full army replaces the small one (kings, rooks and knights) M26.6 had to keep: on 8x14
+# each army has two pawn rows around its back rank and four empty ranks separate the armies on
+# both sides, so no non-pawn piece is attacked at the start and no capture of a non-pawn is
+# legal on move one (tests/golden/test_start_positions.cpp). The seam renumbering is the
+# Moebius one: ours = ((his + 2) mod 14) + 1, see mobius.toml.
+#
+# Pawns walk along the ranks, which the twist never reverses, so "forward" is globally
+# defined and no pawn is turned round by the seam. Policies chosen here
+# (docs/plan/M26.7-adjacent-v3.md, M26.7a): no promotion (the ranks are glued, there is no
+# last rank), no castling (the files are glued, so "between king and rook" is ambiguous - as
+# on the torus), en passant for both pawn directions. The backward pawn is its own piece.
 
 name = "klein"
-description = "One pair of edges joined straight, one with a twist - and a bishop that finally escapes its colour."
+description = "Alberto Monteiro's 8x14 Klein bottle: files joined straight, ranks with a twist - and a bishop that finally escapes its colour. Two pawn rows per army, one marching backwards."
 difficulty = "medium"
 side_to_move = "white"
 en_passant = false
 stalemate = "draw"
 halfmove_draw_limit = 100
+orientation_axis = "rank"
 
 [[axis]]
 name = "file"
@@ -25,7 +37,7 @@ extent = 8
 
 [[axis]]
 name = "rank"
-extent = 8
+extent = 14
 
 [[geometry.identify]]
 axis = "file"
@@ -35,6 +47,98 @@ kind = "periodic"
 axis = "rank"
 kind = "periodic"
 flip = ["file"]
+
+[[piece]]
+name = "pawn"
+symbol = "P"
+resets_draw_clock = true
+
+  # A single step forward, which may not capture.
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+  capture = "cannot"
+  forward = true
+
+  # Exactly two steps, sliding (so the intermediate cell must be empty), only
+  # from the home rank, and leaving an en-passant target behind. "min" is what
+  # keeps this from duplicating the single step above.
+  [[piece.move]]
+  vector = [1]
+  min = 2
+  max = 2
+  mode = "slide"
+  capture = "cannot"
+  forward = true
+  unmoved = true
+  marks = [{ tag = "ep", where = "passed", duration = 1 }]
+
+  # The diagonal capture: magnitudes {1,1}, forward, capture-only.
+  [[piece.move]]
+  vector = [1, 1]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  forward = true
+
+  # En passant: capture-only, landing on the cell a double step passed over and taking the
+  # pawn that passed it - a capture at an offset, allowed only onto an "ep" mark.
+  [[piece.move]]
+  vector = [1]
+  pin = ["rank:+1"]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  flip = true
+  captures_at = ["rank:-1"]
+  needs_mark = "ep"
+
+# The backward pawn (Alberto Monteiro's 8x14 boards): the pawn that walks against its colour's
+# usual direction - White's on his 14th rank, Black's on his 9th. Declared exactly as the pawn
+# is, with `backward = true`: its "forward" is the other colour's, so the single step, the
+# double step from its start row, the diagonal capture and en passant are all the pawn's,
+# mirrored along the rank axis. The draw clock resets on its moves, as on the pawn's.
+# It cannot promote on this board (the ranks are glued, so there is no last rank).
+[[piece]]
+name = "backward pawn"
+symbol = "W"
+backward = true
+resets_draw_clock = true
+
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+  capture = "cannot"
+  forward = true
+
+  [[piece.move]]
+  vector = [1]
+  min = 2
+  max = 2
+  mode = "slide"
+  capture = "cannot"
+  forward = true
+  unmoved = true
+  marks = [{ tag = "ep", where = "passed", duration = 1 }]
+
+  [[piece.move]]
+  vector = [1, 1]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  forward = true
+
+  [[piece.move]]
+  vector = [1]
+  pin = ["rank:+1"]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  flip = true
+  captures_at = ["rank:-1"]
+  needs_mark = "ep"
 
 [[piece]]
 name = "knight"
@@ -74,21 +178,7 @@ symbol = "K"
 royal = true
 moves = "king"
 
-# A small army, offset in both rank and file. Two constraints force this. Gluing the
-# ranks puts the usual back rows in contact, and - because a bishop here reaches every
-# cell - any bishop or queen on the board gives check from almost anywhere, so this
-# variant fields only kings, rooks and knights. The bishop and queen remain declared
-# above so that a position can still contain them after a promotion or an edit.
-#
-# M26.6 (2026-12-02): no published setup for Klein-bottle chess was found. The M26.6
-# search tried a full army (rooks on c/f, king/queen on their usual files, knights and
-# bishops staggered on the remaining back-rank squares, in the Möbius-principle and
-# torus-array forms): none of them passes the start conditions (no non-pawn attacked,
-# no non-pawn capturable on move one, the king not exposed through the twisted seam),
-# because a dense full army on a closed board always puts a piece in contact with the
-# enemy. The small army therefore stays. It is itself not fully settled - both rooks
-# can cross the rank seam and capture on move one - which is recorded in the M26.6
-# Status and left unchanged here.
-
+# The opening setup (his, renumbered as in mobius.toml), listed from rank 14 down: W/w is the
+# backward pawn.
 [start]
-board = "8/8/8/4rnkr/8/8/8/RNKR4"
+board = "8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8"

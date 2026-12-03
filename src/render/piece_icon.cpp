@@ -25,6 +25,15 @@ constexpr std::array<P, 4> kDomeCollar{{{35, 55}, {65, 55}, {61, 48}, {39, 48}}}
 constexpr std::array<P, 8> kDomeHead{
     {{50, 18}, {60, 23}, {64, 33}, {60, 43}, {50, 48}, {40, 43}, {36, 33}, {40, 23}}};
 
+// The backward pawn: the pawn's figure with its collar turned down to a point. The wide
+// inverted triangle carries the chevron's direction, and the faceted set cuts a V out of the
+// body below it so the arrow reads even at token size.
+constexpr std::array<P, 4> kBackCollar{{{27, 46}, {73, 46}, {60, 60}, {40, 60}}};
+constexpr std::array<P, 3> kBackPoint{{{36, 58}, {64, 58}, {50, 72}}};
+constexpr std::array<P, 6> kBackVee{{{40, 66}, {50, 76}, {60, 66}, {60, 71}, {50, 81}, {40, 71}}};
+constexpr std::array<P, 8> kBackHead{
+    {{50, 16}, {59, 21}, {63, 30}, {59, 39}, {50, 44}, {41, 39}, {37, 30}, {41, 21}}};
+
 constexpr std::array<P, 4> kTowerShaft{{{28, 80}, {33, 43}, {67, 43}, {72, 80}}};
 // The crenellated top is a solid block with the gaps *cut out*: a concave outline filled
 // as one polygon closes over its own notches and reads as a plain slab.
@@ -102,6 +111,8 @@ constexpr std::array<P, 5> kPDome{{{50, 26}, {64, 40}, {58, 66}, {42, 66}, {36, 
 // The cheap set cannot cut holes, so its crenellations and teeth are separate convex
 // shapes with the gaps between them drawn as real background. The body carries the base
 // so the piece still stands on the same line as the rest.
+constexpr std::array<P, 5> kPChevronBody{{{50, 24}, {62, 34}, {58, 66}, {42, 66}, {38, 34}}};
+constexpr std::array<P, 3> kPChevronCollar{{{26, 40}, {74, 40}, {50, 68}}};
 constexpr std::array<P, 4> kPTowerBody{{{26, 90}, {74, 90}, {70, 40}, {30, 40}}};
 constexpr std::array<P, 4> kPTowerMerlonL{{{30, 40}, {40, 40}, {40, 24}, {30, 24}}};
 constexpr std::array<P, 4> kPTowerMerlonC{{{45, 40}, {55, 40}, {55, 22}, {45, 22}}};
@@ -123,6 +134,9 @@ constexpr std::array<P, 4> kPSlab{{{36, 74}, {38, 24}, {62, 24}, {64, 74}}};
 
 // Tables of outlines, one entry per archetype that is a piece.
 constexpr std::array<IconPoly, 4> kFDome{kBaseNarrow, kDomeBody, kDomeCollar, kDomeHead};
+constexpr std::array<IconPoly, 5> kFChevron{kBaseNarrow, kDomeBody, kBackCollar, kBackPoint,
+                                            kBackHead};
+constexpr std::array<IconPoly, 1> kFChevronCut{kBackVee};
 constexpr std::array<IconPoly, 3> kFTower{kBaseWide, kTowerShaft, kTowerCrown};
 constexpr std::array<IconPoly, 3> kFTowerCut{kTowerSlot, kTowerNotchL, kTowerNotchR};
 constexpr std::array<IconPoly, 2> kFWedge{kBaseNarrow, kWedgeHead};
@@ -138,6 +152,7 @@ constexpr std::array<IconPoly, 1> kFHornCut{kHornRing};
 constexpr std::array<IconPoly, 3> kFSlab{kBaseNarrow, kSlabShaft, kSlabBand};
 
 constexpr std::array<IconPoly, 2> kPDomeSet{kPBaseNarrow, kPDome};
+constexpr std::array<IconPoly, 3> kPChevronSet{kPBaseNarrow, kPChevronBody, kPChevronCollar};
 constexpr std::array<IconPoly, 4> kPTowerSet{kPTowerBody, kPTowerMerlonL, kPTowerMerlonC,
                                              kPTowerMerlonR};
 constexpr std::array<IconPoly, 2> kPWedgeSet{kPBaseWide, kPWedge};
@@ -179,6 +194,8 @@ PieceIcon pieceIcon(IconStyle style, Archetype shape) {
   switch (shape) {
     case Archetype::Dome:
       return plain ? PieceIcon{kPDomeSet, {}} : PieceIcon{kFDome, {}};
+    case Archetype::Chevron:
+      return plain ? PieceIcon{kPChevronSet, {}} : PieceIcon{kFChevron, kFChevronCut};
     case Archetype::Tower:
       return plain ? PieceIcon{kPTowerSet, {}} : PieceIcon{kFTower, kFTowerCut};
     case Archetype::Wedge:

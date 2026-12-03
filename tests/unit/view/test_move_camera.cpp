@@ -184,8 +184,8 @@ TEST_CASE("the camera function is pure", "[unit][view]") {
   const std::vector<Placement> placements = layout(v.dims, cfg);
   const Bounds scene = boundsOf(placements);
   const PieceTypeId knight = v.findPiece("knight");
-  const MovePath path = tracePath(v, board(v, "3N4/8/8/8/8/8/8/8 w - - 0 1"), knight,
-                                  Color::White, slide(v, {3, 7}, {2, 0}));
+  const MovePath path = tracePath(v, board(v, "3N4/8/8/8/8/8/8/8/8/8/8/8/8/8 w - - 0 1"), knight,
+                                  Color::White, slide(v, {3, 13}, {2, 0}));
   const CameraPolicy policy;
   for (int i = 0; i <= 20; ++i) {
     const float t = static_cast<float>(i) / 20.0f;
@@ -208,7 +208,7 @@ TEST_CASE("following keeps the piece inside the board, with lead and pull",
   const std::vector<Placement> placements = layout(v.dims, cfg);
   const Bounds scene = boundsOf(placements);
   const PieceTypeId rook = v.findPiece("rook");
-  const MovePath path = tracePath(v, board(v, "8/8/8/8/8/8/8/R7 w - - 0 1"), rook,
+  const MovePath path = tracePath(v, board(v, "8/8/8/8/8/8/8/8/8/8/8/8/8/R7 w - - 0 1"), rook,
                                   Color::White, slide(v, {0, 0}, {6, 0}));
   const CameraPolicy policy;
   const float margin = policy.lead + 0.75f;

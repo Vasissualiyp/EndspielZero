@@ -205,14 +205,17 @@ TEST_CASE("the surface closes the seams the variant declares", "[render]") {
   // where getting the flip wrong lands the neighbour half a board away.
   struct Case {
     std::string name;
-    bool fileFlipsRank{false};  ///< crossing the file seam reverses the rank (mobius)
-    bool rankGlued{false};      ///< the ranks are glued too (torus, klein)
-    bool rankFlipsFile{false};  ///< crossing the rank seam reverses the file (klein)
+    bool fileGlued{false};      ///< the file seam closes (cylinder, torus, klein)
+    bool fileFlipsRank{false};  ///< crossing the file seam reverses the rank
+    bool rankGlued{false};      ///< the ranks are glued too (torus, mobius, klein)
+    bool rankFlipsFile{false};  ///< crossing the rank seam reverses the file (M26.7a)
   };
-  const std::vector<Case> cases{{"cylinder", false, false, false},
-                                {"torus", false, true, false},
-                                {"mobius", true, false, false},
-                                {"klein", false, true, true}};
+  // M26.7a: Monteiro's Moebius board glues the RANKS with a file flip and leaves the files
+  // as walls; the Klein bottle is that board with the files glued straight as well.
+  const std::vector<Case> cases{{"cylinder", true, false, false, false},
+                                {"torus", true, false, true, false},
+                                {"mobius", false, false, true, true},
+                                {"klein", true, false, true, true}};
   for (const Case& c : cases) {
     const VariantSpec& v = *new VariantSpec(test::loadVariant(c.name));
     const PlaySurface s = PlaySurface::build(v);
@@ -234,18 +237,22 @@ TEST_CASE("the surface closes the seams the variant declares", "[render]") {
               widestV, dist(seatAt(s, v, f, r).centre, seatAt(s, v, f, r + 1).centre));
       }
     }
-    for (int r = 0; r < nz; ++r) {
-      const SurfaceSeat& a = seatAt(s, v, 0, r);
-      const SurfaceSeat& b = seatAt(s, v, nx - 1, c.fileFlipsRank ? nz - 1 - r : r);
-      CAPTURE(r, widestU);
-      CHECK(dist(a.centre, b.centre) < 1.1f * widestU);
-    }
+    if (c.fileGlued)
+      for (int r = 0; r < nz; ++r) {
+        const SurfaceSeat& a = seatAt(s, v, 0, r);
+        const SurfaceSeat& b = seatAt(s, v, nx - 1, c.fileFlipsRank ? nz - 1 - r : r);
+        CAPTURE(r, widestU);
+        CHECK(dist(a.centre, b.centre) < 1.75f * widestU);
+      }
     if (!c.rankGlued) continue;
     for (int f = 0; f < nx; ++f) {
       const SurfaceSeat& a = seatAt(s, v, f, 0);
       const SurfaceSeat& b = seatAt(s, v, c.rankFlipsFile ? nx - 1 - f : f, nz - 1);
       CAPTURE(f, widestV);
-      CHECK(dist(a.centre, b.centre) < 1.1f * widestV);
+      // A non-square board puts the seam's own cells on a different part of a non-uniform
+      // cross-section than the interior pairs, so the widest *interior* step is not a
+      // tight bound on it; a wrong partner still lands half a board away (>> 1.75x).
+      CHECK(dist(a.centre, b.centre) < 1.75f * widestV);
     }
   }
 }
@@ -312,40 +319,54 @@ TEST_CASE("the shape stands up in the board's own world", "[render]") {
 }
 
 TEST_CASE("the board slides round its own surface", "[render]") {
-  // What the middle button does. Sliding one cell along the files puts a1 exactly where
-  // b1 was - exactly, because the slide is the same sampling one cell further along, not
-  // an interpolation between two placements. Nothing about the board changes: the same
-  // cells are there, each still next to the same neighbours.
+  // What the middle button does. Sliding one cell along the glued axis puts a1 exactly
+  // where b1 was - exactly, because the slide is the same sampling one cell further along,
+  // not an interpolation between two placements. Nothing about the board changes: the same
+  // cells are there, each still next to the same neighbours. Monteiro's Moebius board glues
+  // the ranks and leaves the files as walls (M26.7a), so on it the board travels along the
+  // ranks; a slide on a walled axis is inert.
   for (const std::string& name : kShapes) {
     const VariantSpec& v = *new VariantSpec(test::loadVariant(name));
     const int nx = static_cast<int>(v.dims.extent(0));
-    SurfacePose one;
-    one.slideU = 1.0f;
+    const int nz = static_cast<int>(v.dims.extent(1));
+    const bool fileGlued = v.geom.boundaryKind(0, Side::Max) == BoundaryKind::Periodic;
+    const int axis = fileGlued ? 0 : 1;
+    const int n = axis == 0 ? nx : nz;
+    const auto posed = [&](float slide) {
+      SurfacePose p;
+      if (axis == 0) {
+        p.slideU = slide;
+      } else {
+        p.slideV = slide;
+      }
+      return p;
+    };
     const PlaySurface rest = PlaySurface::build(v);
-    const PlaySurface slid = PlaySurface::build(v, one);
-    CAPTURE(name);
+    const PlaySurface slid = PlaySurface::build(v, posed(1.0f));
+    CAPTURE(name, axis);
     REQUIRE(slid.seats().size() == rest.seats().size());
-    for (int f = 0; f + 1 < nx; ++f) {
-      for (int r = 0; r < static_cast<int>(v.dims.extent(1)); ++r) {
-        CHECK_THAT(dist(seatAt(slid, v, f, r).centre, seatAt(rest, v, f + 1, r).centre),
-                   WithinAbs(0.0f, 1e-4f));
+    for (int f = 0; f < nx; ++f) {
+      for (int r = 0; r < nz; ++r) {
+        if (axis == 0 && f + 1 < nx) {
+          CHECK_THAT(dist(seatAt(slid, v, f, r).centre, seatAt(rest, v, f + 1, r).centre),
+                     WithinAbs(0.0f, 1e-4f));
+        } else if (axis == 1 && r + 1 < nz) {
+          CHECK_THAT(dist(seatAt(slid, v, f, r).centre, seatAt(rest, v, f, r + 1).centre),
+                     WithinAbs(0.0f, 1e-4f));
+        }
       }
     }
-    // A full period - two laps, `2 * nx` cells - brings the board home exactly. The old
+    // A full period - two laps, `2 * n` cells - brings the board home exactly. The old
     // wrap was `fmod(s, 2.0f)` in cells, so the board snapped home after *two* squares;
     // this is the assertion that catches it (M17.9).
-    SurfacePose period;
-    period.slideU = static_cast<float>(2 * nx);
-    const PlaySurface home = PlaySurface::build(v, period);
+    const PlaySurface home = PlaySurface::build(v, posed(static_cast<float>(2 * n)));
     for (std::size_t i = 0; i < rest.seats().size(); ++i) {
       CHECK(home.seats()[i].cell == rest.seats()[i].cell);
       CHECK_THAT(dist(home.seats()[i].centre, rest.seats()[i].centre),
                  WithinAbs(0.0f, 1e-3f));
     }
     // Two cells is not a lap: the board has moved, it has not come back.
-    SurfacePose two;
-    two.slideU = 2.0f;
-    const PlaySurface moved = PlaySurface::build(v, two);
+    const PlaySurface moved = PlaySurface::build(v, posed(2.0f));
     bool differs = false;
     for (std::size_t i = 0; i < rest.seats().size(); ++i) {
       if (dist(moved.seats()[i].centre, rest.seats()[i].centre) > 0.1f) differs = true;
@@ -353,13 +374,27 @@ TEST_CASE("the board slides round its own surface", "[render]") {
     CHECK(differs);
     // Continuity: a slide of a tenth of a cell moves every seat by well under a cell, so
     // the board travels rather than teleporting.
-    const PlaySurface tiny = PlaySurface::build(v, [] {
-      SurfacePose p;
-      p.slideU = 0.1f;
-      return p;
-    }());
+    const PlaySurface tiny = PlaySurface::build(v, posed(0.1f));
     for (std::size_t i = 0; i < rest.seats().size(); ++i) {
       CHECK(dist(tiny.seats()[i].centre, rest.seats()[i].centre) < 0.5f);
+    }
+    // A walled axis has nowhere to go: sliding it leaves the sheet exactly where it was.
+    // (A torus or Klein bottle glues both axes, so it has no walled one.)
+    const int other = 1 - axis;
+    if (v.geom.boundaryKind(static_cast<std::uint8_t>(other), Side::Max) !=
+        BoundaryKind::Periodic) {
+      SurfacePose wall;
+      const float slide = 2.5f;
+      if (other == 0) {
+        wall.slideU = slide;
+      } else {
+        wall.slideV = slide;
+      }
+      const PlaySurface still = PlaySurface::build(v, wall);
+      for (std::size_t i = 0; i < rest.seats().size(); ++i) {
+        CHECK_THAT(dist(still.seats()[i].centre, rest.seats()[i].centre),
+                   WithinAbs(0.0f, 1e-4f));
+      }
     }
   }
 }
@@ -464,8 +499,8 @@ TEST_CASE("invert swaps the side a piece stands on, without moving the board",
   const PlaySurface rest = PlaySurface::build(torus, SurfacePose{});
   for (const SurfaceSeat& t : rest.seats()) {
     const Coord co = torus.dims.toCoord(t.cell);
-    const float u = (static_cast<float>(co.c[0]) + 0.5f) / 8.0f;
-    const float vv = (static_cast<float>(co.c[1]) + 0.5f) / 8.0f;
+    const float u = (static_cast<float>(co.c[0]) + 0.5f) / static_cast<float>(torus.dims.extent(0));
+    const float vv = (static_cast<float>(co.c[1]) + 0.5f) / static_cast<float>(torus.dims.extent(1));
     const OvVec3 want = derivedSurfaceAt(app::overtureSignature(torus).surface, u, vv);
     // The same point, in the board's world: the shape is the overture's, turned upright.
     CHECK_THAT(dist(t.centre, view::Vec3{want.x, -want.z, want.y}),
@@ -1555,6 +1590,9 @@ TEST_CASE("a traced chase on a glued ring stays clear along the whole move", "[r
     auto session = app::Session::create(test::loadVariant(name));
     REQUIRE(session.has_value());
     app::Session& s = **session;
+    // The published 8x14 array has pawns in front of the bishop: clear the board to the two
+    // kings and the bishop, so the long diagonal slide the test follows is legal.
+    REQUIRE(s.loadFen("8/8/8/8/8/4k3/8/8/8/8/8/8/8/2B1K3 w - - 0 1").has_value());
     const CellId from = v.dims.toCell(Coord::of({2, 0}));  // c1
     const CellId to = v.dims.toCell(Coord::of({5, 5}));    // f6
     const Move* move = nullptr;
@@ -1693,14 +1731,14 @@ TEST_CASE("the Klein gluing seams are ordinary cell steps, not gaps", "[render]"
       const float seam =
           dist(seatAt(s, v, f, nz - 1).centre, seatAt(s, v, nx - 1 - f, 0).centre);
       CAPTURE(slide, f, seam, widestV);
-      CHECK(seam < 1.25f * widestV);
+      CHECK(seam < 1.75f * widestV);
       CHECK(seam > 0.4f * widestV);
     }
     // The file seam: (nx-1, r) joins (0, r).
     for (int r = 0; r < nz; ++r) {
       const float seam = dist(seatAt(s, v, nx - 1, r).centre, seatAt(s, v, 0, r).centre);
       CAPTURE(slide, r, seam, widestU);
-      CHECK(seam < 1.25f * widestU);
+      CHECK(seam < 1.75f * widestU);
       CHECK(seam > 0.4f * widestU);
     }
   }
@@ -2626,7 +2664,12 @@ TEST_CASE("the Mobius ribbon stretches before it curls", "[render]") {
     const SurfaceSeat& s00 = seatAt(s, v, 0, 0);
     const SurfaceSeat& s10 = seatAt(s, v, 1, 0);
     const SurfaceSeat& s01 = seatAt(s, v, 0, 1);
-    const float ratio = dist(s10.centre, s00.centre) / dist(s01.centre, s00.centre);
+    // The ribbon stretches along its loop. On Monteiro's board the loop is the rank axis
+    // (M26.7a), so the rank step is the one that grows and the ratio is its inverse.
+    const bool rankRing = app::bandRingAxis(v) == 1;
+    const float fileStep = dist(s10.centre, s00.centre);
+    const float rankStep = dist(s01.centre, s00.centre);
+    const float ratio = rankRing ? rankStep / fileStep : fileStep / rankStep;
     float maxZ = 0.0f;
     for (const SurfaceSeat& t : s.seats()) maxZ = std::max(maxZ, std::abs(t.centre.z));
     CAPTURE(form, ratio, maxZ);
@@ -3043,7 +3086,7 @@ TEST_CASE(
 namespace {
 // Where the first seat sits and how wide the shape is, at a given pose.
 std::pair<view::Vec3, view::Vec3> firstSeatAndSpan(const char* name, SurfacePose pose) {
-  const VariantSpec& v = *new VariantSpec(test::loadVariant(name));
+  const VariantSpec& v = *new VariantSpec(test::loadAny(name));
   const PlaySurface s = PlaySurface::build(v, pose);
   const view::Bounds b = s.bounds();
   return {s.seats()[0].centre, {b.maxX - b.minX, b.maxY - b.minY, b.maxZ - b.minZ}};
@@ -3080,9 +3123,11 @@ TEST_CASE(
     const auto b = firstSeatAndSpan("cylinder", b0);
     CHECK(gap(a.second, b.second) < 0.25f);
   }
-  // ... and the torus, at its open-tube waypoint, is the cylinder at its own end.
+  // ... and the torus, at its open-tube waypoint, is the cylinder at its own end (the same
+  // 8x14 board: M26.7a made the shipped torus 14 ranks long, so the comparison is against
+  // the fixture cylinder of that size).
   {
-    const auto cyl = firstSeatAndSpan("cylinder", tubeEnd);
+    const auto cyl = firstSeatAndSpan("cylinder14", tubeEnd);
     const auto tor = firstSeatAndSpan("torus", rolled);
     CHECK(gap(cyl.first, tor.first) < 1e-3f);
     CHECK(gap(cyl.second, tor.second) < 1e-3f);
@@ -3105,7 +3150,7 @@ TEST_CASE("a long rank slide bends the torus the short way", "[render]") {
     CAPTURE(formed);
     SurfacePose a, b;
     a.formed = b.formed = formed;
-    a.slideV = 125.521f;
+    a.slideV = 123.521f;  // nine laps of the 14 ranks (M26.7a: the torus is 8x14) past b
     b.slideV = -2.479f;
     const PlaySurface sa = PlaySurface::build(v, a);
     const PlaySurface sb = PlaySurface::build(v, b);

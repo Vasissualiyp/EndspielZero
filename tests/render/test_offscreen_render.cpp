@@ -318,8 +318,11 @@ TEST_CASE("manifold dispatches glass, holograms and portal glow", "[render]") {
     if (i.material == 7.0f) ++led;
   }
   CHECK(glass == 1);
-  CHECK(led == 64);
-  CHECK(crystal == 32);
+  // M26.7a: Monteiro's 8x14 board - one LED panel per cell, one crystal piece per piece.
+  CHECK(led == static_cast<int>(p.cellCount()));
+  int occupied = 0;
+  for (CellId c = 0; c < p.cellCount(); ++c) occupied += p.isEmpty(c) ? 0 : 1;
+  CHECK(crystal == occupied);
   auto glued = app::Session::create(test::loadVariant("torus"));
   REQUIRE(glued.has_value());
   const auto portals = renderer.buildInstances(
@@ -1047,7 +1050,7 @@ TEST_CASE("a capture leaves a flourish and a quiet move leaves none", "[render]"
   auto session = app::Session::create(test::loadVariant("standard"));
   REQUIRE(session.has_value());
   app::Session& s = **session;
-  REQUIRE(s.loadFen("8/8/8/3p4/4P3/8/8/8 w - - 0 1").has_value());
+  REQUIRE(s.loadFen("8/8/8/3p4/4P3/8/8/8 w - - 0 1").has_value());  // ranks 5 and 4
   click(s, {4, 3});  // e4
   click(s, {3, 4});  // x d5
   REQUIRE(s.animation().active());
@@ -1177,7 +1180,7 @@ TEST_CASE("a capture on the shape leaves a flourish on its own square", "[render
   auto session = app::Session::create(test::loadVariant("torus"));
   REQUIRE(session.has_value());
   app::Session& s = **session;
-  REQUIRE(s.loadFen("8/8/8/3p4/4P3/8/8/8 w - - 0 1").has_value());
+  REQUIRE(s.loadFen("8/8/8/8/8/8/8/8/8/3p4/4P3/8/8/8 w - - 0 1").has_value());  // ranks 5 and 4 of 14
   const auto click = [&](std::initializer_list<int> at) {
     app::Action a;
     a.kind = app::ActionKind::ClickCell;
@@ -1215,7 +1218,10 @@ TEST_CASE("a shaped board shadows every occupied seat", "[render]") {
   renderer.setOptions(options);
   const InstanceSet set = renderer.buildInstances(view::PositionView::capture(p), cfg);
 
-  REQUIRE(set.shadows.size() == 32);
+  std::size_t occupied = 0;
+  for (CellId c = 0; c < p.cellCount(); ++c) occupied += p.isEmpty(c) ? 0u : 1u;
+  REQUIRE(occupied == 48);  // Monteiro's army: 16 pawns and 8 pieces a side (M26.7a)
+  REQUIRE(set.shadows.size() == occupied);
   // Each shadow lies on the surface under its seat, facing the seat's own normal.
   const PlaySurface surf = PlaySurface::build(v);
   for (const Instance& sh : set.shadows) {
@@ -1276,17 +1282,20 @@ TEST_CASE("a glued board marks each seam with the colour of where it leads", "[r
       renderer.buildInstances(view::PositionView::capture(tp), cfg, &seams);
 
   // Both axes are glued, so every cell on the border carries a rail, and the four
-  // corners carry two.
-  CHECK(seams.faces().size() == 8 * 4);
-  CHECK(glued.size() == plain.size() + seams.faces().size());
-
-  // Switching the marks off leaves the board alone.
+  // corners carry two: 2 * (8 + 14) on Monteiro's 8x14 board.
+  CHECK(seams.faces().size() == static_cast<std::size_t>(2 * (8 + 14)));
+  // The reference is the same torus board without rails: `plain` above is `standard`, a
+  // different board entirely and no longer the same cell count (M26.7a).
   BoardOptions quiet = renderer.options();
   quiet.showSeams = false;
   renderer.setOptions(quiet);
-  const InstanceSet bare =
+  const InstanceSet torusPlain =
       renderer.buildInstances(view::PositionView::capture(tp), cfg, &seams);
-  CHECK(bare.size() == plain.size());
+  CHECK(glued.size() == torusPlain.size() + seams.faces().size());
+
+  // Switching the marks off leaves the board alone.
+  CHECK(torusPlain.size() < glued.size());
+  CHECK_FALSE(plain.instances.empty());
 }
 
 namespace {
@@ -1374,12 +1383,12 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
     }
     CHECK(copyCells + cells == 9 * cells);
     CHECK(rails == t.seams.faces().size());
-    // Every copy also shows every piece once: 8 copies of 32.
+    // Every copy also shows every piece once: 8 copies of 48 (Monteiro's army).
     std::size_t pieces = 0;
     for (std::size_t s = 0; s < set.adjacentBatches.size(); ++s)
       if (s != static_cast<std::size_t>(Archetype::Cell))
         pieces += set.adjacentBatches[s].count;
-    CHECK(pieces == 8 * 32);
+    CHECK(pieces == 8 * 48);
     // Contact shadows and the plinth stay on the centre.
     CHECK(sameInstances(set.shadows, before.shadows));
     std::uint32_t total = 0;
@@ -1912,6 +1921,11 @@ TEST_CASE("pieces get a shape from how they move", "[render]") {
   // A variant can declare a piece nobody anticipated, so a shape has to be derivable.
   const VariantSpec v = test::loadVariant("standard");
   REQUIRE(archetypeFor(v.pieces[v.findPiece("pawn")]) == Archetype::Dome);
+  // M26.7a: the backward pawn is the pawn's figure with a collar turned down - its own
+  // archetype, so a pawn and a backward pawn never look alike.
+  const VariantSpec torus = test::loadVariant("torus");
+  REQUIRE(archetypeFor(torus.pieces[torus.findPiece("pawn")]) == Archetype::Dome);
+  REQUIRE(archetypeFor(torus.pieces[torus.findPiece("backward pawn")]) == Archetype::Chevron);
   REQUIRE(archetypeFor(v.pieces[v.findPiece("king")]) == Archetype::Monolith);
   REQUIRE(archetypeFor(v.pieces[v.findPiece("rook")]) == Archetype::Tower);
   REQUIRE(archetypeFor(v.pieces[v.findPiece("bishop")]) == Archetype::Spire);
@@ -2008,7 +2022,7 @@ TEST_CASE("a token disc is a closed, round, plain-white solid", "[render]") {
   const MeshLibrary lib = MeshLibrary::build();
   constexpr Archetype kPieces[] = {
       Archetype::Dome,  Archetype::Tower,    Archetype::Wedge, Archetype::Spire,
-      Archetype::Crown, Archetype::Monolith, Archetype::Horn};
+      Archetype::Crown, Archetype::Monolith, Archetype::Horn,  Archetype::Chevron};
   using Key = std::array<int, 3>;
   using Edge = std::pair<Key, Key>;
   const auto key = [](float x, float y, float z) {
@@ -2104,7 +2118,9 @@ TEST_CASE("the disc instance carries the token colour live from the theme", "[re
 
   const view::Theme firstTheme = renderer.theme();
   const InstanceSet first = renderer.buildInstances(view::PositionView::capture(p), cfg);
-  REQUIRE(countsDiscs(first) == 32);  // one disc per surface piece
+  std::size_t occupied = 0;
+  for (CellId c = 0; c < p.cellCount(); ++c) occupied += p.isEmpty(c) ? 0u : 1u;
+  REQUIRE(countsDiscs(first) == occupied);  // one disc per surface piece
   for (std::size_t sh = 0; sh < static_cast<std::size_t>(Archetype::Count); ++sh) {
     const auto& batch = first.batches[sh];
     for (std::uint32_t k = 0; k < first.discCounts[sh]; ++k) {
@@ -2133,7 +2149,7 @@ TEST_CASE("the disc instance carries the token colour live from the theme", "[re
   REQUIRE_FALSE(near(other.pieceToken.r, firstTheme.pieceToken.r));
   renderer.setTheme(other);
   const InstanceSet second = renderer.buildInstances(view::PositionView::capture(p), cfg);
-  REQUIRE(countsDiscs(second) == 32);
+  REQUIRE(countsDiscs(second) == occupied);
   for (std::size_t sh = 0; sh < static_cast<std::size_t>(Archetype::Count); ++sh) {
     const auto& batch = second.batches[sh];
     for (std::uint32_t k = 0; k < second.discCounts[sh]; ++k) {
@@ -2155,7 +2171,7 @@ TEST_CASE("an icon-faced cylinder is a closed double-sided puck", "[render]") {
   const MeshLibrary lib = MeshLibrary::build();
   constexpr Archetype kPieces[] = {
       Archetype::Dome,  Archetype::Tower,    Archetype::Wedge, Archetype::Spire,
-      Archetype::Crown, Archetype::Monolith, Archetype::Horn};
+      Archetype::Crown, Archetype::Monolith, Archetype::Horn,  Archetype::Chevron};
   using Key = std::array<int, 3>;
   using Edge = std::pair<Key, Key>;
   const auto key = [](float x, float y, float z) {
@@ -2207,7 +2223,7 @@ TEST_CASE("the puck stamps the same icon on both faces", "[render]") {
   const MeshLibrary lib = MeshLibrary::build();
   constexpr Archetype kPieces[] = {
       Archetype::Dome,  Archetype::Tower,    Archetype::Wedge, Archetype::Spire,
-      Archetype::Crown, Archetype::Monolith, Archetype::Horn};
+      Archetype::Crown, Archetype::Monolith, Archetype::Horn,  Archetype::Chevron};
   for (const Archetype a : kPieces) {
     CAPTURE(archetypeName(a));
     const auto i = static_cast<std::size_t>(a);
@@ -2223,7 +2239,8 @@ TEST_CASE("the puck stamps the same icon on both faces", "[render]") {
     const std::size_t end =
         i + 1 < static_cast<std::size_t>(Archetype::Count)
             ? static_cast<std::size_t>(lib.cylinderRanges[i + 1].vertexOffset)
-            : lib.vertices.size();
+            // the last archetype's pucks end where the token discs (the next block) begin
+            : static_cast<std::size_t>(lib.discRanges[0].vertexOffset);
     std::vector<MeshVertex> top;
     std::vector<MeshVertex> bottom;
     for (std::size_t v = begin; v < end; ++v) {
@@ -3079,7 +3096,7 @@ TEST_CASE("HUD panel bands leave a framed board clear at every supported size",
       for (const char* m : {"e2e4", "d7d5", "e4d5", "d8d5"})
         REQUIRE(session.playMoveText(m).has_value());
     else if (std::string(variant) == "torus")
-      REQUIRE(session.playMoveText("a1a8").has_value());
+      REQUIRE(session.playMoveText("b1a13").has_value());
     else {
       const auto move = session.game().legalMoves().front();
       REQUIRE(session

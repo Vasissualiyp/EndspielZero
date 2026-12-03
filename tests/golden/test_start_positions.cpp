@@ -20,92 +20,38 @@ using namespace cb;
 
 namespace {
 
-/// The cell of `square` (algebraic, e.g. "a1") on `v`.
-CellId cell(const VariantSpec& v, std::string_view square) {
-  REQUIRE(square.size() >= 2);
-  Coord c(2);
-  c.c[0] = static_cast<std::int16_t>(square[0] - 'a');
-  c.c[1] = static_cast<std::int16_t>(square[1] - '1');
-  return v.dims.toCell(c);
-}
-
 bool isPawn(const VariantSpec& v, const Piece& p) {
-  return !p.empty() && v.pieces[p.type].name == "pawn";
+  return !p.empty() && (v.pieces[p.type].name == "pawn" ||
+                        v.pieces[p.type].name == "backward pawn");
 }
 
-/// The published array for toroidal chess: Wikipedia, "Cylinder chess" (Related
-/// variants), and Wikibooks, "Chess Variants/Cylinder Chess"; it is the position of
-/// Karl Fischer's *Torus Chess on a Standard Board*.
-constexpr const char* kPublishedTorus =
-    "r1b2b1r/pp4pp/n1pqkp1n/3pp3/3PP3/N1PQKP1N/PP4PP/R1B2B1R";
+/// Alberto Monteiro's toroidal array on his 8x14 board (chessvariants.com, "Chess in a
+/// Toroidal Board"), in his coordinates, listed from rank 14 down: W/w is the backward pawn
+/// (White's on his 14th rank, Black's on his 9th).
+constexpr const char* kMonteiroTorus =
+    "WWWWWWWW/8/8/8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
 
-/// Zeng's principle applied to the Möbius gluing, chosen by search (see the M26.6
-/// Status): rooks on c/f, king and queen on their usual files, bishops on a/h, knights
-/// on b/g, pawns on the second rank. Follows Zeng's principle, not his diagram.
-constexpr const char* kMobiusStart = "bnrqkrnb/pppppppp/8/8/8/8/PPPPPPPP/BNRQKRNB";
+/// The Möbius and Klein arrays: the same army with the twisted seam moved to the board's
+/// edge, our rank = ((his + 2) mod 14) + 1 (his 12 is our 1, his 1 is our 4, his 11 our 14).
+constexpr const char* kMonteiroTwisted =
+    "8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8";
 
 std::string startFen(const VariantSpec& v) {
   return toFen(Position::startPosition(v));
 }
 
-}  // namespace
-
-TEST_CASE("torus starts from the published toroidal array", "[golden][variants]") {
-  const VariantSpec v = test::loadVariant("torus");
-  REQUIRE(startFen(v) == std::string(kPublishedTorus) + " w - - 0 1");
-
+/// Monteiro's claim, as engine queries: at the start no non-pawn piece is attacked, and for
+/// either side to move no capture of a non-pawn is legal and the side to move is neither in
+/// check nor without a move.
+void checkSettledStart(const VariantSpec& v) {
   const Position p = Position::startPosition(v);
   const MoveGen gen(v);
-
-  // The published description, as arithmetic: the rooks protect each other while the
-  // opponent's rook threatens them. a1/h1 and a8/h8 are adjacent through the file seam,
-  // and a1/a8 through the rank seam.
-  CHECK(gen.isAttacked(p, cell(v, "h1"), Color::White));  // h1 defended by a1
-  CHECK(gen.isAttacked(p, cell(v, "a1"), Color::White));  // and a1 by h1
-  CHECK(gen.isAttacked(p, cell(v, "h8"), Color::Black));
-  CHECK(gen.isAttacked(p, cell(v, "a8"), Color::Black));
-  CHECK(gen.isAttacked(p, cell(v, "a8"), Color::White));  // a1 threatens a8 ...
-  CHECK(gen.isAttacked(p, cell(v, "a1"), Color::Black));  // ... and a8 threatens a1
-
-  // The side to move is not in check and has moves (the shipped-variant test repeats
-  // this for every variant; here it is the point of the setup).
-  CHECK_FALSE(gen.inCheck(p, Color::White));
-  Position mutableP = p;
-  MoveList legal(v.moveUpperBound());
-  gen.generateLegal(mutableP, legal);
-  CHECK(legal.size() > 0);
-
-  // "A move must change the position": our rays end on orbit closure, so a bishop's
-  // full diagonal lap or a rook's rank lap is not offered as a null move. The general
-  // no-op test below covers every shipped variant; this states it where the published
-  // rules make it explicit.
-  for (const Move& m : legal) CHECK(m.from != m.to);
-}
-
-TEST_CASE("atomic_torus uses the same published array", "[golden][variants]") {
-  const VariantSpec v = test::loadVariant("atomic_torus");
-  REQUIRE(startFen(v) == std::string(kPublishedTorus) + " w - - 0 1");
-}
-
-TEST_CASE("mobius starts from the staggered array Zeng's principle asks for",
-          "[golden][variants]") {
-  const VariantSpec v = test::loadVariant("mobius");
-  REQUIRE(startFen(v) == std::string(kMobiusStart) + " w - - 0 1");
-
-  const Position p = Position::startPosition(v);
-  const MoveGen gen(v);
-
-  // The three start conditions the M26.6 search required, checked through the engine.
-  // 1. No non-pawn piece of either colour is attacked.
   for (CellId c = 0; c < p.cellCount(); ++c) {
     const Piece pc = p.at(c);
     if (pc.empty() || isPawn(v, pc)) continue;
     CAPTURE(c, v.pieces[pc.type].name);
     CHECK_FALSE(gen.isAttacked(p, c, opponent(static_cast<Color>(pc.color))));
   }
-
-  // 2. No side can capture a non-pawn on move one, and 3. every pawn has a move. Both
-  // need the position from each side's point of view.
   for (Color side : {Color::White, Color::Black}) {
     Position q = p;
     q.setSideToMove(side);
@@ -113,31 +59,61 @@ TEST_CASE("mobius starts from the staggered array Zeng's principle asks for",
     g.setStartPosition(q);
     CHECK_FALSE(g.inCheck());
     REQUIRE_FALSE(g.legalMoves().empty());
-
-    std::vector<bool> pawnMoved(q.cellCount(), false);
     for (const Move& m : g.legalMoves()) {
-      if (m.captureCell != kInvalidCell) {
-        const Piece captured = q.at(m.captureCell);
-        CAPTURE(side, moveText(v, m), v.pieces[captured.type].name);
-        CHECK(isPawn(v, captured));
-      }
-      const Piece mover = q.at(m.from);
-      if (isPawn(v, mover)) pawnMoved[m.from] = true;
-    }
-    for (CellId c = 0; c < q.cellCount(); ++c) {
-      const Piece pc = q.at(c);
-      if (pc.empty() || static_cast<Color>(pc.color) != side || !isPawn(v, pc)) continue;
-      CAPTURE(side, c);
-      CHECK(pawnMoved[c]);
+      if (m.captureCell == kInvalidCell) continue;
+      const Piece captured = q.at(m.captureCell);
+      CAPTURE(side, moveText(v, m), v.pieces[captured.type].name);
+      CHECK(isPawn(v, captured));
     }
   }
 }
 
-TEST_CASE("klein keeps its small army", "[golden][variants]") {
-  // No full army passed the M26.6 start conditions (see the Status), so the small army
-  // stays and its array is pinned here.
+}  // namespace
+
+TEST_CASE("torus starts from Monteiro's 8x14 array", "[golden][variants]") {
+  const VariantSpec v = test::loadVariant("torus");
+  REQUIRE(startFen(v) == std::string(kMonteiroTorus) + " w - - 0 1");
+  // The 8x8 published array of M26.6 left the a/h files open across the rank seam (a1 touched
+  // a8) and the d-file open from d3 through the seam to d6: here every heavy piece is
+  // shielded on both sides, so the position is settled.
+  checkSettledStart(v);
+
+  // "A move must change the position": our rays end on orbit closure, so a lap is never
+  // offered as a null move (the general test below covers every shipped variant).
+  Game g(v);
+  for (const Move& m : g.legalMoves()) CHECK(m.from != m.to);
+}
+
+TEST_CASE("atomic_torus uses the same array, and the blast spares both pawns",
+          "[golden][variants]") {
+  const VariantSpec v = test::loadVariant("atomic_torus");
+  REQUIRE(startFen(v) == std::string(kMonteiroTorus) + " w - - 0 1");
+  // Nothing can be captured at the start, so no king can be blown up on move one (the 8x8
+  // array of M26.6 had five such first moves).
+  checkSettledStart(v);
+}
+
+TEST_CASE("mobius starts from Monteiro's array with the twisted seam at the edge",
+          "[golden][variants]") {
+  const VariantSpec v = test::loadVariant("mobius");
+  // Castling is kept, as Monteiro keeps it: this board's files are not glued, so the rights
+  // are the ordinary ones and the start FEN carries them.
+  REQUIRE(startFen(v) == std::string(kMonteiroTwisted) + " w KQkq - 0 1");
+  checkSettledStart(v);
+}
+
+TEST_CASE("klein starts from the same array: the full army replaces the small one",
+          "[golden][variants]") {
   const VariantSpec v = test::loadVariant("klein");
-  REQUIRE(startFen(v) == "8/8/8/4rnkr/8/8/8/RNKR4 w - - 0 1");
+  REQUIRE(startFen(v) == std::string(kMonteiroTwisted) + " w - - 0 1");
+  checkSettledStart(v);
+  // Sixteen pawns and eight pieces a side.
+  const Position p = Position::startPosition(v);
+  int white = 0;
+  for (CellId c = 0; c < p.cellCount(); ++c) {
+    if (!p.at(c).empty() && p.at(c).colorOf() == Color::White) ++white;
+  }
+  CHECK(white == 24);
 }
 
 TEST_CASE("no shipped variant offers a null move", "[golden][variants]") {

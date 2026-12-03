@@ -23,6 +23,9 @@ MoveGen::MoveGen(const VariantSpec& v) : v_(&v) {
     for (const MoveAtom& a : v.pieces[i].atoms) {
       if (a.mode == MoveMode::Hop) hasHoppers_ = true;
     }
+    // The reverse walk indexes direction spans by the attacker's colour; a backward piece
+    // uses the other colour's, so the whole query takes the forward scan too.
+    if (v.pieces[i].backward) hasHoppers_ = true;
   }
   // Only a board with glued or reflecting faces can send a ray back through a
   // cell it has already crossed, so an ordinary box pays nothing for this.
@@ -210,7 +213,7 @@ void MoveGen::generateForPiece(const Position& p, CellId from, MoveList& out) co
   // never divides (ARCH section 4.2).
   const Coord fromCoord = v_->dims.toCoord(from);
   for (const MoveAtom& atom : v_->pieces[piece.type].atoms) {
-    generateAtom(p, from, fromCoord, side, piece.orientation(), piece.type, atom, out);
+    generateAtom(p, from, fromCoord, side, orientationOf(*v_, piece), piece.type, atom, out);
   }
 }
 
@@ -365,7 +368,7 @@ std::vector<std::vector<CellId>> MoveGen::tracePaths(const Position& probe, Cell
                                                      CellId target) const {
   std::vector<std::vector<CellId>> result;
   const Piece piece = probe.at(from);
-  const std::size_t ci = static_cast<std::size_t>(piece.orientation());
+  const std::size_t ci = static_cast<std::size_t>(orientationOf(*v_, piece));
   const Coord fromCoord = v_->dims.toCoord(from);
   const Region& gate = atom.fromRegion[ci];
   if (gate.active() && !gate.contains(fromCoord)) return result;

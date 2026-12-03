@@ -22,7 +22,7 @@ namespace {
 
 constexpr Archetype kPieces[] = {Archetype::Dome,  Archetype::Tower, Archetype::Wedge,
                                  Archetype::Spire, Archetype::Crown, Archetype::Monolith,
-                                 Archetype::Horn};
+                                 Archetype::Horn,  Archetype::Chevron};
 
 /// Twice the signed area: zero means the outline has no interior to fill.
 float doubleArea(IconPoly poly) {
@@ -362,4 +362,35 @@ TEST_CASE("an authored icon becomes a drawable table", "[render][model]") {
   // Moving it keeps the points the spans refer to.
   const OwnedIcon moved = OwnedIcon(model);
   CHECK(moved.view().fills[0][1].x == 90.0f);
+}
+
+TEST_CASE("the backward pawn's icon differs from the pawn's in both styles", "[render]") {
+  // M26.7a: "a look that tells it apart from a pawn at a glance". The outlines themselves must
+  // differ - not only the colour - and the faceted token adds a cut-out V pointing down.
+  for (const IconStyle style : {IconStyle::Faceted, IconStyle::Primitive}) {
+    const PieceIcon pawn = pieceIcon(style, Archetype::Dome);
+    const PieceIcon back = pieceIcon(style, Archetype::Chevron);
+    INFO(iconStyleName(style));
+    bool same = pawn.fills.size() == back.fills.size();
+    if (same) {
+      for (std::size_t i = 0; i < pawn.fills.size() && same; ++i) {
+        same = pawn.fills[i].size() == back.fills[i].size() &&
+               std::equal(pawn.fills[i].begin(), pawn.fills[i].end(), back.fills[i].begin(),
+                          [](const IconPoint& a, const IconPoint& b) {
+                            return a.x == b.x && a.y == b.y;
+                          });
+      }
+    }
+    CHECK_FALSE(same);
+  }
+  CHECK_FALSE(pieceIcon(IconStyle::Faceted, Archetype::Chevron).cuts.empty());
+  // The chevron's lowest point is below the pawn's collar: the shape points down.
+  float lowestBack = 0, lowestPawn = 0;
+  for (const IconPoly& poly : pieceIcon(IconStyle::Primitive, Archetype::Chevron).fills)
+    for (const IconPoint& p : poly)
+      if (p.y < 72) lowestBack = std::max(lowestBack, p.y);
+  for (const IconPoly& poly : pieceIcon(IconStyle::Primitive, Archetype::Dome).fills)
+    for (const IconPoint& p : poly)
+      if (p.y < 72) lowestPawn = std::max(lowestPawn, p.y);
+  CHECK(lowestBack > lowestPawn);
 }

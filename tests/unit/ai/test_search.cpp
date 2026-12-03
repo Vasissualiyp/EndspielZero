@@ -5,6 +5,7 @@
 // code, and reproducibly.
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -121,6 +122,26 @@ TEST_CASE("derived values put standard chess's army in its familiar order",
   CHECK(e.pieceValue(v.findPiece("king")) == 0);
   // Deterministic: derived from the variant, not from the clock.
   CHECK(ai::Evaluator(v).pieceValue(v.findPiece("queen")) == queen);
+}
+
+TEST_CASE("the backward pawn is valued like a pawn, on the board it was made for",
+          "[unit][ai]") {
+  // M26.7a: the evaluator derives a value from how a piece moves, so the backward pawn -
+  // the pawn's own atoms, mirrored - needs no table entry. Its mobility is the pawn's (a
+  // pawn on the 8x14 torus has a step, a double step and two captures either way), so the
+  // two values agree to within the sampling, and both sit below a knight's.
+  for (const char* name : {"torus", "mobius", "klein"}) {
+    CAPTURE(name);
+    const VariantSpec v = test::loadVariant(name);
+    const ai::Evaluator e(v);
+    const int pawn = e.pieceValue(v.findPiece("pawn"));
+    const int back = e.pieceValue(v.findPiece("backward pawn"));
+    const int knight = e.pieceValue(v.findPiece("knight"));
+    CAPTURE(pawn, back, knight);
+    CHECK(back > 0);
+    CHECK(std::abs(back - pawn) <= 12);
+    CHECK(back < knight);
+  }
 }
 
 namespace {

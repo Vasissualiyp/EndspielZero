@@ -41,6 +41,11 @@ struct OvertureSignature {
 /// Keyed by SurfaceKind, never by name.
 [[nodiscard]] float slideLap(const VariantSpec& v, int axis) noexcept;
 
+/// For a one-glued-axis board with a twist (a Moebius band), the axis that closes into the
+/// ring: 0 (the files) for the old files-glued band, 1 (the ranks) for Alberto Monteiro's
+/// 8x14 Moebius board (M26.7a). -1 when no axis is glued.
+[[nodiscard]] int bandRingAxis(const VariantSpec& v) noexcept;
+
 /// True when the variant's name has a hand-authored scene. Everything else - a Workshop
 /// package, a variant added as data - animates with the derived scene instead.
 [[nodiscard]] bool hasBespokeOverture(std::string_view variantName) noexcept;

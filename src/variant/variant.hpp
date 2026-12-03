@@ -50,6 +50,12 @@ struct PieceTypeDef {
   /// Declared: whether a directional piece reverses its forward when it crosses a seam
   /// or wall that reverses the orientation axis (TOML `flips_on_mirror`, default on).
   bool flipsOnMirror{true};
+  /// Declared (TOML `backward = true`): this piece's "forward" is its colour's *backward* -
+  /// the backward pawn of Monteiro's 8x14 boards. Its atoms are written exactly as the pawn's
+  /// (`forward = true`, the same double step, capture and en passant) and the engine mirrors
+  /// them along the orientation axis; a seam that reverses that axis turns it round like any
+  /// other directional piece. See piece.hpp `orientationOf`.
+  bool backward{false};
   /// Derived by finalize(): the piece has a forward-only atom, flipsOnMirror is set and
   /// the geometry has an orientation-reversing face - so its moves track the seams they
   /// cross and its Piece::flipped bit can change. False everywhere else, which is what

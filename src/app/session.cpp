@@ -111,7 +111,7 @@ Result<void> Session::reviewTo(std::size_t ply, bool animate) {
     const Move& m = game_->moveHistory()[*reviewPly_];
     const Piece mover = reviewPos_->at(m.from);
     if (!mover.empty()) {
-      path = view::tracePath(*variant_, *reviewPos_, mover.type, mover.orientation(), m);
+      path = view::tracePath(*variant_, *reviewPos_, mover.type, orientationOf(*variant_, mover), m);
       animating = true;
     }
   }
@@ -697,7 +697,7 @@ Result<void> Session::playChecked(const Move& m) {
   if (animating) {
     // The piece's orientation, not its colour: a pawn a seam has turned round walks the
     // other colour's forward directions (Piece::flipped), and so does its route.
-    path = view::tracePath(*variant_, game_->position(), mover.type, mover.orientation(),
+    path = view::tracePath(*variant_, game_->position(), mover.type, orientationOf(*variant_, mover),
                            chosen);
   }
   if (auto ok = game_->play(chosen); !ok.has_value()) {
@@ -818,7 +818,7 @@ void Session::refreshCopyHighlights() {
     // traces it, so the mark and the flight cannot disagree about which way round a glued
     // board the piece goes.
     const view::MovePath path = view::tracePath(
-        *variant_, game_->position(), mover.type, mover.orientation(), m);
+        *variant_, game_->position(), mover.type, orientationOf(*variant_, mover), m);
     if (path.unexplained || path.steps.empty()) continue;
     const view::TiledPath tiled =
         view::tiledPath(*variant_, viewCfg_, copies, placements_, path);

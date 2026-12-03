@@ -12,6 +12,19 @@
 namespace cb {
 namespace {
 
+/// The next list separator at or after `at`: a comma that is not inside a "(x,y,...)" cell
+/// name, so a list of tuple-named cells ("(0,1),(1,1)") splits where it should. `s.size()` when
+/// there is none.
+std::size_t listComma(const std::string& s, std::size_t at) {
+  int depth = 0;
+  for (std::size_t i = at; i < s.size(); ++i) {
+    if (s[i] == '(') ++depth;
+    else if (s[i] == ')') --depth;
+    else if (s[i] == ',' && depth == 0) return i;
+  }
+  return s.size();
+}
+
 /// Whether a piece of this kind stands where the variant's start position put one. That is
 /// FEN-N's default for "has it moved": a pawn on its home square is unmoved without anyone
 /// saying so, which is exactly what a standard FEN assumes.
@@ -293,7 +306,7 @@ Result<Position> fromFen(const VariantSpec& v, std::string_view fen) {
       std::string cells = fields[6];
       std::size_t at = 0;
       while (at <= cells.size()) {
-        const std::size_t comma = std::min(cells.find(',', at), cells.size());
+        const std::size_t comma = listComma(cells, at);
         const auto cell = parseCell(d, cells.substr(at, comma - at));
         if (!cell.has_value()) return fail(cell.error().code, cell.error().message);
         p.setMoved(*cell, false);
@@ -327,7 +340,7 @@ Result<Position> fromFen(const VariantSpec& v, std::string_view fen) {
     std::size_t at = 0;
     const std::string& list = fields[7];
     while (at <= list.size()) {
-      const std::size_t comma = std::min(list.find(',', at), list.size());
+      const std::size_t comma = listComma(list, at);
       const std::string item = list.substr(at, comma - at);
       std::vector<std::string> parts;
       std::size_t q = 0;

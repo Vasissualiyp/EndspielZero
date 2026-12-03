@@ -34,7 +34,7 @@ std::vector<AdjacentCopy> copiesOf(const VariantSpec& v, int rings) {
 }  // namespace
 
 TEST_CASE("a cylinder repeats along its glued axis only", "[unit][view]") {
-  const VariantSpec v = test::loadVariant("cylinder");
+  const VariantSpec v = test::loadAny("cylinder");
   const auto one = copiesOf(v, 1);
   REQUIRE(one.size() == 3);
   CHECK(find(one, 0, 0) != nullptr);
@@ -63,7 +63,7 @@ TEST_CASE("a cylinder repeats along its glued axis only", "[unit][view]") {
 }
 
 TEST_CASE("a torus repeats in the plane", "[unit][view]") {
-  const VariantSpec v = test::loadVariant("torus");
+  const VariantSpec v = test::loadAny("torus8");
   CHECK(copiesOf(v, 1).size() == 9);
   CHECK(copiesOf(v, 2).size() == 25);
   CHECK(copiesOf(v, 3).size() == 49);
@@ -75,7 +75,7 @@ TEST_CASE("a torus repeats in the plane", "[unit][view]") {
 
 TEST_CASE("a mobius copy is rank-reversed, and two files on is the centre again",
           "[unit][view]") {
-  const VariantSpec v = test::loadVariant("mobius");
+  const VariantSpec v = test::loadAny("mobius_files");
   const auto cs = copiesOf(v, 2);
   REQUIRE(cs.size() == 5);
   const std::int16_t ny = v.dims.extent(1);
@@ -98,7 +98,7 @@ TEST_CASE("a mobius copy is rank-reversed, and two files on is the centre again"
 }
 
 TEST_CASE("a klein bottle flips across its twisted axis", "[unit][view]") {
-  const VariantSpec v = test::loadVariant("klein");
+  const VariantSpec v = test::loadAny("klein8");
   const auto cs = copiesOf(v, 1);
   REQUIRE(cs.size() == 9);
   const std::int16_t nx = v.dims.extent(0);
@@ -115,13 +115,13 @@ TEST_CASE("boards with no periodic drawn face, or too many axes, have no copies"
           "[unit][view]") {
   for (const char* name : {"standard", "mirrorbox", "cube5", "hyper4", "t6", "torus3d"}) {
     CAPTURE(name);
-    CHECK(copiesOf(test::loadVariant(name), 2).empty());
+    CHECK(copiesOf(test::loadAny(name), 2).empty());
   }
 }
 
 TEST_CASE("copyPlacement shifts by the board's own extent and shows the source cell",
           "[unit][view]") {
-  const VariantSpec v = test::loadVariant("mobius");
+  const VariantSpec v = test::loadAny("mobius_files");
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
   const auto cs = adjacentCopies(v, cfg, 1);
   const AdjacentCopy* right = find(cs, 1, 0);
@@ -147,7 +147,7 @@ TEST_CASE("the picture and the engine agree about what is across an edge",
   for (const auto& entry :
        std::filesystem::directory_iterator(test::repoRoot() / "variants")) {
     if (entry.path().extension() != ".toml") continue;
-    const VariantSpec v = test::loadVariant(entry.path().stem().string());
+    const VariantSpec v = test::loadAny(entry.path().stem().string());
     const ViewConfig cfg = ViewConfig::forBoard(v.dims);
     const auto cs = adjacentCopies(v, cfg, 1);
     if (cs.empty()) continue;
@@ -197,7 +197,7 @@ TEST_CASE("the picture and the engine agree about what is across an edge",
 
 TEST_CASE("the projector is strongest at the board's edge and weakest at a far corner",
           "[unit][view]") {
-  const VariantSpec v = test::loadVariant("torus");
+  const VariantSpec v = test::loadAny("torus8");
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
   const auto central = layout(v.dims, cfg);
   const BoardEdge edge = boardEdge(central);
@@ -285,7 +285,7 @@ TEST_CASE("the projector is strongest at the board's edge and weakest at a far c
 }
 
 TEST_CASE("the projector only throws light past the board's edge", "[unit][view]") {
-  const VariantSpec v = test::loadVariant("torus");
+  const VariantSpec v = test::loadAny("torus8");
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
   const auto central = layout(v.dims, cfg);
   const BoardEdge edge = boardEdge(central);
@@ -371,7 +371,7 @@ TEST_CASE("the tiled view is drawn off the shape only", "[unit][view]") {
 
 TEST_CASE("the instance budget drops whole outer rings, never a partial one",
           "[unit][view]") {
-  const VariantSpec v = test::loadVariant("torus");
+  const VariantSpec v = test::loadAny("torus8");
   const auto three = copiesOf(v, 3);
   REQUIRE(three.size() == 49);
   // Room for every copy but the centre (48 boards): nothing is dropped.
@@ -395,7 +395,7 @@ TEST_CASE("the instance budget drops whole outer rings, never a partial one",
 
 TEST_CASE("flat tokens show the source cell's piece at the copy's place",
           "[unit][view]") {
-  const VariantSpec v = test::loadVariant("mobius");
+  const VariantSpec v = test::loadAny("mobius_files");
   const Position pos = Position::startPosition(v);
   const PositionView snap = PositionView::capture(pos);
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
@@ -456,7 +456,7 @@ TEST_CASE("flat tokens show the source cell's piece at the copy's place",
 
 TEST_CASE("an arriving copy grows out of the main board and lands exactly home",
           "[unit][view]") {
-  const VariantSpec v = test::loadVariant("torus");
+  const VariantSpec v = test::loadAny("torus8");
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
   const auto central = layout(v.dims, cfg);
   const auto copies = adjacentCopies(v, cfg, kAdjacentRings);
@@ -493,7 +493,7 @@ TEST_CASE("an arriving copy grows out of the main board and lands exactly home",
 
 TEST_CASE("an arriving copy's strength rises from nothing to its cell's share",
           "[unit][view]") {
-  const VariantSpec v = test::loadVariant("torus");
+  const VariantSpec v = test::loadAny("torus8");
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
   const auto central = layout(v.dims, cfg);
   const BoardEdge edge = boardEdge(central);
@@ -548,7 +548,7 @@ TEST_CASE("an outer ring never starts arriving before the ring inside it",
 }
 
 TEST_CASE("an arriving copy's cells each ride their own share of the step", "[unit][view]") {
-  const VariantSpec v = test::loadVariant("torus");
+  const VariantSpec v = test::loadAny("torus8");
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
   const auto central = layout(v.dims, cfg);
   const auto copies = adjacentCopies(v, cfg, kAdjacentRings);
@@ -572,7 +572,7 @@ TEST_CASE("an arriving copy's cells each ride their own share of the step", "[un
 }
 
 TEST_CASE("arriving flat tokens follow their copy in and fade with it", "[unit][view]") {
-  const VariantSpec v = test::loadVariant("torus");
+  const VariantSpec v = test::loadAny("torus8");
   const Position pos = Position::startPosition(v);
   const PositionView snap = PositionView::capture(pos);
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
@@ -683,9 +683,9 @@ TEST_CASE("leaving copies are still drawn, and never on the shape", "[unit][view
 }
 
 TEST_CASE("the far plane reaches every copy in its place (M22.6)", "[unit][view]") {
-  for (const char* name : {"torus", "cylinder", "klein"}) {
+  for (const char* name : {"torus8", "cylinder", "klein8"}) {
     CAPTURE(name);
-    const VariantSpec v = test::loadVariant(name);
+    const VariantSpec v = test::loadAny(name);
     const ViewConfig cfg = ViewConfig::forBoard(v.dims);
     const auto central = layout(v.dims, cfg);
     OrbitCamera cam;
@@ -708,7 +708,7 @@ TEST_CASE("the far plane reaches every copy in its place (M22.6)", "[unit][view]
     }
   }
   // No copies, no change: the plain board keeps its framed far plane.
-  const VariantSpec standard = test::loadVariant("standard");
+  const VariantSpec standard = test::loadAny("standard");
   const ViewConfig cfg = ViewConfig::forBoard(standard.dims);
   OrbitCamera cam;
   cam.farZ = 60.0f;
@@ -725,10 +725,10 @@ TEST_CASE("the tiled view draws exactly one ring, and all of it or none (M26.1)"
     const char* name;
     std::size_t boards;  // the centre plus its ring
   };
-  for (const Glued& g : {Glued{"cylinder", 3}, Glued{"mobius", 3}, Glued{"torus", 9},
-                         Glued{"klein", 9}, Glued{"atomic_torus", 9}}) {
+  for (const Glued& g : {Glued{"cylinder", 3}, Glued{"mobius_files", 3}, Glued{"torus8", 9},
+                         Glued{"klein8", 9}, Glued{"atomic_torus8", 9}}) {
     CAPTURE(g.name);
-    const VariantSpec v = test::loadVariant(g.name);
+    const VariantSpec v = test::loadAny(g.name);
     const ViewConfig cfg = ViewConfig::forBoard(v.dims);
     const auto copies = adjacentCopies(v, cfg, kAdjacentRings);
     REQUIRE(copies.size() == g.boards);
@@ -742,7 +742,7 @@ TEST_CASE("the tiled view draws exactly one ring, and all of it or none (M26.1)"
   // each. The budget covers a 128-cell board's ring exactly and drops all of a larger
   // one's - with one ring, "never part of a ring" is all or nothing.
   CHECK(kAdjacentMaxInstances == 16u * 128u);
-  const auto ring = copiesOf(test::loadVariant("torus"), 1);
+  const auto ring = copiesOf(test::loadAny("torus8"), 1);
   CHECK(fitAdjacent(ring, 2 * 128).size() == ring.size());
   const auto dropped = fitAdjacent(ring, 2 * 129);
   REQUIRE(dropped.size() == 1);
@@ -816,15 +816,15 @@ TEST_CASE("a seam crossing route is drawn into the copy it travels into", "[unit
   // is traced rather than guessed.
   const Case cases[] = {
       {"cylinder", "8/8/8/8/8/8/8/7R w - - 0 1", "rook", {7, 0}, {0, 0}, 1, 0, {0, 0}},
-      {"torus", "R7/8/8/8/8/8/8/8 w - - 0 1", "rook", {0, 7}, {0, 0}, 0, 1, {0, 0}},
-      {"mobius", "8/8/8/8/7R/8/8/8 w - - 0 1", "rook", {7, 3}, {0, 4}, 1, 0, {0, 3}},
-      {"klein", "3R4/8/8/8/8/8/8/8 w - - 0 1", "rook", {3, 7}, {4, 0}, 0, 1, {3, 0}},
+      {"torus8", "R7/8/8/8/8/8/8/8 w - - 0 1", "rook", {0, 7}, {0, 0}, 0, 1, {0, 0}},
+      {"mobius_files", "8/8/8/8/7R/8/8/8 w - - 0 1", "rook", {7, 3}, {0, 4}, 1, 0, {0, 3}},
+      {"klein8", "3R4/8/8/8/8/8/8/8 w - - 0 1", "rook", {3, 7}, {4, 0}, 0, 1, {3, 0}},
       // A leap crosses the edge in one step, off to one side of the cell it started on.
       {"cylinder", "8/8/8/8/8/8/8/6N1 w - - 0 1", "knight", {6, 0}, {0, 1}, 1, 0, {0, 1}},
   };
   for (const Case& c : cases) {
     CAPTURE(c.variant, int(c.from[0]), int(c.from[1]), int(c.to[0]), int(c.to[1]));
-    const VariantSpec v = test::loadVariant(c.variant);
+    const VariantSpec v = test::loadAny(c.variant);
     const ViewConfig cfg = ViewConfig::forBoard(v.dims);
     const auto central = layout(v.dims, cfg);
     const auto copies = adjacentCopies(v, cfg, kAdjacentRings);
@@ -866,7 +866,7 @@ TEST_CASE("a seam crossing route is drawn into the copy it travels into", "[unit
 }
 
 TEST_CASE("a route that stays on the board is the board's own route", "[unit][view]") {
-  const VariantSpec v = test::loadVariant("torus");
+  const VariantSpec v = test::loadAny("torus8");
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
   const auto central = layout(v.dims, cfg);
   const auto copies = adjacentCopies(v, cfg, kAdjacentRings);
@@ -903,7 +903,7 @@ TEST_CASE("an edge step lands on the copy whose edge it left through", "[propert
   for (const auto& entry :
        std::filesystem::directory_iterator(test::repoRoot() / "variants")) {
     if (entry.path().extension() != ".toml") continue;
-    const VariantSpec v = test::loadVariant(entry.path().stem().string());
+    const VariantSpec v = test::loadAny(entry.path().stem().string());
     const ViewConfig cfg = ViewConfig::forBoard(v.dims);
     const auto central = layout(v.dims, cfg);
     const auto copies = adjacentCopies(v, cfg, kAdjacentRings);
@@ -971,9 +971,9 @@ TEST_CASE("an edge step lands on the copy whose edge it left through", "[propert
 }
 
 TEST_CASE("a central cell is on exactly one cell of every copy", "[unit][view]") {
-  for (const char* name : {"cylinder", "torus", "mobius", "klein"}) {
+  for (const char* name : {"cylinder", "torus8", "mobius_files", "klein8"}) {
     CAPTURE(name);
-    const VariantSpec v = test::loadVariant(name);
+    const VariantSpec v = test::loadAny(name);
     const ViewConfig cfg = ViewConfig::forBoard(v.dims);
     for (const AdjacentCopy& copy : adjacentCopies(v, cfg, kAdjacentRings)) {
       for (CellId cell = 0; cell < v.dims.cellCount(); ++cell) {
@@ -994,7 +994,7 @@ TEST_CASE("a move's target is marked on the copy it reaches and nowhere else (M2
   // renderer marks the copy's cell that shows that source, exactly as the centre marks
   // the cell itself. A cell of another copy that happens to show the same source is not
   // a target, and `copyHighlighted` never says it is.
-  const VariantSpec v = test::loadVariant("cylinder");
+  const VariantSpec v = test::loadAny("cylinder");
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
   const auto copies = adjacentCopies(v, cfg, kAdjacentRings);
   const MovePath path = traced(v, "8/8/8/8/8/8/8/7R w - - 0 1", "rook", {7, 0}, {0, 0});
@@ -1039,4 +1039,65 @@ TEST_CASE("the landing on a copy hands over with a cross-fade (M26.3)", "[unit][
   }
   CHECK(kTiledHandover > 0.0f);
   CHECK(kTiledHandover < 0.25f);
+}
+
+TEST_CASE("the copies of Monteiro's 8x14 boards follow each axis's own extent (M26.7a)",
+          "[unit][view]") {
+  // One ring around a non-square board: the copy at (u, v) is shifted by u files of 8 and v
+  // ranks of 14 - not by a square's side - and shows the cell the seams say.
+  {
+    const VariantSpec v = test::loadVariant("torus");
+    const auto ring = copiesOf(v, 1);
+    REQUIRE(ring.size() == 9);
+    for (const AdjacentCopy& c : ring) {
+      CHECK(c.viaSeams.isIdentity());
+      for (CellId cell = 0; cell < v.dims.cellCount(); ++cell) {
+        CHECK(sourceCell(c, cell, v) == cell);
+      }
+    }
+    // The copy above (v = +1) is drawn one board of 14 ranks higher, the copy to the right
+    // one board of 8 files further along: the offsets follow each axis's own extent.
+    const ViewConfig cfg = ViewConfig::forBoard(v.dims);
+    const Placement centre = layout(v.dims, cfg).front();
+    const AdjacentCopy* up = find(ring, 0, 1);
+    REQUIRE(up != nullptr);
+    const Placement above = copyPlacement(*up, centre, v, cfg);
+    CHECK(above.y - centre.y == 14.0f);
+    CHECK(above.x == centre.x);
+    const AdjacentCopy* right = find(ring, 1, 0);
+    REQUIRE(right != nullptr);
+    const Placement beside = copyPlacement(*right, centre, v, cfg);
+    CHECK(beside.x - centre.x == 8.0f);
+    CHECK(beside.y == centre.y);
+  }
+  {
+    // Möbius: only the rank seam is glued, so only the copies above and below exist, and
+    // the copy across it is the board mirrored in the file: a14 meets h1.
+    const VariantSpec v = test::loadVariant("mobius");
+    const auto ring = copiesOf(v, 1);
+    REQUIRE(ring.size() == 3);
+    const AdjacentCopy* up = find(ring, 0, 1);
+    REQUIRE(up != nullptr);
+    CHECK(up->viaSeams.reversesOrientation());
+    const Coord shown = Coord::of({0, 14});  // local a1 of the copy above: raw rank 14
+    CHECK(v.dims.toCoord(sourceCell(*up, v.dims.toCell(Coord::of({0, 0})), v)) ==
+          Coord::of({7, 0}));
+    (void)shown;
+  }
+  {
+    // Klein: both seams glued, the rank seam with the file flip: eight copies, every
+    // copy's source cell valid and the double step above comes home.
+    const VariantSpec v = test::loadVariant("klein");
+    const auto ring = copiesOf(v, 1);
+    REQUIRE(ring.size() == 9);
+    const AdjacentCopy* up = find(ring, 0, 1);
+    REQUIRE(up != nullptr);
+    CHECK(v.dims.toCoord(sourceCell(*up, v.dims.toCell(Coord::of({2, 3})), v)) ==
+          Coord::of({5, 3}));
+    for (const AdjacentCopy& c : ring) {
+      for (CellId cell = 0; cell < v.dims.cellCount(); ++cell) {
+        CHECK(sourceCell(c, cell, v) != kInvalidCell);
+      }
+    }
+  }
 }

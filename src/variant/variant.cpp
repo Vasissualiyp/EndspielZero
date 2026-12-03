@@ -456,6 +456,7 @@ Result<void> VariantSpec::finalize() {
     for (const MoveAtom& a : pieces[pi].atoms) h.add(a.toString());
     // Only the non-default value is hashed, so every existing variant keeps its id.
     if (!pieces[pi].flipsOnMirror) h.add("keeps-forward");
+    if (pieces[pi].backward) h.add("backward");
   }
   for (const StartPiece& sp : start) {
     h.add(sp.at.toString());

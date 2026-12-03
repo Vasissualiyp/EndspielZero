@@ -560,6 +560,7 @@ Result<VariantDoc::PieceInfo> VariantDoc::pieceInfo(std::string_view piece) cons
   info.symbol = (*pt)["symbol"].value_or(std::string{});
   info.royal = (*pt)["royal"].value_or(false);
   info.resetsDrawClock = (*pt)["resets_draw_clock"].value_or(false);
+  info.backward = (*pt)["backward"].value_or(false);
   info.shape = (*pt)["shape"].value_or(std::string{});
   if (const auto h = (*pt)["height"].value<double>()) {
     info.heightPermille = static_cast<int>(*h * 1000.0 + 0.5);
@@ -589,6 +590,7 @@ Result<void> VariantDoc::setPieceInfo(std::string_view piece, const PieceInfo& i
   };
   flag("royal", info.royal);
   flag("resets_draw_clock", info.resetsDrawClock);
+  flag("backward", info.backward);
   if (info.shape.empty()) {
     pt->erase("shape");
   } else {

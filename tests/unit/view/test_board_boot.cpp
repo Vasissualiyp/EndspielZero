@@ -11,6 +11,7 @@
 
 #include "io/variant_toml.hpp"
 #include "variant/standard.hpp"
+#include "support/variants.hpp"
 #include "view/board_boot.hpp"
 #include "view/cell_distances.hpp"
 
@@ -19,11 +20,7 @@ using namespace cb::view;
 using Catch::Approx;
 
 namespace {
-VariantSpec loadNamed(const char* name) {
-  auto v = loadVariantFile(std::string(CB_SOURCE_DIR) + "/variants/" + name + ".toml");
-  REQUIRE(v.has_value());
-  return std::move(*v);
-}
+VariantSpec loadNamed(const char* name) { return test::loadAny(name); }
 }  // namespace
 
 TEST_CASE("boot: cells power on in order of their distance from the near edge",
@@ -132,7 +129,7 @@ TEST_CASE("bootCellOrder: standard is rank order, torus goes through the wrap, a
       }
   }
   {
-    const VariantSpec v = loadNamed("torus");
+    const VariantSpec v = loadNamed("torus8");
     const auto d = bootCellOrder(v);
     REQUIRE(d.size() == v.dims.cellCount());
     float lo = 2, hi = -1;
@@ -187,7 +184,7 @@ TEST_CASE("cellDistances: Chebyshev on a plain board, wrapped on a torus, twiste
     CHECK(d[cell(*v, 3, 5)] == 5);
   }
   {
-    const VariantSpec v = loadNamed("torus");
+    const VariantSpec v = loadNamed("torus8");
     const CellId src[] = {cell(v, 0, 0)};
     const auto d = cellDistances(v, src);
     CHECK(d[cell(v, 7, 0)] == 1);  // a1 to h1 wraps
@@ -195,7 +192,7 @@ TEST_CASE("cellDistances: Chebyshev on a plain board, wrapped on a torus, twiste
     CHECK(d[cell(v, 4, 4)] == 4);
   }
   {
-    const VariantSpec v = loadNamed("klein");
+    const VariantSpec v = loadNamed("klein8");
     const CellId src[] = {cell(v, 0, 0)};
     const auto d = cellDistances(v, src);
     // The twist glues the rank seam with a flipped file: a1's rank-neighbour on the far

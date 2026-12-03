@@ -92,6 +92,16 @@ walled-8x10 proposals below were not taken. Klein keeps the small army. See
 [`docs/plan/M26-adjacent-v2-and-floor-carriage.md`](../plan/M26-adjacent-v2-and-floor-carriage.md)
 section M26.6 and its Status.
 
+**Superseded again (2026-12-02, M26.7a).** The user supplied Alberto Monteiro's 8x14 family
+(chessvariants.com) and the whole glue changed with it: `torus` and `atomic_torus` are
+Monteiro's 8x14 torus, `mobius` glues its *ranks* with a file flip (its files are walls) and
+`klein` is that board with the files also glued, and all four field a full army plus a
+second pawn row of **backward pawns**. Every 8x8 number above (including the "current"
+torus and the small-army Klein) is history; the new starts are pinned in
+`tests/golden/test_start_positions.cpp` and their perft counts in
+`tests/golden/test_shipped_variants.cpp`. See
+[`docs/plan/M26.7-adjacent-v3.md`](../plan/M26.7-adjacent-v3.md) section M26.7a.
+
 Recommendations:
 
 - **Möbius → the narrow start.** The a- and h-files are empty, and the two edge pieces are

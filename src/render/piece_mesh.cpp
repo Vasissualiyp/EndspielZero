@@ -616,6 +616,19 @@ void buildArchetype(MeshLibrary& m, Archetype which, std::int32_t base) {
       addShadowDisc(m, base);
       return;
 
+    case Archetype::Chevron: {  // backward pawn: the pawn's figure, collar turned down
+      const float h = 0.62f;
+      addFoot(m, base, h);
+      addCone(m, base, 0.14f, 0.34f, 0.20f, 0.17f, h, false);
+      // The pawn's flat collar is replaced by a skirt that flares *down* and ends in a
+      // point (a cone with its apex at the bottom): the chevron that gives the piece its
+      // direction. It is wider than the pawn's collar so the silhouette differs too.
+      addCone(m, base, 0.34f, 0.40f, 0.17f, 0.30f, h, false);
+      addCone(m, base, 0.40f, 0.52f, 0.30f, 0.17f, h, false);
+      addCone(m, base, 0.52f, 0.62f, 0.15f, 0.02f, h, true);
+      return;
+    }
+
     case Archetype::Count:
       return;
   }
@@ -837,6 +850,7 @@ Archetype archetypeFromName(std::string_view name) {
   if (name == "portal") return Archetype::Portal;
   if (name == "arrow") return Archetype::Arrow;
   if (name == "fillet") return Archetype::Fillet;
+  if (name == "chevron") return Archetype::Chevron;
   return Archetype::Tower;
 }
 
@@ -866,6 +880,8 @@ std::string_view archetypeName(Archetype a) {
       return "fillet";
     case Archetype::Disc:
       return "disc";
+    case Archetype::Chevron:
+      return "chevron";
     case Archetype::Count:
       break;
   }
@@ -898,7 +914,9 @@ Archetype archetypeFor(const PieceTypeDef& piece) {
       maxDiagonalOrder = std::max(maxDiagonalOrder, a.mags.size());
   }
 
-  if (oriented) return Archetype::Dome;  // moves only forward: a pawn
+  // Moves only forward: a pawn - or, walking against its colour's direction, the backward
+  // pawn, which wears the chevron so the two can be told apart at a glance.
+  if (oriented) return piece.backward ? Archetype::Chevron : Archetype::Dome;
   // Three axes at once *and nothing else* is a unicorn. A queen rides the triagonals too,
   // but she also rides the axes, and that family is what makes her a queen.
   if (maxDiagonalOrder >= 3 && !axisLine) return Archetype::Horn;

@@ -48,6 +48,13 @@ bool hasBespokeOverture(std::string_view variantName) noexcept {
   return false;
 }
 
+int bandRingAxis(const VariantSpec& v) noexcept {
+  for (std::uint8_t a = 0; a < v.dims.dims(); ++a) {
+    if (v.geom.boundaryKind(a, Side::Max) == BoundaryKind::Periodic) return a;
+  }
+  return -1;
+}
+
 float slideLap(const VariantSpec& v, int axis) noexcept {
   const auto nx = static_cast<float>(v.dims.extent(0));
   const auto nz = v.dims.dims() > 1 ? static_cast<float>(v.dims.extent(1)) : 0.0f;
@@ -57,7 +64,8 @@ float slideLap(const VariantSpec& v, int axis) noexcept {
     case SurfaceKind::Torus:
       return axis == 0 ? nx : axis == 1 ? nz : 0.0f;
     case SurfaceKind::Band:
-      return axis == 0 ? 2.0f * nx : 0.0f;
+      // The ring axis laps twice (the twist comes home mirrored); the other is open.
+      return axis == bandRingAxis(v) ? 2.0f * (axis == 0 ? nx : nz) : 0.0f;
     case SurfaceKind::Klein:
       return axis == 0 ? nx : axis == 1 ? 2.0f * nz : 0.0f;
     default:

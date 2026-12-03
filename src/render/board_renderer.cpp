@@ -1476,8 +1476,12 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       }
       // A rail colours in while its own axis's gluing closes, not at the cut (M21).
       const app::SurfaceKind railKind = app::overtureSignature(v).surface;
-      const float railW0 = seamRailWeight(railKind, 0, options_.surfaceFormed);
-      const float railW1 = seamRailWeight(railKind, 1, options_.surfaceFormed);
+      // The ribbon's stage table is written for its ring on the files; on Monteiro's board
+      // the ring is the ranks, so the two axes swap their weights (M26.7a).
+      const bool ringOnRanks =
+          railKind == app::SurfaceKind::Band && app::bandRingAxis(v) == 1;
+      const float railW0 = seamRailWeight(railKind, ringOnRanks ? 1 : 0, options_.surfaceFormed);
+      const float railW1 = seamRailWeight(railKind, ringOnRanks ? 0 : 1, options_.surfaceFormed);
       const auto tinted = [&](view::Rgba base, int i, int j,
                               float* effectWeight = nullptr) {
         if (effectWeight) *effectWeight = seed > 0 ? (cue ? -1.0f : 1.0f) : 0.0f;
@@ -1694,8 +1698,12 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       const bool rails = seams != nullptr && options_.showSeams;
       const float ghostAlpha = surfaceOpacity(theme_, options_);
       const app::SurfaceKind railKind = app::overtureSignature(v).surface;
-      const float railW0 = seamRailWeight(railKind, 0, options_.surfaceFormed);
-      const float railW1 = seamRailWeight(railKind, 1, options_.surfaceFormed);
+      // The ribbon's stage table is written for its ring on the files; on Monteiro's board
+      // the ring is the ranks, so the two axes swap their weights (M26.7a).
+      const bool ringOnRanks =
+          railKind == app::SurfaceKind::Band && app::bandRingAxis(v) == 1;
+      const float railW0 = seamRailWeight(railKind, ringOnRanks ? 1 : 0, options_.surfaceFormed);
+      const float railW1 = seamRailWeight(railKind, ringOnRanks ? 0 : 1, options_.surfaceFormed);
       const auto onBorder = [](int i, int j) {
         return i == 0 || j == 0 || i == kLast || j == kLast;
       };

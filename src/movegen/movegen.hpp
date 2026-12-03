@@ -152,7 +152,7 @@ class MoveGen {
   }
 
   const VariantSpec* v_;
-  /// True if any piece type hops. Hoppers cannot be detected by the reverse walk
+  /// True if any piece type hops, or is a backward piece (see MoveGen::MoveGen). Hoppers cannot be detected by the reverse walk
   /// (their threat depends on a hurdle), so such a variant uses the forward scan
   /// for the whole query rather than per atom.
   bool hasHoppers_{false};

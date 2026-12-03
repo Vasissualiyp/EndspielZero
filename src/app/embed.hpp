@@ -16,19 +16,15 @@ namespace cb::app {
 /// pawn into another's knight. A piece type `to` does not declare is omitted - see the
 /// precondition below.
 ///
-/// **Injective precondition.** Two source cells land on the same target cell only if a
-/// shared axis's extent shrinks, so the mapping is one-to-one exactly when every shared
-/// axis's extent in `to` is >= its extent in `from`. The attract sequence embeds only
-/// upward (a 2-D board into an 8x8x4 one, then an 8x8x4 one into an 8x8x4x2 one), which
-/// satisfies it; a caller embedding *downward* would silently collide pieces and must
-/// not.
+/// **Shrinking axes.** A shared axis keeps its coordinate, so no two source cells ever
+/// land on the same target cell; a piece whose coordinate lies beyond the target's extent
+/// on some axis (rank 12 of Monteiro's 8x14 Klein bottle carried onto the 8x8x4 torus) has
+/// no cell there and is omitted, like a piece type the target does not declare.
 ///
 /// **Piece-set precondition.** For the embedding to be lossless, `to` must declare every
 /// piece type present in `from`. The sequence's 4-D target (`hyper4_8x8`) declares the
-/// full standard set so its beat carries everything; the Klein bottle declares no pawn
-/// by design, so the pawns are dropped at that one cut - the alternative (authoring a
-/// Klein bottle with pawns) would change a catalogue variant's identity. The side to move
-/// carries forward unchanged.
+/// full standard set so its beat carries everything. The side to move carries forward
+/// unchanged.
 [[nodiscard]] Position embedOnto(const Position& from, const VariantSpec& fromVariant,
                                  const VariantSpec& toVariant);
 

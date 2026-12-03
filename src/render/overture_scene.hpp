@@ -135,6 +135,12 @@ struct SurfacePose {
   /// so this is sampling, not a special case.
   float slideU{0.0f};
   float slideV{0.0f};
+  /// The play board's own flag (M26.7a, set by `PlaySurface::build`, never by a caller): the
+  /// Moebius ribbon's loop runs along the *ranks* and its width across the files - Alberto
+  /// Monteiro's board glues the ranks with a file flip. The library ribbon loops along its
+  /// first parameter, so the play board samples it transposed and turned a quarter so a
+  /// flat board still lies the usual way. Ignored by every other warp.
+  bool rankRing{false};
   /// The `hyper4` tesseract's own two live fourth-dimension rotation angles, in radians -
   /// the middle-drag's 4D turn, where a glued board has a slide. `hyperSpinU` is the
   /// file/aeon plane: the library's fixed spin, so its default is that same `0.9` and the

@@ -97,7 +97,7 @@ TEST_CASE("the flexible skin is built only when asked, one tile per cell",
     CAPTURE(name);
     CHECK(flexAt(name, 1.0f, 0.0f).flexTiles().empty());
     const auto s = flexAt(name, 1.0f, 1.0f);
-    REQUIRE(s.flexTiles().size() == 64);
+    REQUIRE(s.flexTiles().size() == test::loadVariant(name).dims.cellCount());
     // The flat fractions: both borders, the seam line just inside them, an even grid.
     const auto& f = flexFractions();
     CHECK(f.front() == 0.0f);
@@ -120,7 +120,7 @@ TEST_CASE("the flexible skin has no gaps and its normals run smoothly across til
     for (const float formed : {0.5f, 1.0f}) {
       CAPTURE(name, formed);
       const auto s = flexAt(name, formed, 1.0f);
-      REQUIRE(s.flexTiles().size() == 64);
+      REQUIRE(s.flexTiles().size() == static_cast<std::size_t>(s.files() * s.ranks()));
       const int nx = s.files(), nz = s.ranks();
       const int last = kFlexSide - 1;
       float worstGap = 0.0f, worstTurn = 0.0f;

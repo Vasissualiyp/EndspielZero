@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# klein8 - TEST FIXTURE: the pre-M26.7 8x8 klein (M26.6 array), kept so the tests of the seam,
+# adjacent-copy and move machinery that were written against an 8x8 glued board keep a board
+# of that size. Not shipped. The shipped klein is Monteiro's 8x14 board (variants/klein.toml).
+#
+# klein - a Klein bottle board.
+#
+# The files are glued straight and the ranks are glued with a flip of the file
+# coordinate. The surface is closed and non-orientable, and it has a consequence you
+# can feel while playing: **a bishop is no longer confined to one colour.** No
+# global two-colouring of the board exists, so a bishop can reach every cell. The
+# engine's test suite asserts exactly that, because it is a sharper check on the
+# direction-transport code than any hand-written move list could be.
+#
+# As with mobius.toml there are no pawns: "forward" is not globally definable here.
+
+name = "klein8"
+description = "One pair of edges joined straight, one with a twist - and a bishop that finally escapes its colour."
+difficulty = "medium"
+side_to_move = "white"
+en_passant = false
+stalemate = "draw"
+halfmove_draw_limit = 100
+
+[[axis]]
+name = "file"
+extent = 8
+
+[[axis]]
+name = "rank"
+extent = 8
+
+[[geometry.identify]]
+axis = "file"
+kind = "periodic"
+
+[[geometry.identify]]
+axis = "rank"
+kind = "periodic"
+flip = ["file"]
+
+[[piece]]
+name = "knight"
+symbol = "N"
+
+  [[piece.move]]
+  vector = [1, 2]
+  max = 1
+  mode = "leap"
+
+[[piece]]
+name = "bishop"
+symbol = "B"
+
+  [[piece.move]]
+  vector = [1, 1]
+  max = "inf"
+  mode = "slide"
+
+[[piece]]
+name = "rook"
+symbol = "R"
+
+  [[piece.move]]
+  vector = [1]
+  max = "inf"
+  mode = "slide"
+
+[[piece]]
+name = "queen"
+symbol = "Q"
+moves = "queen"
+
+[[piece]]
+name = "king"
+symbol = "K"
+royal = true
+moves = "king"
+
+# A small army, offset in both rank and file. Two constraints force this. Gluing the
+# ranks puts the usual back rows in contact, and - because a bishop here reaches every
+# cell - any bishop or queen on the board gives check from almost anywhere, so this
+# variant fields only kings, rooks and knights. The bishop and queen remain declared
+# above so that a position can still contain them after a promotion or an edit.
+#
+# M26.6 (2026-12-02): no published setup for Klein-bottle chess was found. The M26.6
+# search tried a full army (rooks on c/f, king/queen on their usual files, knights and
+# bishops staggered on the remaining back-rank squares, in the Möbius-principle and
+# torus-array forms): none of them passes the start conditions (no non-pawn attacked,
+# no non-pawn capturable on move one, the king not exposed through the twisted seam),
+# because a dense full army on a closed board always puts a piece in contact with the
+# enemy. The small army therefore stays. It is itself not fully settled - both rooks
+# can cross the rank seam and capture on move one - which is recorded in the M26.6
+# Status and left unchanged here.
+
+[start]
+board = "8/8/8/4rnkr/8/8/8/RNKR4"

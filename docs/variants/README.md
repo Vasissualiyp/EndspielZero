@@ -9,9 +9,9 @@ so a new variant is held to the same bar without being registered anywhere.
 |---|---|---|---|
 | [standard](standard.md) | 8×8 | box | the reference; reproduces published perft to depth 6 |
 | [cylinder](cylinder.md) | 8×8 | files glued | pawns, promotion and castling all survive |
-| [torus](torus.md) | 8×8 | both axes glued | no edges; pawns but no promotion |
-| [mobius](mobius.md) | 8×8 | files glued with a twist | non-orientable; no pawns |
-| [klein](klein.md) | 8×8 | Klein bottle | bishops are not colour-bound |
+| [torus](torus.md) | 8×14 | both axes glued | Monteiro's board: two pawn rows (one backward) per army; no promotion |
+| [mobius](mobius.md) | 8×14 | ranks glued with a twist | non-orientable; backward pawns; castling kept |
+| [klein](klein.md) | 8×14 | Klein bottle | bishops are not colour-bound; full army |
 | [mirrorbox](mirrorbox.md) | 8×8 | reflecting file walls | 64 distinct cells; rays bounce |
 | [cube5](cube5.md) | 5×5×5 | box | unicorns; three-dimensional play |
 | [hyper4](hyper4.md) | 4×4×4×4 | box | 48-direction knights |
@@ -20,7 +20,7 @@ so a new variant is held to the same bar without being registered anywhere.
 | [t6](t6.md) | 4×4×4×4×4×4 | all six axes glued | a six-torus; 120-direction knights |
 | [5d](5d.md) | 8×8×3×2 | box | a turn axis and a timeline axis; pieces move through time |
 | [atomic](atomic.md) | 8×8 | box | captures destroy their neighbourhood |
-| [atomic_torus](atomic_torus.md) | 8×8 | torus | the same rules, wrapping — rules × geometry |
+| [atomic_torus](atomic_torus.md) | 8×14 | torus | the same rules, wrapping — rules × geometry |
 | [mustcapture](mustcapture.md) | 8×8 | box | captures are compulsory |
 | [charged](charged.md) | 8×8 | box | custom per-piece fields |
 
@@ -47,10 +47,13 @@ correctness. See ADR-0009.
 
 Several familiar rules stop being well defined once the board is glued:
 
-- **"Forward"** needs a globally consistent orientation. A torus has one; a Möbius
-  band and a Klein bottle do not. The variants here answer this by simply not
-  fielding oriented pieces on non-orientable boards, which is a choice, not a law -
-  see `docs/plan/M3-geometry.md` section 3.4 for the options.
+- **"Forward"** needs a globally consistent orientation. A torus has one. A Möbius
+  band or Klein bottle glued with a twist that reverses the *files* (Monteiro's boards,
+  M26.7a) keeps the rank direction pawns walk, so their pawns work everywhere; a twist
+  that reverses the rank (the old files-glued Möbius) turns pawns round at the seam
+  (`Piece::flipped`) - see `docs/plan/M3-geometry.md` section 3.4 for the options.
+- **The backward pawn** (symbol `W`) is a pawn whose forward is its colour's backward
+  (`backward = true` on the piece), used by Monteiro's 8x14 boards.
 - **"The last rank"** does not exist when the rank axis is a loop, so a torus
   declares no promotion region and its pawns never promote.
 - **"Between the king and the rook"** is ambiguous once the files wrap, so the glued

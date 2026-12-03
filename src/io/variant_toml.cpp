@@ -359,6 +359,7 @@ Result<VariantSpec> loadVariantToml(std::string_view text, std::string_view sour
     p.royal = (*t)["royal"].value_or(false);
     p.resetsDrawClock = (*t)["resets_draw_clock"].value_or(false);
     p.flipsOnMirror = (*t)["flips_on_mirror"].value_or(true);
+    p.backward = (*t)["backward"].value_or(false);
     p.shape = (*t)["shape"].value_or(std::string{});
     // Height arrives as a multiplier ("1.15") and is stored in permille: the variant
     // layer is part of the deterministic core and holds no floating point.

@@ -29,6 +29,13 @@ view::Vec3 upright(const OvVec3& p) {
 }
 
 view::Vec3 sample(app::SurfaceKind kind, SurfacePose pose, float u, float v) {
+  if (pose.rankRing) {
+    // The ribbon's ring is the rank axis: ring parameter = v, width parameter = 1 - u (the
+    // flip in `1 - u` is the file reversal the rank seam closes with). Turning the result a
+    // quarter about the vertical puts files along +x and ranks along -y, like the flat board.
+    const view::Vec3 p = upright(derivedSurfaceAt(kind, v, 1.0f - u, pose));
+    return {p.y, -p.x, p.z};
+  }
   return upright(derivedSurfaceAt(kind, u, v, pose));
 }
 
@@ -408,12 +415,18 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   s.nz_ = nz;
   const float fnx = static_cast<float>(nx);
   const float fnz = static_cast<float>(nz);
+  // Monteiro's Moebius board glues the ranks, not the files (M26.7a): the ribbon's loop runs
+  // along the ranks. The ring is as long as it has cells, so its length follows the rank
+  // count against the file count and a flat board's cells stay square.
+  const bool rankBand = kind == app::SurfaceKind::Band && app::bandRingAxis(v) == 1;
+  pose.rankRing = rankBand;
+  if (rankBand) pose.openness *= fnz / fnx;
 
   // The slide is in cells; the surface is parametrised over the whole board. Taken out of
   // the pose and folded into every sample, so nothing below this line knows about it.
   // Two laps is `2 * nx` cells along the files and `2 * nz` along the ranks, so a full
   // drag carries a1 all the way round and home rather than snapping after two squares.
-  float su = wrapSlide(pose.slideU, 2.0f * fnx) / fnx;
+  float su = rankBand ? 0.0f : wrapSlide(pose.slideU, 2.0f * fnx) / fnx;
   // The rank window is two laps for every warp whose rank seam only reverses a
   // coordinate (its twist closes after one or two) - including Klein with a nonzero
   // square shift, once the compensation just below cancels the shift's own
@@ -423,7 +436,7 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   // compensation below makes the *rendered* pattern never depend on the slide amount in
   // the first place, so there is no longer a longer period to protect against. Reverted
   // to the plain two laps every other warp already uses.
-  float sv = slidesAlongRanks(v) ? wrapSlide(pose.slideV, 2.0f * fnz) / fnz : 0.0f;
+  float sv = slidesAlongRanks(v) || rankBand ? wrapSlide(pose.slideV, 2.0f * fnz) / fnz : 0.0f;
   // A rank slide moves the board along the tube - which is open, and so has nowhere to go
   // - until the bend closes it into a ring. It comes in with the bend, or the first bent
   // frame would carry the whole board away from where the open tube left it.
@@ -443,7 +456,7 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
     const float wind = slabSlideWind(form);
     const float lapU = kind == app::SurfaceKind::Band ? 2.0f * fnx : fnx;
     su = view::nearestLap(su * fnx, 0.0f, lapU) / fnx * wind;
-    const float lapV = kind == app::SurfaceKind::Klein ? 2.0f * fnz : fnz;
+    const float lapV = kind == app::SurfaceKind::Klein || rankBand ? 2.0f * fnz : fnz;
     sv = view::nearestLap(sv * fnz, 0.0f, lapV) / fnz * wind;
   }
   // A nonzero square shift only lines the rank seam up at `sv == 0` by itself:
@@ -476,10 +489,10 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   // Which axes close, and which seam reverses the other coordinate: the lattice the
   // skin's pass-through test measures distance on (M24.5b).
   s.wrapU_ = kind == app::SurfaceKind::Tube || kind == app::SurfaceKind::Torus ||
-             kind == app::SurfaceKind::Klein || kind == app::SurfaceKind::Band;
-  s.wrapV_ = kind == app::SurfaceKind::Torus || kind == app::SurfaceKind::Klein;
-  s.flipU_ = kind == app::SurfaceKind::Band;
-  s.flipV_ = kind == app::SurfaceKind::Klein;
+             kind == app::SurfaceKind::Klein || (kind == app::SurfaceKind::Band && !rankBand);
+  s.wrapV_ = kind == app::SurfaceKind::Torus || kind == app::SurfaceKind::Klein || rankBand;
+  s.flipU_ = kind == app::SurfaceKind::Band && !rankBand;
+  s.flipV_ = kind == app::SurfaceKind::Klein || rankBand;
   const auto at = [&](float u, float vv) { return s.sampleAt(u, vv); };
 
   // The gapless grid first: every patch and seat is cut from it, the pick ray is tested
@@ -513,20 +526,44 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   // cross-section's pinch, where the centroid test divides by ~zero and the sign comes
   // out as noise two samples apart (M17.18).
   std::vector<view::Vec3> normals(static_cast<std::size_t>(cu * cv));
-  for (int j = 0; j < cv; ++j) {
-    const float fv = static_cast<float>(j) / static_cast<float>(nz * kSubdiv);
+  if (!rankBand) {
+    for (int j = 0; j < cv; ++j) {
+      const float fv = static_cast<float>(j) / static_cast<float>(nz * kSubdiv);
+      for (int i = 0; i < cu; ++i) {
+        const float fu = static_cast<float>(i) / static_cast<float>(nx * kSubdiv);
+        view::Vec3 n = normalAt(kind, pose, fu + su, fv + sv, nx, nz);
+        if (i == 0) {
+          const view::Vec3 out = s.corners_[static_cast<std::size_t>(i * cv + j)] -
+                                 axisAt[static_cast<std::size_t>(j)];
+          if (view::length(out) > 1e-5f && view::dot(n, out) < 0.0f) n = n * -1.0f;
+        } else if (view::dot(n, normals[static_cast<std::size_t>((i - 1) * cv + j)]) <
+                   0.0f) {
+          n = n * -1.0f;
+        }
+        normals[static_cast<std::size_t>(i * cv + j)] = n;
+      }
+    }
+  } else {
+    // The ring runs along the ranks, so the walk does too: a continuity walk along j from
+    // rank 0 (the one unavoidable flip lands at the glued rank edge, never closing the
+    // loop), and the first file's row is walked along the files so the ribbon's two sides
+    // agree across its width. The seed - the ribbon's own centre - faces +z at the start.
     for (int i = 0; i < cu; ++i) {
       const float fu = static_cast<float>(i) / static_cast<float>(nx * kSubdiv);
-      view::Vec3 n = normalAt(kind, pose, fu + su, fv + sv, nx, nz);
-      if (i == 0) {
-        const view::Vec3 out = s.corners_[static_cast<std::size_t>(i * cv + j)] -
-                               axisAt[static_cast<std::size_t>(j)];
-        if (view::length(out) > 1e-5f && view::dot(n, out) < 0.0f) n = n * -1.0f;
-      } else if (view::dot(n, normals[static_cast<std::size_t>((i - 1) * cv + j)]) <
-                 0.0f) {
-        n = n * -1.0f;
+      for (int j = 0; j < cv; ++j) {
+        const float fv = static_cast<float>(j) / static_cast<float>(nz * kSubdiv);
+        view::Vec3 n = normalAt(kind, pose, fu + su, fv + sv, nx, nz);
+        if (j > 0) {
+          if (view::dot(n, normals[static_cast<std::size_t>(i * cv + (j - 1))]) < 0.0f)
+            n = n * -1.0f;
+        } else if (i > 0) {
+          if (view::dot(n, normals[static_cast<std::size_t>((i - 1) * cv)]) < 0.0f)
+            n = n * -1.0f;
+        } else if (n.z < 0.0f) {
+          n = n * -1.0f;
+        }
+        normals[static_cast<std::size_t>(i * cv + j)] = n;
       }
-      normals[static_cast<std::size_t>(i * cv + j)] = n;
     }
   }
   // Bilinear lookup into the already-continuous field, so two patch corners a fraction of
@@ -1002,7 +1039,11 @@ view::OrbitCamera surfaceChaseCamera(const SurfaceMoveSample& piece,
   view::OrbitCamera cam;
   cam.target = piece.position;
   cam.distance = std::max(0.5f, distance);
-  cam.pitch = std::asin(std::clamp(c.z, -0.99f, 0.99f));
+  // Monteiro's ribbon turns some cells' chase eye almost straight up (M26.7a). The old
+  // 0.99 clamp stopped the camera ~4 degrees short of the requested direction there, which
+  // showed as the piece leaning sideways; `upHint` already takes over the degenerate
+  // straight-down case, so the clamp only has to stay clear of it.
+  cam.pitch = std::asin(std::clamp(c.z, -0.9999f, 0.9999f));
   cam.yaw = std::atan2(c.x, -c.y);
   if (!upright) return cam;  // the tilt mode: no roll, so the piece rides the shape
   // Roll so the piece's own up is screen up. The target up is `c x n`; the basis is
@@ -1122,7 +1163,10 @@ SlideOffset searchSlide(const VariantSpec& v, CellId target, float eyeDistance,
   // rank seam its tile-corner gap grew to about ten times an ordinary gap, while the V
   // axis stayed near one, so only V is offered there.
   const bool orientable = v.geom.isOrientable();
-  constexpr int kSteps = 12;
+  // Monteiro's 8x14 boards are longer than the 8-cell boards this was tuned on, so the
+  // grid gets proportionally finer on each axis; otherwise one cell can sit between two
+  // samples and stay occluded (M26.7a).
+  const int kSteps = std::max(12, std::max(nx, nz));
   constexpr float kTie = 1e-4f;
   // Hysteresis (M17.20): the previous frame's offset wins outright while it is still
   // basically clear, so a piece's cell-to-cell motion does not re-target a different

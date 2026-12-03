@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // A directional piece crossing an orientation-reversing seam turns round
-// (Piece::flipped, MoveFlag::Reorient). Möbius is the board that makes it happen: the
-// file seam reverses the rank, which is the pawns' orientation axis.
+// (Piece::flipped, MoveFlag::Reorient). The files-glued Möbius board makes it happen: its
+// file seam reverses the rank, which is the pawns' orientation axis. Since M26.7a the shipped
+// `mobius` glues the ranks instead (the twist then reverses the files, which no pawn walks
+// along), so these tests use the old board as a fixture: tests/data/variants/mobius_files.toml.
 
 #include <algorithm>
 #include <fstream>
@@ -52,7 +54,7 @@ Position fen(const VariantSpec& v, std::string_view text) {
 
 TEST_CASE("a pawn capturing across the Möbius seam comes back flipped",
           "[unit][movegen]") {
-  const VariantSpec v = test::loadVariant("mobius");
+  const VariantSpec v = test::loadFixture("mobius_files");
   const PieceTypeId pawn = v.findPiece("pawn");
   REQUIRE(v.pieces[pawn].reorients);
   REQUIRE_FALSE(v.pieces[v.findPiece("rook")].reorients);  // no forward, nothing to flip
@@ -91,7 +93,7 @@ TEST_CASE("a pawn capturing across the Möbius seam comes back flipped",
 }
 
 TEST_CASE("crossing back unflips the pawn", "[unit][movegen]") {
-  const VariantSpec v = test::loadVariant("mobius");
+  const VariantSpec v = test::loadFixture("mobius_files");
   // A flipped White pawn on a6 capturing down-left crosses the seam to h4.
   Position p = fen(v, "4k3/8/P'7/8/7n/8/8/4K3 w - - 0 1");
   const auto moves = movesFrom(v, p, cell(v, "a6"));
@@ -105,7 +107,7 @@ TEST_CASE("crossing back unflips the pawn", "[unit][movegen]") {
 }
 
 TEST_CASE("a flipped pawn promotes on its own first rank", "[unit][movegen]") {
-  const VariantSpec v = test::loadVariant("mobius");
+  const VariantSpec v = test::loadFixture("mobius_files");
   Position p = fen(v, "4k3/8/8/8/8/8/2P'5/4K3 w - - 0 1");
   const auto moves = movesFrom(v, p, cell(v, "c2"));
   const auto promos = std::count_if(moves.begin(), moves.end(), [&](const Move& m) {
@@ -127,7 +129,7 @@ TEST_CASE("a flipped pawn promotes on its own first rank", "[unit][movegen]") {
 
 TEST_CASE("a pawn crossing the seam with a promotion flips into its new last rank",
           "[unit][movegen]") {
-  const VariantSpec v = test::loadVariant("mobius");
+  const VariantSpec v = test::loadFixture("mobius_files");
   // h7 x (8,7) folds to a1: rank 0, which is the flipped pawn's promotion rank.
   Position p = fen(v, "4k3/7P/8/8/8/8/8/n3K3 w - - 0 1");
   const auto moves = movesFrom(v, p, cell(v, "h7"));
@@ -141,7 +143,7 @@ TEST_CASE("a pawn crossing the seam with a promotion flips into its new last ran
 TEST_CASE(
     "the flipped marker round-trips through FEN and is refused where it means nothing",
     "[unit][io]") {
-  const VariantSpec mob = test::loadVariant("mobius");
+  const VariantSpec mob = test::loadFixture("mobius_files");
   const std::string text = "4k3/8/P'7/8/8/8/8/4K3 w - - 0 1";
   const Position p = fen(mob, text);
   CHECK(toFen(p) == text);
@@ -165,7 +167,7 @@ TEST_CASE("a mirror wall across the files does not turn a pawn round",
 }
 
 TEST_CASE("flips_on_mirror = false keeps a pawn's forward fixed", "[unit][movegen]") {
-  std::ifstream in(test::variantPath("mobius"));
+  std::ifstream in(test::fixturePath("mobius_files"));
   std::stringstream ss;
   ss << in.rdbuf();
   std::string text = ss.str();
@@ -175,7 +177,7 @@ TEST_CASE("flips_on_mirror = false keeps a pawn's forward fixed", "[unit][movege
   REQUIRE(loaded.has_value());
   const VariantSpec& v = *loaded;
   REQUIRE_FALSE(v.pieces[v.findPiece("pawn")].reorients);
-  CHECK(v.variantId() != test::loadVariant("mobius").variantId());
+  CHECK(v.variantId() != test::loadFixture("mobius_files").variantId());
 
   Position p = fen(v, "4k3/8/n7/8/8/8/7P/4K3 w - - 0 1");
   const Move* cross = nullptr;
@@ -186,7 +188,7 @@ TEST_CASE("flips_on_mirror = false keeps a pawn's forward fixed", "[unit][movege
 }
 
 TEST_CASE("Möbius with flipped pawns agrees with the oracle", "[unit][movegen]") {
-  const VariantSpec v = test::loadVariant("mobius");
+  const VariantSpec v = test::loadFixture("mobius_files");
   const MoveGen gen(v);
   for (const char* text : {"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1",
                            "4k3/p'6p/8/2P'5/5p'2/8/P6P'/4K3 w - - 0 1",

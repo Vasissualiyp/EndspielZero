@@ -92,14 +92,14 @@ TEST_CASE("shipped variant node counts", "[golden][variants]") {
   const Expect cases[] = {
       {"standard", 20, 400},
       {"cylinder", 20, 392},
-      {"torus", 51, 2162},
-      // Möbius keeps its pawns, and they have en passant like any other pawn: the twist
-      // lets h7 answer a2-a4 (h7's forward diagonal wraps to a3), so its count is not
-      // the plain "two steps each" total. M26.6 replaced the standard array with the
-      // staggered one Zeng's principle asks for; the count is self-generated and
-      // checked against the oracle above.
-      {"mobius", 24, 590},
-      {"klein", 48, 1977},
+      // M26.7a: Monteiro's 8x14 boards. Depth 1 by hand: 8 pawns and 8 backward pawns with a
+      // single and a double step each is 32, and each knight has four moves (the cells beside
+      // the pawn rows are all own pieces) - 40, on every one of the four. Depth 2 is
+      // self-generated and checked against the oracle above.
+      {"torus", 40, 1584},
+      {"atomic_torus", 40, 1584},
+      {"mobius", 40, 1600},
+      {"klein", 40, 1588},
       {"torus3d", 34, 1028},
       {"torus3d_twist", 42, 1616},
       {"mirrorbox", 20, 396},
@@ -187,17 +187,15 @@ TEST_CASE("the geometry of each shipped board is what its file claims",
     }
   }
 
-  SECTION("klein is non-orientable and has no oriented pieces") {
+  SECTION("klein is non-orientable and its pawns are not turned by the twist") {
     const VariantSpec v = test::loadVariant("klein");
     REQUIRE_FALSE(v.geom.isOrientable());
-    // The consequence that forces the design: no piece may rely on "forward".
-    REQUIRE(v.findPiece("pawn") == kNoPiece);
-    for (std::size_t i = 1; i < v.pieces.size(); ++i) {
-      for (const MoveAtom& a : v.pieces[i].atoms) {
-        CAPTURE(v.pieces[i].name);
-        REQUIRE_FALSE(a.oriented);
-      }
-    }
+    // M26.7a: the twist glues the ranks and reverses the FILES, never the rank direction a
+    // pawn walks, so pawns (and backward pawns) are fielded and nothing flips.
+    REQUIRE(v.findPiece("pawn") != kNoPiece);
+    REQUIRE(v.findPiece("backward pawn") != kNoPiece);
+    REQUIRE(v.dims.extent(0) == 8);
+    REQUIRE(v.dims.extent(1) == 14);
     // And the fingerprint of the surface: a bishop is not colour-bound, because no
     // global two-colouring of a Klein bottle exists.
     const std::vector<Direction> diagonals{
@@ -208,18 +206,20 @@ TEST_CASE("the geometry of each shipped board is what its file claims",
     REQUIRE(reach.size() == v.dims.cellCount());
   }
 
-  SECTION("mobius reverses orientation after one circuit") {
+  SECTION("mobius glues the ranks with a file flip, and the files are walls") {
     const VariantSpec v = test::loadVariant("mobius");
     REQUIRE_FALSE(v.geom.isOrientable());
-    // Its pawns are the exception to "no oriented pieces on a non-orientable board":
-    // they turn round on crossing the seam (Piece::flipped, tests/unit/movegen).
-    REQUIRE(v.pieces[v.findPiece("pawn")].reorients);
-    // Eight steps along the glued axis land on the mirrored rank, not at home.
-    Walker w = v.geom.start(v.dims.toCell(Coord::of({0, 0})), test::dir(v.dims, {1, 0}));
-    for (int i = 0; i < 8; ++i) REQUIRE(v.geom.step(w));
-    REQUIRE(w.coord == Coord::of({0, 7}));
-    for (int i = 0; i < 8; ++i) REQUIRE(v.geom.step(w));
+    REQUIRE(v.dims.extent(1) == 14);
+    // Fourteen steps up the rank axis land on the mirrored file, not at home; fourteen
+    // more bring the walker back.
+    Walker w = v.geom.start(v.dims.toCell(Coord::of({0, 0})), test::dir(v.dims, {0, 1}));
+    for (int i = 0; i < 14; ++i) REQUIRE(v.geom.step(w));
+    REQUIRE(w.coord == Coord::of({7, 0}));
+    for (int i = 0; i < 14; ++i) REQUIRE(v.geom.step(w));
     REQUIRE(w.coord == Coord::of({0, 0}));
+    // The files are not glued.
+    Walker off = v.geom.start(v.dims.toCell(Coord::of({0, 3})), test::dir(v.dims, {-1, 0}));
+    REQUIRE_FALSE(v.geom.step(off));
   }
 
   SECTION("mirrorbox reflects instead of gluing") {

@@ -15,10 +15,13 @@ char glyph(const VariantSpec& v, const Piece& piece, char empty) {
                                          : static_cast<char>(std::tolower(sym));
 }
 
-/// Row label: 1-based like a chessboard when the axis is short enough for a single
-/// digit, and the raw coordinate otherwise.
+/// Row label: 1-based like a chessboard (and like the cell names, "a14") on an ordinary
+/// 2-D board, and when the axis is short enough for a single digit; the raw coordinate
+/// otherwise.
 std::string rowLabel(const DimSpec& d, std::uint8_t axis, int value) {
-  if (d.extent(axis) <= 9) return std::to_string(value + 1);
+  if (d.extent(axis) <= 9 || (d.dims() == 2 && d.extent(axis) <= 99)) {
+    return std::to_string(value + 1);
+  }
   return std::to_string(value);
 }
 
@@ -43,7 +46,7 @@ std::string renderBoard(const Position& p, const AsciiView& view) {
   const std::vector<view::Slice> slices = view::enumerateSlices(d, cfg);
 
   std::string out;
-  const int rowLabelWidth = d.extent(ay) <= 9 ? 1 : 3;
+  const int rowLabelWidth = d.extent(ay) <= 9 ? 1 : 3;  // "14" fits in three
 
   for (std::size_t si = 0; si < slices.size(); ++si) {
     const view::Slice& slice = slices[si];

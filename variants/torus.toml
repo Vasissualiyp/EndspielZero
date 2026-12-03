@@ -1,19 +1,34 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# torus - standard chess on a board with no edges at all.
+# torus - Alberto Monteiro's chess on a toroidal board, on his 8x14 board.
 #
-# Both axes are glued, so every cell has exactly eight neighbours and no piece can
-# ever be cornered. A rook's rank is a closed loop of eight cells; a bishop's
-# diagonal closes after eight steps.
+# After Alberto Monteiro's Chess in a Toroidal Board (chessvariants.com), on his 8x14
+# board. Both axes are glued, so every cell has exactly eight neighbours and no piece can
+# ever be cornered: the ranks are a closed loop of fourteen, the files a loop of eight.
 #
-# Pawns survive, because a torus is orientable and "forward" therefore still has a
-# consistent global meaning. Promotion does not: there is no last rank to reach, so
-# no [promotion] block is declared and pawns simply never promote. Castling is also
-# gone - with the files glued, "between the king and the rook" is ambiguous. Both are
-# per-variant policy decisions, not engine behaviour (docs/plan/M3-geometry.md 3.4).
+# Why this board and not 8x8: on an 8x8 torus the two back ranks are adjacent (rank 1
+# touches rank 8), so the usual array starts in contact, and the published 8x8 array
+# (M26.6) still leaves the a/h files open across the rank seam. Monteiro's fix is to give
+# each army two pawn rows, one on each side of its back rank, and to put four empty ranks
+# between the armies on both sides. White's pieces are on his 1st rank, his pawns on the
+# 2nd (they march up) and on the 14th (the backward pawn, which marches down, "backwards",
+# toward rank 13); Black's pieces are on the 8th, his pawns on the 7th (down) and on the
+# 9th (backward pawns, up). At the start no file and no diagonal is open across a seam,
+# and no non-pawn piece is attacked (tests/golden/test_start_positions.cpp).
+#
+# Policies chosen here (docs/plan/M26.7-adjacent-v3.md, M26.7a):
+# - No promotion: both axes are glued, so there is no last rank to reach. No [promotion]
+#   block is declared and pawns never promote (Monteiro says promotion rules apply, but on
+#   a board without a last rank there is nothing for them to say).
+# - No castling: with the files glued, "between the king and the rook" is ambiguous.
+# - En passant works for both pawn directions: a double step leaves a mark on the cell it
+#   passed and the enemy pawn beside it, whichever way it walks, may take it.
+# - "A move must change the position": our rays stop when they return to the state they
+#   started in, so a lap is never a null move.
+# The backward pawn is its own piece, defined below with `backward = true`.
 
 name = "torus"
-description = "Every edge is joined to its opposite: no corners, no walls, and no promotion rank."
+description = "Alberto Monteiro's 8x14 torus: every edge is joined to its opposite, each army has two pawn rows - one marching backwards - and four empty ranks keep them apart."
 difficulty = "medium"
 side_to_move = "white"
 en_passant = false
@@ -27,7 +42,7 @@ extent = 8
 
 [[axis]]
 name = "rank"
-extent = 8
+extent = 14
 
 [[geometry.identify]]
 axis = "file"
@@ -78,6 +93,52 @@ resets_draw_clock = true
   captures_at = ["rank:-1"]
   needs_mark = "ep"
 
+# The backward pawn (Alberto Monteiro's 8x14 boards): the pawn that walks against its colour's
+# usual direction - White's on his 14th rank, Black's on his 9th. Declared exactly as the pawn
+# is, with `backward = true`: its "forward" is the other colour's, so the single step, the
+# double step from its start row, the diagonal capture and en passant are all the pawn's,
+# mirrored along the rank axis. The draw clock resets on its moves, as on the pawn's.
+# It cannot promote on this board (the ranks are glued, so there is no last rank).
+[[piece]]
+name = "backward pawn"
+symbol = "W"
+backward = true
+resets_draw_clock = true
+
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+  capture = "cannot"
+  forward = true
+
+  [[piece.move]]
+  vector = [1]
+  min = 2
+  max = 2
+  mode = "slide"
+  capture = "cannot"
+  forward = true
+  unmoved = true
+  marks = [{ tag = "ep", where = "passed", duration = 1 }]
+
+  [[piece.move]]
+  vector = [1, 1]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  forward = true
+
+  [[piece.move]]
+  vector = [1]
+  pin = ["rank:+1"]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  flip = true
+  captures_at = ["rank:-1"]
+  needs_mark = "ep"
+
 [[piece]]
 name = "knight"
 symbol = "N"
@@ -116,24 +177,10 @@ symbol = "K"
 royal = true
 moves = "king"
 
-# The opening setup is the published one for toroidal chess, not our own: the array
-# given by Wikipedia ("Cylinder chess", Related variants -> Toroidal chess) and
-# Wikibooks ("Chess Variants/Cylinder Chess"), which is the position Karl Fischer's
-# *Torus Chess on a Standard Board* describes - the rooks protect each other while
-# being threatened by the opponent's rooks, and the knights support them from the
-# sides. On a torus the usual array is unplayable: rank 1 and rank 8 are *adjacent*,
-# so the two back rows start in mutual contact and White is already in an
-# inescapable check. The board having no edges changes what a sensible opening setup
-# is.
-#
-# Of the published rules we follow: the toroidal board (both axes glued), the
-# published array, and "a move must change the position" - our rays stop when they
-# return to the state they started in, so a bishop's full diagonal lap or a rook's
-# rank lap is not a null move (asserted in tests/golden/test_start_positions.cpp).
-# We do not follow the published promotion or castling rules: there is no last rank
-# to promote on, and with the files glued "between king and rook" is ambiguous. En
-# passant is declared off, as it was before this setup (the published cylinder games
-# allow it).
+# The opening setup, in Monteiro's coordinates (ranks 1..14, listed here from the 14th down):
+# W/w is the backward pawn. Rank 14 and rank 1 are adjacent through the seam, so White's
+# backward pawns stand directly beside his back rank, and the four empty ranks on either side
+# of the armies (3-6 and 10-13) keep every file closed.
 
 [start]
-board = "r1b2b1r/pp4pp/n1pqkp1n/3pp3/3PP3/N1PQKP1N/PP4PP/R1B2B1R"
+board = "WWWWWWWW/8/8/8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"

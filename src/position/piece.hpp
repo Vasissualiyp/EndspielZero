@@ -43,6 +43,15 @@ struct Piece {
 static_assert(sizeof(Piece) == 4);
 static_assert(std::is_trivially_copyable_v<Piece>);
 
+/// The colour whose forward directions this piece uses: its own, reversed once by being a
+/// backward piece (PieceTypeDef::backward) and once more by each odd crossing of an
+/// orientation-reversing seam (Piece::flipped). Move generation, promotion and the move
+/// animation all ask this, never Piece::orientation() (which knows nothing of the type).
+[[nodiscard]] inline Color orientationOf(const VariantSpec& v, const Piece& p) noexcept {
+  const bool back = p.type != kNoPiece && v.pieces[p.type].backward;
+  return static_cast<Color>(p.color ^ ((p.flipped() ? 1 : 0) ^ (back ? 1 : 0)));
+}
+
 /// Zobrist code for a (type, colour) pair. Type 0 is empty and has no code.
 inline std::uint32_t pieceCode(PieceTypeId type, Color c) noexcept {
   return static_cast<std::uint32_t>(type) * kNumColors + static_cast<std::uint32_t>(c);

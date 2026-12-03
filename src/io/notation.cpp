@@ -10,8 +10,10 @@
 namespace cb {
 namespace {
 
+/// A file letter and a decimal rank number: "e4", and "a14" on Monteiro's 8x14 boards. The
+/// letter ends the previous cell and starts the next, so "a1a14" is unambiguous.
 bool algebraic(const DimSpec& d) {
-  return d.dims() == 2 && d.extent(0) <= 26 && d.extent(1) <= 9;
+  return d.dims() == 2 && d.extent(0) <= 26 && d.extent(1) <= 99;
 }
 
 }  // namespace
@@ -22,7 +24,7 @@ std::string cellName(const DimSpec& d, CellId c) {
   if (algebraic(d)) {
     std::string s;
     s += static_cast<char>('a' + p.c[0]);
-    s += static_cast<char>('1' + p.c[1]);
+    s += std::to_string(p.c[1] + 1);
     return s;
   }
   return p.toString();
@@ -73,12 +75,16 @@ Result<CellId> parseCell(const DimSpec& d, std::string_view text) {
         ErrorCode::ParseError,
         "this board needs the '(x,y,...)' cell form, not '" + std::string(text) + "'");
   }
-  if (text.size() != 2 || text[0] < 'a' || text[1] < '1') {
+  int rank = 0;
+  const auto* digits = text.data() + 1;
+  const auto* end = text.data() + text.size();
+  if (text.size() < 2 || text.size() > 3 || text[0] < 'a' || text[0] > 'z' ||
+      std::from_chars(digits, end, rank).ptr != end || rank < 1 || text[1] == '0') {
     return fail(ErrorCode::ParseError, "'" + std::string(text) + "' is not a cell name");
   }
   Coord p(2);
   p.c[0] = static_cast<std::int16_t>(text[0] - 'a');
-  p.c[1] = static_cast<std::int16_t>(text[1] - '1');
+  p.c[1] = static_cast<std::int16_t>(rank - 1);
   if (!d.inRange(p)) {
     return fail(ErrorCode::OutOfRange,
                 "cell '" + std::string(text) + "' is off the board");
@@ -88,7 +94,7 @@ Result<CellId> parseCell(const DimSpec& d, std::string_view text) {
 
 std::string moveText(const VariantSpec& v, const Move& m) {
   std::string s = cellName(v.dims, m.from);
-  const bool alg = v.dims.dims() == 2 && v.dims.extent(0) <= 26 && v.dims.extent(1) <= 9;
+  const bool alg = algebraic(v.dims);
   if (!alg) s += '-';
   s += cellName(v.dims, m.to);
   if (has(m.flags, MoveFlag::Promotion) && m.promoteTo != kNoPiece) {
@@ -100,7 +106,7 @@ std::string moveText(const VariantSpec& v, const Move& m) {
 std::string sanText(const VariantSpec& v, const Position& pos, const Move& m,
                     const MoveList& legal) {
   const DimSpec& d = v.dims;
-  const bool algebraic = d.dims() == 2 && d.extent(0) <= 26 && d.extent(1) <= 9;
+  const bool isAlgebraic = algebraic(d);
 
   if (m.isCastle() && (m.castleIndex & kCompoundBit) != 0) {
     // A compound move: castling toward the higher files is O-O, toward the lower O-O-O, and
@@ -118,7 +124,7 @@ std::string sanText(const VariantSpec& v, const Position& pos, const Move& m,
     const bool kingSide = d.toCoord(ct.kingTo).c[0] > d.toCoord(ct.kingFrom).c[0];
     return kingSide ? "O-O" : "O-O-O";
   }
-  if (!algebraic) return moveText(v, m);
+  if (!isAlgebraic) return moveText(v, m);
 
   const Piece piece = pos.at(m.from);
   const char symbol = static_cast<char>(std::toupper(v.pieces[piece.type].symbol));
@@ -146,7 +152,7 @@ std::string sanText(const VariantSpec& v, const Position& pos, const Move& m,
       if (!sameFile)
         out += static_cast<char>('a' + from.c[0]);
       else if (!sameRank)
-        out += static_cast<char>('1' + from.c[1]);
+        out += std::to_string(from.c[1] + 1);
       else
         out += cellName(d, m.from);
     }

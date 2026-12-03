@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# mobius_files - TEST FIXTURE: the pre-M26.7 mobius (files glued with a half-twist), kept so the
+# reorientation tests (a pawn turning round at a seam that reverses the rank) still have a board
+# where it happens. Not shipped: it is not in variants/.
+#
+# Crossing the file seam reverses the rank coordinate, so a rook travelling along a
+# rank comes back on the mirrored rank and needs two circuits to return home. The
+# board is non-orientable: it has no consistent notion of which way is "up".
+#
+# Pawns are kept, and the twist is their whole story. A pawn's "forward" is carried
+# across the seam like everything else: a pawn that captures across it lands on the
+# mirrored rank facing the other way, and from then on moves, double-steps and promotes
+# like a pawn of the other colour (it is *flipped*; FEN marks it with a trailing ').
+# Cross back and it turns round again. Pushes run along the ranks, which are never
+# glued, so only a diagonal capture across the file seam can flip a pawn.
+
+name = "mobius_files"
+description = "The files are glued with a half-twist. Ride the board twice and you come home mirrored."
+difficulty = "medium"
+side_to_move = "white"
+en_passant = false
+stalemate = "draw"
+halfmove_draw_limit = 100
+orientation_axis = "rank"
+
+[[axis]]
+name = "file"
+extent = 8
+
+[[axis]]
+name = "rank"
+extent = 8
+
+[[geometry.identify]]
+axis = "file"
+kind = "periodic"
+flip = ["rank"]
+
+[promotion]
+rank = 7
+
+# ---------------------------------------------------------------------------
+# Pieces
+# ---------------------------------------------------------------------------
+
+[[piece]]
+name = "pawn"
+symbol = "P"
+resets_draw_clock = true
+promotes_to = ["knight", "bishop", "rook", "queen"]
+
+  # A single step forward, which may not capture.
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+  capture = "cannot"
+  forward = true
+
+  # Exactly two steps, sliding (so the intermediate cell must be empty), only
+  # from the home rank, and leaving an en-passant target behind. "min" is what
+  # keeps this from duplicating the single step above.
+  [[piece.move]]
+  vector = [1]
+  min = 2
+  max = 2
+  mode = "slide"
+  capture = "cannot"
+  forward = true
+  unmoved = true
+  marks = [{ tag = "ep", where = "passed", duration = 1 }]
+
+  # The diagonal capture: magnitudes {1,1}, forward, capture-only.
+  [[piece.move]]
+  vector = [1, 1]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  forward = true
+
+  # En passant: capture-only, landing on the cell a double step passed over and taking the
+  # pawn that passed it - a capture at an offset, allowed only onto an "ep" mark.
+  [[piece.move]]
+  vector = [1]
+  pin = ["rank:+1"]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  flip = true
+  captures_at = ["rank:-1"]
+  needs_mark = "ep"
+
+[[piece]]
+name = "knight"
+symbol = "N"
+
+  [[piece.move]]
+  vector = [1, 2]
+  max = 1
+  mode = "leap"
+
+[[piece]]
+name = "bishop"
+symbol = "B"
+
+  [[piece.move]]
+  vector = [1, 1]
+  max = "inf"
+  mode = "slide"
+
+[[piece]]
+name = "rook"
+symbol = "R"
+
+  [[piece.move]]
+  vector = [1]
+  max = "inf"
+  mode = "slide"
+
+[[piece]]
+name = "queen"
+symbol = "Q"
+moves = "queen"
+
+[[piece]]
+name = "king"
+symbol = "K"
+royal = true
+moves = "king"
+
+# The opening setup is Zeng's principle rather than his exact diagram (the published
+# diagram is an image we could not read; see docs/plan/M26-adjacent-v2-and-floor-carriage.md
+# section M26.6). Tony Zeng's Möbius chess
+# (sites.math.washington.edu/~txz/pages/misc/chess_variants.html) puts "the rooks where
+# the bishops normally start, and stagger[s] the knights and bishops ... such that all
+# pawns are initially guarded". We keep the rooks on c/f, the king and queen on their
+# usual files, put the bishops on the extreme files (a/h) and the knights on b/g, and
+# keep the pawns on the second rank. The array was chosen by search over the 6
+# assignments of 2 knights + 2 bishops to the four remaining back-rank squares, for
+# each side (36 pairings): every one of them has no non-pawn attacked, no non-pawn
+# capturable on move one and no king exposed through the twisted file seam, so the tie
+# was broken by symmetry and by staying closest to the usual knight files. (No
+# assignment can guard all eight pawns: a2, b2, g2 and h2 each need a *bishop* on b1,
+# a1, h1 and g1 respectively, and there are only two bishops; Zeng's guard condition
+# is therefore not fully attainable under this construction. The knights and bishops do
+# still attack the opposite edge pawns through the seam, which is what his text
+# describes.)
+
+[start]
+board = "bnrqkrnb/pppppppp/8/8/8/8/PPPPPPPP/BNRQKRNB"

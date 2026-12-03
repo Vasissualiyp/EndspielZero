@@ -98,6 +98,7 @@ class VariantDoc {
     std::string symbol;
     bool royal{false};
     bool resetsDrawClock{false};
+    bool backward{false};  ///< its forward is its colour's backward (M26.7a)
     std::string shape;
     int heightPermille{0};
     std::vector<std::string> promotesTo;

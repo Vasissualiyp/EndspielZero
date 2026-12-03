@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# atomic_torus - the atomic rules on a board with no edges.
+# atomic_torus - the atomic rules on Alberto Monteiro's toroidal 8x14 board.
+#
+# After Alberto Monteiro's Chess in a Toroidal Board (chessvariants.com), on his 8x14
+# board; the board, the array, the backward pawn and the pawn policies (no promotion, no
+# castling, en passant both ways) are those of torus.toml.
 #
 # The point of this variant is that it is not a feature. Nobody wrote code to make
 # explosions work on a torus: the rule says "destroy the cells around this one", the
@@ -8,7 +12,7 @@
 # wraps onto the a-file automatically. Rules and geometry are orthogonal, and this
 # file is the test of that claim.
 name = "atomic_torus"
-description = "Atomic chess on a torus, where the explosions meet geometry that wraps."
+description = "Atomic chess on Monteiro's 8x14 torus, where the explosions meet geometry that wraps."
 difficulty = "medium"
 side_to_move = "white"
 en_passant = false
@@ -22,7 +26,7 @@ extent = 8
 
 [[axis]]
 name = "rank"
-extent = 8
+extent = 14
 
 
 [[piece]]
@@ -61,6 +65,52 @@ resets_draw_clock = true
 
   # En passant: capture-only, landing on the cell a double step passed over and taking the
   # pawn that passed it - a capture at an offset, allowed only onto an "ep" mark.
+  [[piece.move]]
+  vector = [1]
+  pin = ["rank:+1"]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  flip = true
+  captures_at = ["rank:-1"]
+  needs_mark = "ep"
+
+# The backward pawn (Alberto Monteiro's 8x14 boards): the pawn that walks against its colour's
+# usual direction - White's on his 14th rank, Black's on his 9th. Declared exactly as the pawn
+# is, with `backward = true`: its "forward" is the other colour's, so the single step, the
+# double step from its start row, the diagonal capture and en passant are all the pawn's,
+# mirrored along the rank axis. The draw clock resets on its moves, as on the pawn's.
+# It cannot promote on this board (the ranks are glued, so there is no last rank).
+[[piece]]
+name = "backward pawn"
+symbol = "W"
+backward = true
+resets_draw_clock = true
+
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+  capture = "cannot"
+  forward = true
+
+  [[piece.move]]
+  vector = [1]
+  min = 2
+  max = 2
+  mode = "slide"
+  capture = "cannot"
+  forward = true
+  unmoved = true
+  marks = [{ tag = "ep", where = "passed", duration = 1 }]
+
+  [[piece.move]]
+  vector = [1, 1]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  forward = true
+
   [[piece.move]]
   vector = [1]
   pin = ["rank:+1"]
@@ -117,21 +167,18 @@ kind = "periodic"
 axis = "rank"
 kind = "periodic"
 
-# The published toroidal setup (Wikipedia "Cylinder chess" / Wikibooks, Karl Fischer's
-# *Torus Chess on a Standard Board*), shared with the plain torus variant. Atomic rules
-# are then applied on top of it unchanged.
-#
-# NOTE (M26.6): under the atomic rules this setup is not settled - five first moves
-# already decide the game (four explosions beside the black king, one mate in one). See
-# the M26.6 Status entry. It is used because it is the published toroidal array;
-# choosing an atomic-safe array needs a rules decision, not a data tweak.
+# Monteiro's toroidal array, shared with the plain torus variant (W/w is the backward
+# pawn); the atomic rules are applied on top of it unchanged. Four empty ranks on each side
+# of the armies keep the kings away from any capture on move one, which the published 8x8
+# array did not (M26.6 recorded five first moves that decided it).
 [start]
-board = "r1b2b1r/pp4pp/n1pqkp1n/3pp3/3PP3/N1PQKP1N/PP4PP/R1B2B1R"
+board = "WWWWWWWW/8/8/8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
 
 # ---------------------------------------------------------------------------
 # The rules that make it atomic. Three effects in order: the captured piece goes,
 # the capturing piece goes with it, and every non-pawn in the surrounding cells
-# goes too. Pawns are spared, which is what the "affects" filter says.
+# goes too. Pawns are spared - both kinds, the backward pawn included - which is what the
+# "affects" filter says.
 #
 # Nothing declares that blowing up a king wins. It does not need to: the engine
 # already requires a move to leave your own royal piece alive and safe, so a
@@ -155,4 +202,4 @@ when = "on_capture"
   op = "destroy_region"
   at = "move.to"
   radius = 1
-  affects = "(ne (type_at cell) piece:pawn)"
+  affects = "(and (ne (type_at cell) piece:pawn) (ne (type_at cell) piece:backward_pawn))"

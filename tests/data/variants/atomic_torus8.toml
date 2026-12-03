@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# atomic_torus8 - TEST FIXTURE: the pre-M26.7 8x8 atomic_torus (M26.6 array), kept so the tests of the seam,
+# adjacent-copy and move machinery that were written against an 8x8 glued board keep a board
+# of that size. Not shipped. The shipped atomic_torus is Monteiro's 8x14 board (variants/atomic_torus.toml).
+#
+# atomic_torus - the atomic rules on a board with no edges.
+#
+# The point of this variant is that it is not a feature. Nobody wrote code to make
+# explosions work on a torus: the rule says "destroy the cells around this one", the
+# geometry decides which cells those are, and an explosion on the h-file therefore
+# wraps onto the a-file automatically. Rules and geometry are orthogonal, and this
+# file is the test of that claim.
+name = "atomic_torus8"
+description = "Atomic chess on a torus, where the explosions meet geometry that wraps."
+difficulty = "medium"
+side_to_move = "white"
+en_passant = false
+stalemate = "draw"
+halfmove_draw_limit = 100
+orientation_axis = "rank"
+
+[[axis]]
+name = "file"
+extent = 8
+
+[[axis]]
+name = "rank"
+extent = 8
+
+
+[[piece]]
+name = "pawn"
+symbol = "P"
+resets_draw_clock = true
+
+  # A single step forward, which may not capture.
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+  capture = "cannot"
+  forward = true
+
+  # Exactly two steps, sliding (so the intermediate cell must be empty), only
+  # from the home rank, and leaving an en-passant target behind. "min" is what
+  # keeps this from duplicating the single step above.
+  [[piece.move]]
+  vector = [1]
+  min = 2
+  max = 2
+  mode = "slide"
+  capture = "cannot"
+  forward = true
+  unmoved = true
+  marks = [{ tag = "ep", where = "passed", duration = 1 }]
+
+  # The diagonal capture: magnitudes {1,1}, forward, capture-only.
+  [[piece.move]]
+  vector = [1, 1]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  forward = true
+
+  # En passant: capture-only, landing on the cell a double step passed over and taking the
+  # pawn that passed it - a capture at an offset, allowed only onto an "ep" mark.
+  [[piece.move]]
+  vector = [1]
+  pin = ["rank:+1"]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  flip = true
+  captures_at = ["rank:-1"]
+  needs_mark = "ep"
+
+[[piece]]
+name = "knight"
+symbol = "N"
+
+  [[piece.move]]
+  vector = [1, 2]
+  max = 1
+  mode = "leap"
+
+[[piece]]
+name = "bishop"
+symbol = "B"
+
+  [[piece.move]]
+  vector = [1, 1]
+  max = "inf"
+  mode = "slide"
+
+[[piece]]
+name = "rook"
+symbol = "R"
+
+  [[piece.move]]
+  vector = [1]
+  max = "inf"
+  mode = "slide"
+
+[[piece]]
+name = "queen"
+symbol = "Q"
+moves = "queen"
+
+[[piece]]
+name = "king"
+symbol = "K"
+royal = true
+moves = "king"
+
+[[geometry.identify]]
+axis = "file"
+kind = "periodic"
+
+[[geometry.identify]]
+axis = "rank"
+kind = "periodic"
+
+# The published toroidal setup (Wikipedia "Cylinder chess" / Wikibooks, Karl Fischer's
+# *Torus Chess on a Standard Board*), shared with the plain torus variant. Atomic rules
+# are then applied on top of it unchanged.
+#
+# NOTE (M26.6): under the atomic rules this setup is not settled - five first moves
+# already decide the game (four explosions beside the black king, one mate in one). See
+# the M26.6 Status entry. It is used because it is the published toroidal array;
+# choosing an atomic-safe array needs a rules decision, not a data tweak.
+[start]
+board = "r1b2b1r/pp4pp/n1pqkp1n/3pp3/3PP3/N1PQKP1N/PP4PP/R1B2B1R"
+
+# ---------------------------------------------------------------------------
+# The rules that make it atomic. Three effects in order: the captured piece goes,
+# the capturing piece goes with it, and every non-pawn in the surrounding cells
+# goes too. Pawns are spared, which is what the "affects" filter says.
+#
+# Nothing declares that blowing up a king wins. It does not need to: the engine
+# already requires a move to leave your own royal piece alive and safe, so a
+# capture that destroys your own king is simply not a legal move, and one that
+# destroys the enemy's leaves them with no legal moves at all.
+# ---------------------------------------------------------------------------
+
+[[rule]]
+name = "atomic capture"
+when = "on_capture"
+
+  [[rule.effect]]
+  op = "destroy"
+  at = "move.capture_cell"
+
+  [[rule.effect]]
+  op = "destroy"
+  at = "move.to"
+
+  [[rule.effect]]
+  op = "destroy_region"
+  at = "move.to"
+  radius = 1
+  affects = "(ne (type_at cell) piece:pawn)"

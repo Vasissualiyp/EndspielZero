@@ -65,7 +65,7 @@ const SurfaceSeat& nearestSeat(const PlaySurface& s, const view::Vec3& p) {
 TEST_CASE("a flat board is unstretched", "[render][skin]") {
   for (const char* name : {"cylinder", "torus", "mobius", "klein"}) {
     const auto s = stretchAt(name, 0.0f);
-    REQUIRE(s.size() == 64);
+    REQUIRE(s.size() == (std::string(name) == "cylinder" ? 64u : 112u));  // 8x8, else 8x14
     for (const CellStretch& c : s) {
       CHECK_THAT(c.u, WithinAbs(1.0, 1e-4));
       CHECK_THAT(c.v, WithinAbs(1.0, 1e-4));
@@ -97,10 +97,17 @@ TEST_CASE("a formed torus stretches its outer equator far more than its inner on
   }
   CHECK(hi > 1.15f);
   CHECK(lo < 0.5f * hi);
-  // Compression is real elsewhere: the Moebius ribbon trades its ranks for its files.
-  float band = 1e9f;
-  for (const CellStretch& c : stretchAt("mobius", 1.0f)) band = std::min(band, c.v);
-  CHECK(band < 0.9f);
+  // Compression is real elsewhere: the Moebius ribbon trades its ranks for its files. On
+  // Monteiro's board the ribbon's loop is the rank axis (M26.7a), so the *files* are the
+  // axis it compresses, not the ranks.
+  float bandFiles = 1e9f;
+  float bandRanks = 0.0f;
+  for (const CellStretch& c : stretchAt("mobius", 1.0f)) {
+    bandFiles = std::min(bandFiles, c.u);
+    bandRanks = std::max(bandRanks, c.v);
+  }
+  CHECK(bandFiles < 0.9f);
+  CHECK(bandRanks > 1.0f);
 }
 
 TEST_CASE("the stretch is continuous in formed", "[render][skin]") {
@@ -256,9 +263,10 @@ TEST_CASE("each wrap axis closes at its own stage boundary", "[render][skin]") {
   const auto klein = wrapCloseAt(variant("klein"));
   CHECK(klein[0] == view::kKleinRingEnd);
   CHECK(klein[1] == view::kKleinRingEnd);
+  // Monteiro's Moebius board glues the ranks, so its ring closes on the V axis (M26.7a).
   const auto band = wrapCloseAt(variant("mobius"));
-  CHECK(band[0] == 1.0f);
-  CHECK(isNan(band[1]));
+  CHECK(isNan(band[0]));
+  CHECK(band[1] == 1.0f);
   const auto flat = wrapCloseAt(variant("standard"));
   CHECK(isNan(flat[0]));
   CHECK(isNan(flat[1]));

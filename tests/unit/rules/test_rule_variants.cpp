@@ -173,7 +173,8 @@ TEST_CASE("atomic on a torus: rules and geometry compose", "[unit][rules]") {
   // White rook a4 takes a black knight on a5. The black rook on h4 is a neighbour of a4
   // only because the files are glued, so it is inside the blast. Both kings are placed
   // well clear of it - on a torus "clear" means at most four cells away.
-  Game g = gameFrom(v, "8/8/8/n2k4/R6r/8/8/3K4 w - - 0 1");
+  // (Ranks 1-8 of the 8x14 board; the rest is empty.)
+  Game g = gameFrom(v, "8/8/8/8/8/8/8/8/8/n2k4/R6r/8/8/3K4 w - - 0 1");
   const Move* capture = findMove(g, "a4", "a5");
   REQUIRE(capture != nullptr);
   REQUIRE(g.play(*capture).has_value());

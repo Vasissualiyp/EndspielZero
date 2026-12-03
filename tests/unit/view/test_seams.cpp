@@ -34,14 +34,14 @@ bool sameColor(const Rgba& a, const Rgba& b) {
 }  // namespace
 
 TEST_CASE("a plain box has no seams at all", "[unit][view]") {
-  const VariantSpec v = test::loadVariant("standard");
+  const VariantSpec v = test::loadAny("standard");
   const SeamMap m = SeamMap::build(v, ViewConfig::forBoard(v.dims), theme());
   CHECK(m.empty());
 }
 
 TEST_CASE("a cylinder's two edges carry the same ramp in the same direction",
           "[unit][view]") {
-  const VariantSpec v = test::loadVariant("cylinder");
+  const VariantSpec v = test::loadAny("cylinder");
   const SeamMap m = SeamMap::build(v, ViewConfig::forBoard(v.dims), theme());
   REQUIRE_FALSE(m.empty());
 
@@ -67,7 +67,7 @@ TEST_CASE("a cylinder's two edges carry the same ramp in the same direction",
 }
 
 TEST_CASE("a Moebius seam shows its twist as a reversed ramp", "[unit][view]") {
-  const VariantSpec v = test::loadVariant("mobius");
+  const VariantSpec v = test::loadAny("mobius_files");
   const SeamMap m = SeamMap::build(v, ViewConfig::forBoard(v.dims), theme());
   REQUIRE_FALSE(m.empty());
 
@@ -87,7 +87,7 @@ TEST_CASE("a Moebius seam shows its twist as a reversed ramp", "[unit][view]") {
 
   // The distinguishing fact, stated directly: on a cylinder the same rank matches,
   // here it does not.
-  const VariantSpec cyl = test::loadVariant("cylinder");
+  const VariantSpec cyl = test::loadAny("cylinder");
   const SeamMap cm = SeamMap::build(cyl, ViewConfig::forBoard(cyl.dims), theme());
   const SeamFace* mobiusRight = faceOf(m, v.dims.toCell(Coord::of({7, 1})), 0, Side::Max);
   const SeamFace* mobiusLeftSameRank =
@@ -99,7 +99,7 @@ TEST_CASE("a Moebius seam shows its twist as a reversed ramp", "[unit][view]") {
 }
 
 TEST_CASE("a mirror is silver and sends you back to yourself", "[unit][view]") {
-  const VariantSpec v = test::loadVariant("mirrorbox");
+  const VariantSpec v = test::loadAny("mirrorbox");
   const SeamMap m = SeamMap::build(v, ViewConfig::forBoard(v.dims), theme());
   REQUIRE_FALSE(m.empty());
   for (const SeamFace& f : m.faces()) {
@@ -112,7 +112,7 @@ TEST_CASE("a mirror is silver and sends you back to yourself", "[unit][view]") {
 TEST_CASE("the legend names the axis of each glued edge, and hides mirrors",
           "[unit][view]") {
   const auto legendFor = [](const char* name) {
-    const VariantSpec v = test::loadVariant(name);
+    const VariantSpec v = test::loadAny(name);
     const SeamMap m = SeamMap::build(v, ViewConfig::forBoard(v.dims), theme());
     return seamLegend(m, ViewConfig::forBoard(v.dims), v.dims);
   };
@@ -123,12 +123,12 @@ TEST_CASE("the legend names the axis of each glued edge, and hides mirrors",
   const auto cyl = legendFor("cylinder");
   REQUIRE(cyl.size() == 1);
   CHECK(cyl[0].axis == "file");
-  const auto torus = legendFor("torus");
+  const auto torus = legendFor("torus8");
   REQUIRE(torus.size() == 2);
   CHECK(torus[0].axis == "file");
   CHECK(torus[1].axis == "rank");
   // A Moebius band has one glued axis, twist and all; the legend still names it.
-  const auto mob = legendFor("mobius");
+  const auto mob = legendFor("mobius_files");
   REQUIRE(mob.size() == 1);
   CHECK(mob[0].axis == "file");
   // A mirror leads nowhere, so a colour that promised a destination would be a lie.
@@ -136,9 +136,9 @@ TEST_CASE("the legend names the axis of each glued edge, and hides mirrors",
 }
 
 TEST_CASE("seamLegend: each entry names its drawn axis", "[unit][view][seams]") {
-  for (const char* name : {"cylinder", "torus", "klein", "mirrorbox"}) {
+  for (const char* name : {"cylinder", "torus8", "klein8", "mirrorbox"}) {
     CAPTURE(name);
-    const VariantSpec v = test::loadVariant(name);
+    const VariantSpec v = test::loadAny(name);
     const ViewConfig cfg = ViewConfig::forBoard(v.dims);
     const SeamMap m = SeamMap::build(v, cfg, theme());
     const auto legend = seamLegend(m, cfg, v.dims);

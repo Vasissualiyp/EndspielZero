@@ -541,18 +541,18 @@ AttractSequence defaultAttractSequence() {
   // them apart over the beat).
   //
   // `standard` is 18 plies (9 moves) - short on purpose, because a viewer gone by move 20
-  // never sees a shape (M13.9 revision, "the standard game is too long"). Klein fields no
-  // bishop or queen at all (a bishop or queen gives check from almost anywhere once a
-  // surface has no two-colouring), so the opener spends its 18 plies trading exactly
-  // those: both bishop pairs and both queens come off, and nothing else of value does.
-  // Bxh6 gxh6 and Bxa6 bxa6 take a bishop each for a pawn; the black bishop on c8 trades
-  // itself and the queens off on g4/d7; the last black bishop goes on e5 to dxe5. Both
-  // sides keep every rook and knight to the 3-D torus; only pawns drop at the Klein cut,
-  // by `embedOnto`'s ordinary rule for a piece type the target does not declare.
+  // never sees a shape (M13.9 revision, "the standard game is too long"). Bxh6 gxh6 and
+  // Bxa6 bxa6 take a bishop each for a pawn; the black bishop on c8 trades itself and the
+  // queens off on g4/d7; the last black bishop goes on e5 to dxe5.
+  //
+  // M26.7a: the torus and Klein beats are Monteiro's 8x14 boards. The cylinder's 8x8 game is
+  // carried onto ranks 1-8 of the torus, whose ranks 9-14 are empty, so its rooks and bishops
+  // cross the rank seam within a move; the Klein beat then fields every piece type the
+  // torus beat left, and the 3-D torus gets what stands on the first eight ranks.
   //
   // The shape beats' ten-ply lines were found by a search over the engine's own legal
-  // moves (material-safe at two plies, no shuffling, at least one wrapped step across a
-  // seam, at most one capture), so each is quiet, varied and shows the seam. The loop
+  // moves (material-safe at two plies, no shuffling, at least three wrapped steps across a
+  // seam, no capture), so each is quiet, varied and shows the seam. The loop
   // wraps back to `standard`, because every later beat continues the one before it.
   //
   AttractSequence seq;
@@ -569,16 +569,16 @@ AttractSequence defaultAttractSequence() {
                  .continuesPosition = true,
                  .morphSpeed = 0.7f});
   seq.push_back({.variant = "torus",
-                 .moves = {"d1d8", "b8b7", "a1b1", "d7b8", "f1f8", "g8a1", "f8g1", "a1g8",
-                           "h3b4", "b7c7"},
+                 .moves = {"a1c1", "d7b6", "d1d13", "b6h5", "e5e6", "h8h10", "c1g1",
+                           "g8a9", "d13d1", "d6d4"},
                  .formedFrom = view::kTorusRollEnd,
                  .continuesPosition = true,
                  .morphSpeed = 0.25f});
   // Klein hides its far side, so it ghosts and draws flat icon pucks throughout both of
   // its beats (M13.9 revision, Part H), not just the fold-in.
   seq.push_back({.variant = "klein",
-                 .moves = {"d8d3", "g8a7", "g1f1", "b8h2", "f1e2", "h8c8", "b1g7", "c8f7",
-                           "c3b5", "c7c8"},
+                 .moves = {"g1b1", "a8h8", "a2a3", "a9h11", "b1g7", "h11b10", "h3b4",
+                           "h8a8", "g7b1", "h5b6"},
                  .ghostTarget = 0.35f,
                  .formedFrom = view::kKleinRingEnd,
                  .flatPieces = true,
@@ -592,10 +592,10 @@ AttractSequence defaultAttractSequence() {
                  .continuesPosition = true,
                  .morphSpeed = 0.5f});
   seq.push_back({.variant = "torus3d_8x8",
-                 .moves = {"(1,4,0)-(3,5,0)", "(2,7,0)-(1,0,0)", "(6,6,0)-(5,6,0)",
-                           "(0,6,0)-(6,6,1)", "(1,3,0)-(7,2,0)", "(7,1,0)-(7,7,1)",
-                           "(5,6,0)-(5,1,0)", "(7,7,1)-(1,0,1)", "(7,2,0)-(1,2,3)",
-                           "(1,0,0)-(1,7,1)"},
+                 .moves = {"(1,0,0)-(6,0,0)", "(1,7,0)-(1,0,3)", "(1,1,0)-(1,2,0)",
+                           "(0,7,0)-(0,7,2)", "(6,0,0)-(6,7,0)", "(0,7,2)-(0,1,2)",
+                           "(1,3,0)-(7,2,0)", "(0,1,2)-(4,1,2)", "(5,0,0)-(6,0,3)",
+                           "(1,0,3)-(1,7,3)"},
                  .ghostTarget = 0.35f,
                  .formedFrom = 1.0f,
                  .flatPieces = true,

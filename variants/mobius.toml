@@ -1,20 +1,30 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# mobius - the files are glued into a loop with a half-twist.
+# mobius - Alberto Monteiro's chess in a Moebius strip, on his 8x14 board.
 #
-# Crossing the file seam reverses the rank coordinate, so a rook travelling along a
-# rank comes back on the mirrored rank and needs two circuits to return home. The
-# board is non-orientable: it has no consistent notion of which way is "up".
+# After Alberto Monteiro's Chess in a Moebius Strip (chessvariants.com), on his 8x14 board.
+# The RANKS are glued into a loop with a half-twist and the files are not glued: leave the
+# top of the board and you come back at the bottom with the files mirrored - "a11 would join
+# h12, b11 would join g12" in his numbering. A rook riding a file comes home mirrored and needs
+# two circuits to return. The board is non-orientable, but its pawns do not feel it: the
+# twist reverses the FILES, never the rank direction a pawn walks, so "forward" (up, or for
+# the backward pawn down) means the same thing everywhere and no pawn is ever turned round
+# by the seam (tests/unit/movegen/test_backward_pawn.cpp checks it).
 #
-# Pawns are kept, and the twist is their whole story. A pawn's "forward" is carried
-# across the seam like everything else: a pawn that captures across it lands on the
-# mirrored rank facing the other way, and from then on moves, double-steps and promotes
-# like a pawn of the other colour (it is *flipped*; FEN marks it with a trailing ').
-# Cross back and it turns round again. Pushes run along the ranks, which are never
-# glued, so only a diagonal capture across the file seam can flip a pawn.
+# Monteiro puts the twisted junction between his ranks 11 and 12, inside the empty zone; our
+# seam is at the board's edge, so his ranks are renumbered ours = ((his + 2) mod 14) + 1:
+# his 12 is our 1, his 1 is our 4, his 8 is our 11, his 11 is our 14. Each army has two pawn
+# rows (one a backward pawn) around its back rank and four empty ranks separate the armies on
+# both sides, so no file or diagonal is open across a seam at the start.
+#
+# Policies chosen here (docs/plan/M26.7-adjacent-v3.md, M26.7a):
+# - No promotion: the ranks are glued, so there is no last rank (no [promotion] block).
+# - Castling is kept, as Monteiro keeps it: the files are not glued here, so "between the king
+#   and the rook" means what it means on a flat board.
+# - En passant works for both pawn directions.
 
 name = "mobius"
-description = "The files are glued with a half-twist. Ride the board twice and you come home mirrored."
+description = "Alberto Monteiro's 8x14 Moebius strip: the ranks are joined with a half-twist, so a rook rides twice around to come home. Two pawn rows per army, one marching backwards."
 difficulty = "medium"
 side_to_move = "white"
 en_passant = false
@@ -28,15 +38,12 @@ extent = 8
 
 [[axis]]
 name = "rank"
-extent = 8
+extent = 14
 
 [[geometry.identify]]
-axis = "file"
+axis = "rank"
 kind = "periodic"
-flip = ["rank"]
-
-[promotion]
-rank = 7
+flip = ["file"]
 
 # ---------------------------------------------------------------------------
 # Pieces
@@ -46,7 +53,6 @@ rank = 7
 name = "pawn"
 symbol = "P"
 resets_draw_clock = true
-promotes_to = ["knight", "bishop", "rook", "queen"]
 
   # A single step forward, which may not capture.
   [[piece.move]]
@@ -79,6 +85,52 @@ promotes_to = ["knight", "bishop", "rook", "queen"]
 
   # En passant: capture-only, landing on the cell a double step passed over and taking the
   # pawn that passed it - a capture at an offset, allowed only onto an "ep" mark.
+  [[piece.move]]
+  vector = [1]
+  pin = ["rank:+1"]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  flip = true
+  captures_at = ["rank:-1"]
+  needs_mark = "ep"
+
+# The backward pawn (Alberto Monteiro's 8x14 boards): the pawn that walks against its colour's
+# usual direction - White's on his 14th rank, Black's on his 9th. Declared exactly as the pawn
+# is, with `backward = true`: its "forward" is the other colour's, so the single step, the
+# double step from its start row, the diagonal capture and en passant are all the pawn's,
+# mirrored along the rank axis. The draw clock resets on its moves, as on the pawn's.
+# It cannot promote on this board (the ranks are glued, so there is no last rank).
+[[piece]]
+name = "backward pawn"
+symbol = "W"
+backward = true
+resets_draw_clock = true
+
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+  capture = "cannot"
+  forward = true
+
+  [[piece.move]]
+  vector = [1]
+  min = 2
+  max = 2
+  mode = "slide"
+  capture = "cannot"
+  forward = true
+  unmoved = true
+  marks = [{ tag = "ep", where = "passed", duration = 1 }]
+
+  [[piece.move]]
+  vector = [1, 1]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  forward = true
+
   [[piece.move]]
   vector = [1]
   pin = ["rank:+1"]
@@ -127,23 +179,25 @@ symbol = "K"
 royal = true
 moves = "king"
 
-# The opening setup is Zeng's principle rather than his exact diagram (the published
-# diagram is an image we could not read; see docs/plan/M26-adjacent-v2-and-floor-carriage.md
-# section M26.6). Tony Zeng's Möbius chess
-# (sites.math.washington.edu/~txz/pages/misc/chess_variants.html) puts "the rooks where
-# the bishops normally start, and stagger[s] the knights and bishops ... such that all
-# pawns are initially guarded". We keep the rooks on c/f, the king and queen on their
-# usual files, put the bishops on the extreme files (a/h) and the knights on b/g, and
-# keep the pawns on the second rank. The array was chosen by search over the 6
-# assignments of 2 knights + 2 bishops to the four remaining back-rank squares, for
-# each side (36 pairings): every one of them has no non-pawn attacked, no non-pawn
-# capturable on move one and no king exposed through the twisted file seam, so the tie
-# was broken by symmetry and by staying closest to the usual knight files. (No
-# assignment can guard all eight pawns: a2, b2, g2 and h2 each need a *bishop* on b1,
-# a1, h1 and g1 respectively, and there are only two bishops; Zeng's guard condition
-# is therefore not fully attainable under this construction. The knights and bishops do
-# still attack the opposite edge pawns through the seam, which is what his text
-# describes.)
+# Castling, as in standard.toml: the files are not glued, so it is the ordinary move.
 
+[[compound]]
+name = "castle kingside"
+piece = "king"
+vector = [2, 0]
+partner = ["rook"]
+safe = ["from", "path", "to"]
+fen = "K"
+
+[[compound]]
+name = "castle queenside"
+piece = "king"
+vector = [-2, 0]
+partner = ["rook"]
+safe = ["from", "path", "to"]
+fen = "Q"
+
+# The opening setup, in our rank numbering (his renumbered as above), listed from rank 14
+# down: W/w is the backward pawn. The seam joins our rank 14 to our rank 1.
 [start]
-board = "bnrqkrnb/pppppppp/8/8/8/8/PPPPPPPP/BNRQKRNB"
+board = "8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8"

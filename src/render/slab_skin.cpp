@@ -277,7 +277,13 @@ std::array<float, 2> wrapCloseAt(const VariantSpec& v) {
     constexpr float none = std::numeric_limits<float>::quiet_NaN();
     return {none, none};
   }
-  return wrapCloseAt(app::overtureSignature(v).surface);
+  const auto close = wrapCloseAt(app::overtureSignature(v).surface);
+  // The band closes along whichever axis is glued: the ranks on Monteiro's board (M26.7a).
+  if (app::overtureSignature(v).surface == app::SurfaceKind::Band &&
+      app::bandRingAxis(v) == 1) {
+    return {close[1], close[0]};
+  }
+  return close;
 }
 
 bool latchCrossed(float before, float after, float closeAt) noexcept {

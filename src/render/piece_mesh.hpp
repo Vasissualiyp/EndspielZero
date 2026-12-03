@@ -97,6 +97,8 @@ enum class Archetype : std::uint8_t {
   Fillet,    ///< a quarter disc: the rounded corner where a connector bends into a rail
   Disc,      ///< a soft radial decal: the contact shadow under a piece (M18.2). Its
              ///< falloff is baked into its vertices, so no other shape is one
+  Chevron,   ///< backward pawn (M26.7a): the pawn's figure with a collar turned down
+             ///< to a point - the way it walks - so it reads apart from a pawn
   Count
 };
 

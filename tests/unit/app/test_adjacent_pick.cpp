@@ -19,7 +19,7 @@ namespace {
 constexpr float kW = 1600.0f, kH = 900.0f;
 
 std::unique_ptr<Session> open(const char* variantName) {
-  auto s = Session::create(test::loadVariant(variantName));
+  auto s = Session::create(test::loadAny(variantName));
   REQUIRE(s.has_value());
   return std::move(*s);
 }
@@ -73,7 +73,7 @@ TEST_CASE("a pixel on a copy picks the cell it shows", "[unit][app]") {
 }
 
 TEST_CASE("a copy through a twisted seam picks the reflected source", "[unit][app]") {
-  auto s = open("mobius");
+  auto s = open("mobius_files");
   s->setAdjacent(on());
   const auto copies =
       view::adjacentCopies(s->variant(), s->viewConfig(), view::kAdjacentRings);
@@ -133,7 +133,7 @@ TEST_CASE("a variant with no copies picks as ever", "[unit][app]") {
 }
 
 TEST_CASE("hovering a copy marks the source and names the copy", "[unit][app]") {
-  auto s = open("torus");
+  auto s = open("torus8");
   s->setAdjacent(on());
   const CellId c = cell(*s, "b2");
   const auto [x, y] = pixelOf(*s, 1, -1, c);
@@ -154,7 +154,7 @@ TEST_CASE("hovering a copy marks the source and names the copy", "[unit][app]") 
 }
 
 TEST_CASE("a click on a copy selects and moves the source piece", "[unit][app]") {
-  auto s = open("torus");
+  auto s = open("torus8");
   s->setAdjacent(on());
   const CellId b2 = cell(*s, "b2");
   CHECK(s->selected() == kInvalidCell);
@@ -172,7 +172,7 @@ TEST_CASE("a click on a copy selects and moves the source piece", "[unit][app]")
 }
 
 TEST_CASE("the hover script verb names a copy", "[unit][app]") {
-  auto s = open("torus");
+  auto s = open("torus8");
   REQUIRE(s->applyScript("hover b2 copy 1 -1").has_value());
   CHECK(s->snapshot().hover() == cell(*s, "b2"));
   CHECK(s->hoverCopyU() == 1);

@@ -469,12 +469,20 @@ TEST_CASE("the flat sheet lies on its slab whatever the slide (M25.7b)",
       CHECK(formedWorst <= 1e-3f);
     }
     // Off the slab (lab off) a slide still carries the flat sheet along, as it always
-    // has.
+    // has - along the axis the board glues (Monteiro's Moebius board has walled files).
     SurfacePose free = rest;
     free.onSlab = false;
-    free.slideU = 3;
+    if (v.geom.boundaryKind(0, Side::Max) == BoundaryKind::Periodic) {
+      free.slideU = 3;
+    } else {
+      free.slideV = 3;
+    }
     const auto moved = PlaySurface::build(v, free);
-    CHECK(std::abs(moved.seats()[0].centre.x - home.seats()[0].centre.x) > 1.0f);
+    float travel = 0.0f;
+    for (std::size_t i = 0; i < home.seats().size(); ++i)
+      travel = std::max(travel,
+                        view::length(moved.seats()[i].centre - home.seats()[i].centre));
+    CHECK(travel > 1.0f);
   }
 }
 

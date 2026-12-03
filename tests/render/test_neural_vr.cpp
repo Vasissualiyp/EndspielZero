@@ -437,7 +437,10 @@ TEST_CASE("neural vr M25.6: pieces on a shape ride their own cell's carry",
     CHECK(moved.instances[k].center[2] == a.center[2] + offset[cell].z);
     ++pieces;
   }
-  CHECK(pieces == 32);
+  int occupied = 0;
+  for (CellId c = 0; c < s.snapshot().cellCount(); ++c)
+    occupied += s.snapshot().at(c).empty() ? 0 : 1;
+  CHECK(pieces == occupied);
 }
 TEST_CASE("neural vr: opaque lattice tiles draw only their original top face",
           "[render][vr][vrlightmesh]") {

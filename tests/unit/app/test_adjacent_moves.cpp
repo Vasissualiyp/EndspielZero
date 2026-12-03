@@ -22,7 +22,7 @@ namespace {
 constexpr float kW = 1600.0f, kH = 900.0f;
 
 std::unique_ptr<Session> open(const char* variantName) {
-  auto s = Session::create(test::loadVariant(variantName));
+  auto s = Session::create(test::loadAny(variantName));
   REQUIRE(s.has_value());
   return std::move(*s);
 }
@@ -101,15 +101,15 @@ TEST_CASE("a piece's targets are marked on the copies its moves reach (M26.3)",
        std::vector<std::array<int, 2>>{{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}, {5, 0}}},
       // A torus: the rank seam, up into the copy above; the pawns close both other ways
       // round.
-      {"torus", "RP5P/P7/8/8/8/8/8/8 w - - 0 1", {0, 7}, 0, 1,
+      {"torus8", "RP5P/P7/8/8/8/8/8/8 w - - 0 1", {0, 7}, 0, 1,
        std::vector<std::array<int, 2>>{{0, 0}, {0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}}},
       // A Mobius band: the seam reverses the rank, so the targets are the mirrored rank.
-      {"mobius", "8/8/8/8/7R/8/8/8 w - - 0 1", {7, 3}, 1, 0,
+      {"mobius_files", "8/8/8/8/7R/8/8/8 w - - 0 1", {7, 3}, 1, 0,
        std::vector<std::array<int, 2>>{{0, 4}, {1, 4}, {2, 4}, {3, 4}, {4, 4}, {5, 4},
                                        {6, 4}}},
       // A Klein bottle: the seam reverses the file. The knights beside the rook close the
       // file, which would otherwise have a tied way round.
-      {"klein", "2NRN3/8/8/8/8/8/8/8 w - - 0 1", {3, 7}, 0, 1,
+      {"klein8", "2NRN3/8/8/8/8/8/8/8 w - - 0 1", {3, 7}, 0, 1,
        std::vector<std::array<int, 2>>{{4, 0}, {4, 1}, {4, 2}, {4, 3}, {4, 4}, {4, 5},
                                        {4, 6}}},
   };
@@ -130,7 +130,7 @@ TEST_CASE("a piece's targets are marked on the copies its moves reach (M26.3)",
 TEST_CASE("no mark on a copy the move does not reach (M26.3)", "[unit][app]") {
   // A knight in the middle of a torus never leaves the board: not one of its targets is
   // drawn on a copy.
-  auto s = open("torus");
+  auto s = open("torus8");
   REQUIRE(s->loadFen("8/8/8/8/3N4/8/8/8 w - - 0 1").has_value());
   s->setAdjacent(on());
   click(*s, cell(*s, {3, 3}));
@@ -177,7 +177,7 @@ TEST_CASE("the copies' marks are only shown while the copies are (M26.3)", "[uni
 
 TEST_CASE("clicking a marked copy cell plays the move, and it slides into the copy",
           "[unit][app]") {
-  auto s = open("torus");
+  auto s = open("torus8");
   REQUIRE(s->loadFen("R7/P7/8/8/8/8/8/8 w - - 0 1").has_value());
   s->setAnimationSeconds(0.3f);
   s->setAdjacent(on());
@@ -237,7 +237,7 @@ TEST_CASE("clicking a marked copy cell plays the move, and it slides into the co
 }
 
 TEST_CASE("with the copies off a seam move still opens its portal (M26.3)", "[unit][app]") {
-  auto s = open("torus");
+  auto s = open("torus8");
   REQUIRE(s->loadFen("R7/P7/8/8/8/8/8/8 w - - 0 1").has_value());
   s->setAnimationSeconds(0.3f);
   Session::AdjacentView off = on();
@@ -264,7 +264,7 @@ TEST_CASE("every marked copy agrees with the path walk it came from (M26.3)",
   // A queen in the middle of a torus has single-seam routes in every direction. On a
   // torus each seam is a plain translation, so the copy a move ends in is the sum of the
   // faces it left through - counted independently here from the traced path.
-  auto s = open("torus");
+  auto s = open("torus8");
   REQUIRE(s->loadFen("3Q4/8/8/8/8/8/8/8 w - - 0 1").has_value());
   s->setAdjacent(on());
   const CellId queen = cell(*s, {3, 7});

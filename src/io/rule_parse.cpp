@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "io/rule_parse.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <map>
 #include <vector>
@@ -184,8 +185,14 @@ class Parser {
       return Expr::nullary(it->second);
     }
     if (word.starts_with("piece:")) {
-      const std::string name = word.substr(6);
-      const PieceTypeId id = v_.findPiece(name);
+      std::string name = word.substr(6);
+      PieceTypeId id = v_.findPiece(name);
+      if (id == kNoPiece) {
+        // A token has no spaces: `piece:backward_pawn` names the piece "backward pawn".
+        std::string spaced = name;
+        std::replace(spaced.begin(), spaced.end(), '_', ' ');
+        id = v_.findPiece(spaced);
+      }
       if (id == kNoPiece) {
         return fail(ErrorCode::ValidationError, "no piece is called '" + name + "'");
       }
