@@ -200,27 +200,6 @@ float bayer4(vec2 p) {
     return (m[q.y * 4 + q.x] + 0.5) / 16.0;
 }
 
-// The lab/projector hologram's shared light model (M23.4/M24.3). Adjacent copies use
-// exactly this same base, rim and descending scan; only their cell UV ruler and gentle
-// projection noise are added by material 9 below (M26.7b).
-vec3 hologramBase(vec3 colour, vec3 accent, vec3 normal, vec3 viewDir, float height,
-                  float seconds, float jitter, float jitterStep) {
-    vec3 coolKey = normalize(vec3(0.35, 0.6, 0.72));
-    float face = max(dot(normal, coolKey), 0.0);
-    float rim = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0);
-    float lineCoord = height * 28.0;
-    float footprint = fwidth(lineCoord);
-    float lines = 0.5 + 0.5 * cos(lineCoord * 6.2831853);
-    lines = mix(lines, 0.5, smoothstep(0.25, 1.0, footprint));
-    float centre = 1.08 - 1.16 * fract(seconds / 4.0) + jitter * 0.25 * jitterStep;
-    float scan = 1.0 - smoothstep(0.0, 0.055, abs(height - centre));
-    vec3 emission = mix(colour, accent, 0.20);
-    float luminance = dot(colour, vec3(0.2126, 0.7152, 0.0722));
-    vec3 base = mix(colour, vec3(luminance), 0.35);
-    return base * (0.86 + 0.16 * face) * (0.92 + 0.08 * lines) +
-           emission * (0.12 * rim + 0.16 * scan);
-}
-
 struct Light { vec4 posRadius; vec4 colorIntensity; vec4 dirCone; };
 layout(std140, set = 0, binding = 1) uniform LightBlock {
     vec4 header;
@@ -257,6 +236,33 @@ HologramShade hologramLight(vec3 colour, vec3 n, float height, float jitter,
     vec3 base = mix(colour, vec3(luminance), 0.35);
     vec3 rgb = base * (0.86 + 0.16 * face) * (0.92 + 0.08 * lines) +
                emission * (0.12 * rim + 0.16 * scan);
+    return HologramShade(rgb, emission, base, face, lines, scan);
+}
+
+// The same light model with a tunable raster, for the copies (M26.7b review): `raster` is
+// (lines per unit height, scan half width, scan gain, unused) and `lineMix` the (floor,
+// gain) of the shade the lines cut. A copy's cell is seen at play scale, a few dozen pixels
+// tall, where the lab's 28 lines at 8% would alias away, so its raster is coarse and deep.
+// `hologramLight` below keeps its constants literally, so the lab's output stays
+// byte-identical (a uniform in place of a constant moves rounding by one level).
+HologramShade copyHologramLight(vec3 colour, vec3 n, float height, float jitter,
+                                float jitterStep, float seconds, vec4 raster,
+                                vec2 lineMix) {
+    vec3 viewDir = normalize(push.eyePos.xyz - fragWorld);
+    vec3 coolKey = normalize(vec3(0.35, 0.6, 0.72));
+    float face = max(dot(n, coolKey), 0.0);
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+    float lineCoord = height * raster.x;
+    float footprint = fwidth(lineCoord);
+    float lines = 0.5 + 0.5 * cos(lineCoord * 6.2831853);
+    lines = mix(lines, 0.5, smoothstep(0.35, 1.0, footprint));
+    float centre = 1.08 - 1.16 * fract(seconds / 4.0) + jitter * 0.25 * jitterStep;
+    float scan = 1.0 - smoothstep(0.0, raster.y, abs(height - centre));
+    vec3 emission = mix(colour, push.material.rgb, 0.20);
+    float luminance = dot(colour, vec3(0.2126, 0.7152, 0.0722));
+    vec3 base = mix(colour, vec3(luminance), 0.35);
+    vec3 rgb = base * (0.86 + 0.16 * face) * (lineMix.x + lineMix.y * lines) +
+               emission * (0.12 * rim + raster.z * scan);
     return HologramShade(rgb, emission, base, face, lines, scan);
 }
 
@@ -608,13 +614,22 @@ void main() {
         const float localHeight = isPiece ? clamp(fragHeight, 0.0, 1.0)
                                           : clamp(fragPanel.y, 0.0, 1.0);
         const float height = fract(localHeight + seconds * 0.035);
-        const HologramShade holo = hologramLight(fragColor.rgb, n, height, 0.0, 0.0, seconds);
+        // Four raster lines to a cell (a piece: eight to its height), deep, with a wide
+        // scan band: at play scale a cell is ~20-60 px tall and the lab's 28 lines at 8%
+        // fade to a flat fill. Each pixel period stays above two pixels.
+        const vec4 raster = isPiece ? vec4(8.0, 0.10, 0.34, 0.0) : vec4(4.0, 0.12, 0.40, 0.0);
+        const vec2 lineMix = isPiece ? vec2(0.70, 0.30) : vec2(0.66, 0.34);
+        const HologramShade holo = copyHologramLight(fragColor.rgb, n, height, 0.0, 0.0,
+                                                     seconds, raster, lineMix);
         rgb = holo.rgb;
         if (!isPiece) {
             // A fresnel-like cell rim, in cell-local UV rather than a painted plinth.
             const vec2 border = min(fragPanel.xy, vec2(1.0) - fragPanel.xy);
             const float rim = 1.0 - smoothstep(0.025, 0.13, min(border.x, border.y));
-            rgb += fragColor.rgb * (0.32 * rim);
+            rgb += fragColor.rgb * (0.55 * rim);
+            // The raster as light as well as shade: on a dark theme (manifold) a copy's
+            // base is dim, and a shade of it alone would not read at play scale.
+            rgb += fragColor.rgb * (0.40 * holo.lines);
             // A slight chromatic fringe on the raster; never enough to change a cue's hue.
             rgb.r *= 1.0 + 0.035 * holo.lines;
             rgb.b *= 1.0 + 0.035 * (1.0 - holo.lines);

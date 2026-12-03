@@ -2115,10 +2115,9 @@ render::BoardOptions optionsFor(const app::Shell& shell, int seamHighlight = -1)
       wantSurface && session != nullptr && render::hasPlaySurface(session->variant());
   // M22: the tiled view's one rule, which the interface's flat tokens read too.
   o.showAdjacent = view::adjacentDrawn(s.showAdjacent, s.adjacentLeaving, o.surface);
-  // M22.5: the copy under the pointer answers it faintly.
+  // M22.5/M26.7b: a pointer on a copy hovers its source cell on every copy (the session
+  // keeps the copy's step for picking only; the renderer draws no per-copy hover).
   if (o.showAdjacent && session != nullptr) {
-    o.hoverCopyU = session->hoverCopyU();
-    o.hoverCopyV = session->hoverCopyV();
     // M26.3: the selected piece's targets on the copies the routes reach.
     o.adjacentHighlights = session->copyHighlights();
   }

@@ -3841,13 +3841,10 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
                   figure.b + (t.blood.b - figure.b) * 0.65f, figure.a};
       }
       figure = view::tintedPiece(figure, session.snapshot(), cell, false, t);
-      const auto ink = [&](view::Rgba c, float alpha) {
-        c = view::projectedLight(c);
-        c.r *= alpha;
-        c.g *= alpha;
-        c.b *= alpha;
-        c.a = 1.0f;
-        return u32(c, alpha);
+      // ImGui blends with SRC_ALPHA, so the colour stays straight here: premultiplying it
+      // as well would dim a token by I(d)^2 (M26.7b review, round 1).
+      const auto ink = [&](const view::Rgba& c, float alpha) {
+        return u32(view::projectedInk(c, alpha), 1.0f);
       };
       dl->AddCircleFilled(centre, radius, ink(t.pieceToken, a * 0.32f), 24);
       // The fringes stay faint and slightly displaced, while the main rim is the bright

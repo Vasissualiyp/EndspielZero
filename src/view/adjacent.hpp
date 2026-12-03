@@ -129,6 +129,11 @@ inline constexpr float kProjectionEdgeFade = 0.5f;
 /// now supplies the light after the main board's exact cue colour has been resolved.
 [[nodiscard]] Rgba projectedLight(const Rgba& c) noexcept;
 
+/// A flat copy token's ink at strength `alpha`: the colour *straight* (not premultiplied),
+/// with `alpha` as its only opacity. ImGui blends SRC_ALPHA, so what lands on the screen is
+/// `c * alpha` - exactly I(d) once, never I(d)^2 (M26.7b review, round 1).
+[[nodiscard]] Rgba projectedInk(const Rgba& c, float alpha) noexcept;
+
 /// The one rule for where the tiled view is drawn: switched on, and not on the shape (a
 /// shape is already cyclic). The front end and the interface read the same predicate.
 [[nodiscard]] constexpr bool adjacentDrawn(bool showAdjacent, bool surface) noexcept {

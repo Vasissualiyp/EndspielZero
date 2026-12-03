@@ -1118,3 +1118,21 @@ TEST_CASE("the copies of Monteiro's 8x14 boards follow each axis's own extent (M
     }
   }
 }
+
+TEST_CASE("a flat copy token's ink is straight alpha: it dims by I(d), not I(d) squared (M26.7b)",
+          "[unit][view]") {
+  const Rgba c{0.8f, 0.6f, 0.4f, 1.0f};
+  const BoardEdge edge{-4.0f, 4.0f, -4.0f, 4.0f};
+  for (const float d : {0.5f, 3.0f, 7.5f, 10.6f}) {
+    const float strength = projectionStrength(d, edge);
+    const Rgba ink = projectedInk(c, strength);
+    // ImGui blends SRC_ALPHA over the background: the light on a black background is
+    // colour x alpha, which must be the colour scaled by I(d) once.
+    CHECK(ink.a == strength);
+    CHECK(ink.r * ink.a == Catch::Approx(c.r * strength));
+    CHECK(ink.g * ink.a == Catch::Approx(c.g * strength));
+    CHECK(ink.b * ink.a == Catch::Approx(c.b * strength));
+    // The far corner is dim (I ~ 0.07) but not the square of it (~0.005).
+    if (d > 10.0f) CHECK(ink.r * ink.a > 0.04f);
+  }
+}

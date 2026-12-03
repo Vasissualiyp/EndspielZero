@@ -3,6 +3,7 @@
 // the copies the moves actually travel into, a click on such a copy plays the move, and
 // the move is drawn as one slide across the tiled plane - no portal, no cut.
 #include <algorithm>
+#include <set>
 #include <array>
 #include <cmath>
 #include <tuple>
@@ -348,4 +349,31 @@ TEST_CASE("every selected move path step is lit on its own board (M26.7b)",
   CHECK(std::any_of(got.begin(), got.end(), [](const Cue& cue) {
     return std::get<0>(cue) != 0 && !std::get<3>(cue);
   }));
+
+  // Every copy a ray enters has at least one lit cell, capture or not (review round 1).
+  std::set<std::pair<int, int>> litCopies;
+  for (const Cue& cue : got)
+    if (std::get<0>(cue) != 0 || std::get<1>(cue) != 0)
+      litCopies.emplace(std::get<0>(cue), std::get<1>(cue));
+  std::set<std::pair<int, int>> entered;
+  for (const Move& m : s->game().legalMoves()) {
+    if (m.from != queen) continue;
+    const view::MovePath path = view::tracePath(
+        s->variant(), s->game().position(), s->game().position().at(m.from).type,
+        Color::White, m);
+    int su = 0;
+    int sv = 0;
+    for (const view::PathStep& step : path.steps) {
+      if (step.kind != view::StepKind::Portal) continue;
+      const int d = step.faceSide == Side::Max ? 1 : -1;
+      if (step.faceAxis == s->viewConfig().screenAxes[0]) su += d;
+      if (step.faceAxis == s->viewConfig().screenAxes[1]) sv += d;
+      if ((su != 0 || sv != 0) && std::abs(su) <= 1 && std::abs(sv) <= 1)
+        entered.emplace(su, sv);
+    }
+  }
+  REQUIRE(entered.size() >= 2);  // a8 reaches the side and the top copy at least
+  CHECK(std::includes(litCopies.begin(), litCopies.end(), entered.begin(), entered.end()));
+  // The capture through the corner lights a cell on the diagonal copy it lands on too.
+  CHECK(litCopies.count({-1, 1}) == 1);
 }

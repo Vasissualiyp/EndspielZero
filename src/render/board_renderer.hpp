@@ -222,10 +222,6 @@ struct BoardOptions {
   bool showAdjacent{false};
   /// 0..1, the live reveal (M22.4); a pure number, eased by `shapeEase`. 0 draws no copy.
   float adjacentAmount{1.0f};
-  /// M22.5 the copy under the pointer, as its step from the board (0, 0: the board
-  /// itself). Its cell showing the hovered source cell gets a faint lift.
-  std::int8_t hoverCopyU{0};
-  std::int8_t hoverCopyV{0};
   /// M26.3 the selected piece's legal targets that a route reaches on a copy, as
   /// (copy step, source cell). The copy's cell shows the same cue the centre's target
   /// gets, at the copy's own strength; empty with `showLegalMoves` off or the switch off.

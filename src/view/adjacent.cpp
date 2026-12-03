@@ -174,6 +174,11 @@ float projectionMask(const BoardEdge& edge, float x, float y) noexcept {
 
 Rgba projectedLight(const Rgba& c) noexcept { return c; }
 
+Rgba projectedInk(const Rgba& c, float alpha) noexcept {
+  const Rgba lit = projectedLight(c);
+  return {lit.r, lit.g, lit.b, alpha};
+}
+
 float adjacentReveal(float amount, int order) noexcept {
   if (order <= 0) return 1.0f;
   const float delay = kAdjacentStagger * static_cast<float>(order - 1);
