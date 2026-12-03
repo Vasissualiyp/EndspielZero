@@ -33,7 +33,8 @@ Policies we chose where the board has no answer (M26.7a):
 - **En passant** works for both directions: a pawn that double-steps leaves a mark on the
   cell it passed, and an enemy pawn beside it, walking the other way, may take it.
 - "A move must change the position": our rays end on orbit closure, so a lap is never
-  offered as a null move.
+  offered as a null move. This is our choice, not the published rule: Wikipedia's toroidal
+  chess text says "bishops can make null moves in toroidal chess"; we do not allow them.
 
 **Rules:** EndspielZero's own torus policies on Monteiro's array. Perft: see the golden
 table in `tests/golden/test_shipped_variants.cpp`.
