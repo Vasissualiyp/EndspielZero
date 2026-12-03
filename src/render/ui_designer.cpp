@@ -933,10 +933,9 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
   const bool oriented = orientAxis >= 0;
   for (const char* name :
        {"rook", "bishop", "knight", "queen", "king", "unicorn", "step", "forward step",
-        "forward capture", "pawn", "backward pawn"}) {
+        "forward capture", "pawn"}) {
     const std::string n = name;
-    const bool needsForward = n == "forward step" || n == "forward capture" || n == "pawn" ||
-                              n == "backward pawn";
+    const bool needsForward = n == "forward step" || n == "forward capture" || n == "pawn";
     if (add(name, px(8.0f * static_cast<float>(n.size()) + 24.0f), !needsForward || oriented)) {
       addBundle(name);
     }

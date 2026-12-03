@@ -3,6 +3,7 @@
 // central cell it shows, so the player can reach across a seam; with the switch off, or
 // with copies ignored, the same pixel is nothing.
 #include <algorithm>
+#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -183,4 +184,42 @@ TEST_CASE("the hover script verb names a copy", "[unit][app]") {
   CHECK(s->hoverCopyU() == 0);
   CHECK_FALSE(s->applyScript("hover b2 copy 9 0").has_value());
   CHECK_FALSE(s->applyScript("hover b2 sideways").has_value());
+}
+
+TEST_CASE("a pixel on a copy of a shipped 8x14 board picks the cell it shows",
+          "[unit][app]") {
+  // M26.7a review: every pick test above ran on 8x8 fixtures, where a square-board
+  // assumption (the copy offset is the same along both axes) would hide. Here the offsets
+  // are 8 one way and 14 the other.
+  for (const char* name : {"torus", "mobius", "klein"}) {
+    auto s = open(name);
+    REQUIRE(s->variant().dims.extent(0) == 8);
+    REQUIRE(s->variant().dims.extent(1) == 14);
+    s->setAdjacent(on());
+    const auto copies =
+        view::adjacentCopies(s->variant(), s->viewConfig(), view::kAdjacentRings);
+    REQUIRE_FALSE(copies.empty());
+    int above = 0, beside = 0, checked = 0;
+    for (const auto& copy : copies) {
+      if (copy.order == 0) continue;
+      if (copy.stepV != 0) ++above;
+      if (copy.stepU != 0) ++beside;
+      for (const char* cellName : {"a1", "d7", "h14", "c10"}) {
+        const CellId local = cell(*s, cellName);
+        const CellId source = view::sourceCell(copy, local, s->variant());
+        const auto [x, y] = pixelOf(*s, copy.stepU, copy.stepV, local);
+        INFO(name << " copy " << int(copy.stepU) << "," << int(copy.stepV) << " " << cellName);
+        CHECK(s->pickPixel(x, y, kW, kH) == source);
+        ++checked;
+      }
+    }
+    // The centre board, and at least one copy past each axis.
+    const CellId d7 = cell(*s, "d7");
+    const auto [cx, cy] = pixelOf(*s, 0, 0, d7);
+    CHECK(s->pickPixel(cx, cy, kW, kH) == d7);
+    CHECK(above > 0);
+    // The Moebius board's files are walls, so it has copies above and below only.
+    CHECK((beside > 0) == (std::string_view(name) != "mobius"));
+    CHECK(checked > 0);
+  }
 }

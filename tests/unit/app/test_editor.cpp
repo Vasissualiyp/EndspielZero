@@ -337,7 +337,10 @@ TEST_CASE("every piece in every shipped variant can be built from the palette", 
     for (const std::string& piece : editor->pieceNames()) {
       INFO(name << " / " << piece);
       const PieceTypeDef& want = shipped.pieces[shipped.findPiece(piece)];
-      auto bundle = app::Editor::bundleAtoms(piece, axes, orient);
+      // The backward pawn has the pawn's atoms; it is told apart by its `backward` flag, not
+      // by a bundle of its own.
+      auto bundle =
+          app::Editor::bundleAtoms(piece == "backward pawn" ? "pawn" : piece, axes, orient);
       // A pawn with no double step (cube5, the 4-D boards, t6) is the push and the capture.
       if (piece == "pawn" && want.atoms.size() == 2) {
         bundle = app::Editor::bundleAtoms("forward step", axes, orient);

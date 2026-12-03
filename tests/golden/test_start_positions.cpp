@@ -84,6 +84,11 @@ TEST_CASE("torus starts from Monteiro's 8x14 array", "[golden][variants]") {
   for (const Move& m : g.legalMoves()) CHECK(m.from != m.to);
 }
 
+TEST_CASE("cylinder's standard start is settled across its file seam", "[golden][variants]") {
+  // The spec asks for every glued variant; the 3-D ones are out of scope for that sentence.
+  checkSettledStart(test::loadVariant("cylinder"));
+}
+
 TEST_CASE("atomic_torus uses the same array, and the blast spares both pawns",
           "[golden][variants]") {
   const VariantSpec v = test::loadVariant("atomic_torus");

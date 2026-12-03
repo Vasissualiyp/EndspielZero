@@ -176,10 +176,11 @@ std::vector<MoveAtom> Editor::bundleAtoms(std::string_view bundle, std::size_t b
     out.push_back(atom({1}, 1, MoveMode::Leap, CapturePolicy::Cannot, true));
   } else if (bundle == "forward capture" && orientAxis >= 0) {
     out.push_back(atom({1, 1}, 1, MoveMode::Leap, CapturePolicy::Must, true));
-  } else if ((bundle == "pawn" || bundle == "backward pawn") && orientAxis >= 0) {
+  } else if (bundle == "pawn" && orientAxis >= 0) {
     // The canonical rows: the push, the double step while unmoved (which leaves an "ep"
     // mark for one ply), the diagonal capture, and en passant. This *is* the shipped pawn -
-    // and the backward pawn's atoms, which differ only in the piece's `backward` flag.
+    // and the backward pawn's atoms too; that piece differs only in its `backward` flag,
+    // which is the editor's checkbox, so there is no separate bundle to leave it unset.
     out.push_back(atom({1}, 1, MoveMode::Leap, CapturePolicy::Cannot, true));
     MoveAtom twice = atom({1}, 2, MoveMode::Slide, CapturePolicy::Cannot, true);
     twice.minK = 2;

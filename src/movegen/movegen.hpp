@@ -152,10 +152,11 @@ class MoveGen {
   }
 
   const VariantSpec* v_;
-  /// True if any piece type hops, or is a backward piece (see MoveGen::MoveGen). Hoppers cannot be detected by the reverse walk
-  /// (their threat depends on a hurdle), so such a variant uses the forward scan
-  /// for the whole query rather than per atom.
-  bool hasHoppers_{false};
+  /// True if the reverse walk cannot answer an attack query: some piece type hops (its
+  /// threat depends on a hurdle) or is a backward piece (the walk indexes direction spans
+  /// by the attacker's colour). Such a variant uses the forward scan for the whole query
+  /// rather than per atom.
+  bool forwardScanOnly_{false};
   /// Hard bound on one ray's length, used for unlimited sliders. An orbit can be
   /// longer than the board has cells - a rook on a Moebius band needs two circuits
   /// to come home - so this is generous; blockers stop almost every real ray first.

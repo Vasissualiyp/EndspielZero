@@ -616,16 +616,18 @@ void buildArchetype(MeshLibrary& m, Archetype which, std::int32_t base) {
       addShadowDisc(m, base);
       return;
 
-    case Archetype::Chevron: {  // backward pawn: the pawn's figure, collar turned down
+    case Archetype::Chevron: {  // backward pawn: an inverted pawn
       const float h = 0.62f;
       addFoot(m, base, h);
-      addCone(m, base, 0.14f, 0.34f, 0.20f, 0.17f, h, false);
-      // The pawn's flat collar is replaced by a skirt that flares *down* and ends in a
-      // point (a cone with its apex at the bottom): the chevron that gives the piece its
-      // direction. It is wider than the pawn's collar so the silhouette differs too.
-      addCone(m, base, 0.34f, 0.40f, 0.17f, 0.30f, h, false);
-      addCone(m, base, 0.40f, 0.52f, 0.30f, 0.17f, h, false);
-      addCone(m, base, 0.52f, 0.62f, 0.15f, 0.02f, h, true);
+      // The pawn swells to a rounded head and ends in a point; this is its opposite - a
+      // slim stem that flares *up* into a wide flat-topped cup, with only a button on it.
+      // The mesh is radially symmetric, so it cannot point its way; its silhouette has to
+      // differ from the pawn's instead (the review of M26.7a: a pawn's collar and a
+      // bulge were the same figure at a glance).
+      addCone(m, base, 0.14f, 0.28f, 0.09f, 0.09f, h, false);
+      addCone(m, base, 0.28f, 0.50f, 0.09f, 0.33f, h, false);
+      addCone(m, base, 0.50f, 0.52f, 0.33f, 0.33f, h, true);
+      addCone(m, base, 0.52f, 0.62f, 0.12f, 0.10f, h, true);
       return;
     }
 

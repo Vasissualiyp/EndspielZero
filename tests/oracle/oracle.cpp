@@ -162,8 +162,11 @@ std::vector<Move> pseudoLegal(const Position& p) {
     const Piece piece = p.at(from);
     if (piece.empty() || piece.colorOf() != side) continue;
     const Coord fromCoord = v.dims.toCoord(from);
-    // A flipped piece walks the other colour's forward directions.
-    const Color orient = orientationOf(v, piece);
+    // A flipped piece walks the other colour's forward directions, and so does a backward
+    // pawn. Written out here, not taken from `orientationOf`, so a wrong rule in the
+    // engine's own helper cannot be wrong in the oracle too.
+    const Color orient =
+        (piece.flipped() != v.pieces[piece.type].backward) ? opponent(side) : side;
 
     for (const MoveAtom& atom : v.pieces[piece.type].atoms) {
       const auto atomIdx =
@@ -396,7 +399,8 @@ bool isAttacked(const Position& p, CellId target, Color by) {
     const Piece piece = tmp.at(from);
     if (piece.empty() || piece.colorOf() != by) continue;
     const Coord fromCoord = v.dims.toCoord(from);
-    const Color orient = orientationOf(v, piece);
+    const Color orient =
+        (piece.flipped() != v.pieces[piece.type].backward) ? opponent(by) : by;
     for (const MoveAtom& atom : v.pieces[piece.type].atoms) {
       if (atom.capture == CapturePolicy::Cannot) continue;
       if (!atom.captureAt.empty()) continue;  // takes the piece beside where it lands

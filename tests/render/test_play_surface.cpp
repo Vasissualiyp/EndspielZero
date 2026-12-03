@@ -209,6 +209,8 @@ TEST_CASE("the surface closes the seams the variant declares", "[render]") {
     bool fileFlipsRank{false};  ///< crossing the file seam reverses the rank
     bool rankGlued{false};      ///< the ranks are glued too (torus, mobius, klein)
     bool rankFlipsFile{false};  ///< crossing the rank seam reverses the file (M26.7a)
+    float fileBound{1.1f};      ///< seam step / widest interior step along the files
+    float rankBound{1.1f};      ///< the same along the ranks
   };
   // M26.7a: Monteiro's Moebius board glues the RANKS with a file flip and leaves the files
   // as walls; the Klein bottle is that board with the files glued straight as well.
@@ -241,18 +243,15 @@ TEST_CASE("the surface closes the seams the variant declares", "[render]") {
       for (int r = 0; r < nz; ++r) {
         const SurfaceSeat& a = seatAt(s, v, 0, r);
         const SurfaceSeat& b = seatAt(s, v, nx - 1, c.fileFlipsRank ? nz - 1 - r : r);
-        CAPTURE(r, widestU);
-        CHECK(dist(a.centre, b.centre) < 1.75f * widestU);
+        CAPTURE(r, widestU, dist(a.centre, b.centre) / widestU);
+        CHECK(dist(a.centre, b.centre) < c.fileBound * widestU);
       }
     if (!c.rankGlued) continue;
     for (int f = 0; f < nx; ++f) {
       const SurfaceSeat& a = seatAt(s, v, f, 0);
       const SurfaceSeat& b = seatAt(s, v, c.rankFlipsFile ? nx - 1 - f : f, nz - 1);
-      CAPTURE(f, widestV);
-      // A non-square board puts the seam's own cells on a different part of a non-uniform
-      // cross-section than the interior pairs, so the widest *interior* step is not a
-      // tight bound on it; a wrong partner still lands half a board away (>> 1.75x).
-      CHECK(dist(a.centre, b.centre) < 1.75f * widestV);
+      CAPTURE(f, widestV, dist(a.centre, b.centre) / widestV);
+      CHECK(dist(a.centre, b.centre) < c.rankBound * widestV);
     }
   }
 }
@@ -1731,6 +1730,10 @@ TEST_CASE("the Klein gluing seams are ordinary cell steps, not gaps", "[render]"
       const float seam =
           dist(seatAt(s, v, f, nz - 1).centre, seatAt(s, v, nx - 1 - f, 0).centre);
       CAPTURE(slide, f, seam, widestV);
+      // The 8x14 Klein's rank seam is the one place that needed more than 1.25: measured
+      // at these slides the worst seam step is 3.07 against a widest interior step of
+      // 1.85 (1.66x), because the seam's cells sit on the fat part of the swept
+      // cross-section no interior pair samples. A wrong partner is half a board away.
       CHECK(seam < 1.75f * widestV);
       CHECK(seam > 0.4f * widestV);
     }
@@ -1738,7 +1741,7 @@ TEST_CASE("the Klein gluing seams are ordinary cell steps, not gaps", "[render]"
     for (int r = 0; r < nz; ++r) {
       const float seam = dist(seatAt(s, v, nx - 1, r).centre, seatAt(s, v, 0, r).centre);
       CAPTURE(slide, r, seam, widestU);
-      CHECK(seam < 1.75f * widestU);
+      CHECK(seam < 1.25f * widestU);
       CHECK(seam > 0.4f * widestU);
     }
   }

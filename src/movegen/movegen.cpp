@@ -21,11 +21,11 @@ Occupant classify(const Position& p, CellId c, Color side) {
 MoveGen::MoveGen(const VariantSpec& v) : v_(&v) {
   for (std::size_t i = 1; i < v.pieces.size(); ++i) {
     for (const MoveAtom& a : v.pieces[i].atoms) {
-      if (a.mode == MoveMode::Hop) hasHoppers_ = true;
+      if (a.mode == MoveMode::Hop) forwardScanOnly_ = true;
     }
     // The reverse walk indexes direction spans by the attacker's colour; a backward piece
     // uses the other colour's, so the whole query takes the forward scan too.
-    if (v.pieces[i].backward) hasHoppers_ = true;
+    if (v.pieces[i].backward) forwardScanOnly_ = true;
   }
   // Only a board with glued or reflecting faces can send a ray back through a
   // cell it has already crossed, so an ordinary box pays nothing for this.
@@ -461,7 +461,7 @@ bool MoveGen::isAttacked(const Position& p, CellId target, Color by) const {
   // A hopper's threat depends on a hurdle between it and the target, and a glued
   // board can make the backward walk a non-inverse of the forward one; either way
   // the scan is the only correct answer.
-  if (hasHoppers_ || !v_->geom.isBox()) return isAttackedByForwardScan(p, target, by);
+  if (forwardScanOnly_ || !v_->geom.isBox()) return isAttackedByForwardScan(p, target, by);
 
   // No piece is ever flipped here: only a board with an orientation-reversing face can
   // flip one (PieceTypeDef::reorients), and such a board is never a box.

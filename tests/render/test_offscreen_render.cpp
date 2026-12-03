@@ -1956,6 +1956,59 @@ TEST_CASE("pieces get a shape from how they move", "[render]") {
   REQUIRE(archetypeFor(custom) == Archetype::Tower);
 }
 
+// M26.7a review fix 1: the backward pawn's mesh is radially symmetric, so nothing in it can
+// "point its way" - the silhouette itself has to differ from a pawn's, or the two read as
+// one piece. The mesh is rasterised side-on (x against z) into a mask, the way the eye sees
+// a figure in front of the camera, and the two masks must differ by a wide margin.
+TEST_CASE("the backward pawn's silhouette is not a pawn's", "[render]") {
+  const MeshLibrary lib = MeshLibrary::build();
+  constexpr int kW = 64, kH = 96;
+  const auto mask = [&](Archetype which) {
+    std::vector<bool> m(static_cast<std::size_t>(kW * kH), false);
+    const MeshRange& r = lib.ranges[static_cast<std::size_t>(which)];
+    const auto vert = [&](std::uint32_t k) -> const MeshVertex& {
+      return lib.vertices[static_cast<std::size_t>(r.vertexOffset) +
+                          lib.indices[r.firstIndex + k]];
+    };
+    for (std::uint32_t k = 0; k + 2 < r.indexCount; k += 3) {
+      // Sample the triangle densely: its edges, which for a swept figure bound the mask.
+      for (int a = 0; a <= 24; ++a) {
+        for (int b = 0; a + b <= 24; ++b) {
+          const float u = static_cast<float>(a) / 24.0f, v = static_cast<float>(b) / 24.0f,
+                      w = 1.0f - u - v;
+          const float x = u * vert(k).pos[0] + v * vert(k + 1).pos[0] + w * vert(k + 2).pos[0];
+          const float z = u * vert(k).pos[2] + v * vert(k + 1).pos[2] + w * vert(k + 2).pos[2];
+          const int px = static_cast<int>((x + 0.5f) * kW);
+          const int pz = static_cast<int>(z * 128.0f);  // 128 px per local unit of height
+          if (px >= 0 && px < kW && pz >= 0 && pz < kH) m[static_cast<std::size_t>(pz * kW + px)] = true;
+        }
+      }
+    }
+    return m;
+  };
+  const auto pawn = mask(Archetype::Dome);
+  const auto back = mask(Archetype::Chevron);
+  int both = 0, either = 0;
+  for (std::size_t i = 0; i < pawn.size(); ++i) {
+    both += (pawn[i] && back[i]) ? 1 : 0;
+    either += (pawn[i] || back[i]) ? 1 : 0;
+  }
+  REQUIRE(either > 0);
+  const float iou = static_cast<float>(both) / static_cast<float>(either);
+  CAPTURE(iou);
+  // The old chevron (a bulge and the pawn's own point) scored about 0.9 here.
+  CHECK(iou < 0.75f);
+
+  // The width above the stem: the pawn narrows to its point, the backward pawn's head is
+  // its widest part, a cup, so at 0.5 of the height it is at least half as wide again.
+  const auto widthAt = [&](const std::vector<bool>& m, int row) {
+    int w = 0;
+    for (int x = 0; x < kW; ++x) w += m[static_cast<std::size_t>(row * kW + x)] ? 1 : 0;
+    return w;
+  };
+  CHECK(widthAt(back, 62) >= widthAt(pawn, 62) * 3 / 2);
+}
+
 TEST_CASE("every archetype produces a usable mesh", "[render]") {
   const MeshLibrary lib = MeshLibrary::build();
   REQUIRE_FALSE(lib.vertices.empty());
