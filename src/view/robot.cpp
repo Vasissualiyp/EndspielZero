@@ -19,7 +19,7 @@ constexpr double kLateralMax = 0.28;
 /// under 0.7 m. The wrist moves from here to the slab's grip along a straight line in the
 /// unfold's second; the empty hand is not a load, so M25.3b's caps bind it only once the
 /// jaws have closed (the tests hold it to 1.35 m/s before that).
-constexpr double kDockWristFwd = 0.27, kDockWristLeft = 0.08, kDockWristUp = 0.57;
+constexpr double kDockWristFwd = 0.27, kDockWristLeft = 0.08, kDockWristUp = 0.60;
 
 double sm(double x) noexcept {
   x = std::clamp(x, 0.0, 1.0);
@@ -162,10 +162,11 @@ float bracketReach(float pathTime, bool tracked) noexcept {
 }
 
 Bracket bracketOf(const RobotPose& robot, const SlabPose& slab, const Vec3& tab, int index,
-                  int count, float metre) noexcept {
+                  int count, float metre, const BracketHold& hold) noexcept {
   Bracket b;
   b.root = bracketRoot(robot, index, count, metre);
-  b.reach = bracketReach(slab.pathTime, slab.tracked);
+  const float support = std::clamp(hold.support, 0.0f, 1.0f);
+  b.reach = bracketReach(slab.pathTime, slab.tracked) * support;
   // Low under the gripper to a point behind the handle (along the slab's own +y), up there to
   // the handle's height, then in to the handle: it never climbs through a slab. The rod runs
   // along this route as it reaches (its tip is the point `reach` of the way along it), so a
@@ -184,6 +185,18 @@ Bracket bracketOf(const RobotPose& robot, const SlabPose& slab, const Vec3& tab,
   float run[4];
   float total = 0;
   for (int i = 0; i < 4; ++i) total += run[i] = view::length(route[static_cast<std::size_t>(i) + 1] - route[static_cast<std::size_t>(i)]);
+  // A route beyond the head's telescope is carried by a floor stand: the rod retracts as the
+  // route grows through the taper and the stand rises in its place. Only a slab that is out of
+  // the rack has one (a slab in its bay is reached into, never stood).
+  const bool standable = hold.floorZ > -1e8f && (slab.tracked || slab.pathTime >= kBracketReachEnd);
+  const float taper =
+      standable ? F(sm((D(total) / D(metre) - D(kBracketTaperMetres)) /
+                       D(kBracketMaxMetres - kBracketTaperMetres)))
+                : 0.0f;
+  b.reach *= 1.0f - taper;
+  b.stand = taper * support;
+  b.climb = h;
+  b.post = standable ? h + (Vec3{h.x, h.y, hold.floorZ} - h) * b.stand : h;
   float at = std::min(b.reach, 1.0f) * total;
   b.length = at;
   std::array<Vec3, 4> point{b.root, b.root, b.root, b.root};  // out, foot, head, tip

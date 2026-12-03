@@ -963,10 +963,8 @@ front of the rack slabs' faces while reaching; relayout brackets are hard to see
   outermost, alternating sides) so a stack's climbs run side by side instead of through one another. The length
   cap is `view::kBracketMaxMetres` = **1.6 m** (route length, a three-section telescope), asserted every frame of
   every physical variant's deploy/stow (longest **1.02 m**, hyper4_8x8), every relayout frame of standard/cube5/hyper4/hyper4_8x8
-  (layouts of up to 8 slabs; longest **1.58 m**, cube5 stack -> row) and each relayout's end layout. The review's
-  "<= 0.8 m" example was not reached: a row of five slabs is 2.6 m wide and one head cannot hold it within 0.8 m
-  without redesigning the relayout (moving the head); this is the honest remaining gap. "Relayouts move the brackets"
-  means the brackets stay attached to the slabs the relayout moves, not that the head plans the motion.
+  (layouts of up to 8 slabs; longest **1.58 m**, cube5 stack -> row) and each relayout's end layout. (SUPERSEDED by
+  round 2 below: the cap is now 0.85 m, a relayout is staged by the head, and far slabs stand on floor stands.)
 - *Clearance (review 5).* `test_lab_rig.cpp` `joint()`: a bracket may touch only its own slab's Tab/Back and the
   robot's Gripper (bracket-vs-bracket boxes are exempt only because the AABB of a diagonal rod overlaps without touching;
   their true distance is tested on the rods). New case "a bracket never passes through a slab parked in its bay or hung on
@@ -992,3 +990,47 @@ front of the rack slabs' faces while reaching; relayout brackets are hard to see
   coming out), `hbehind` (hyper4_8x8 from below: group 0 held by vertical rods, group 1 by long low rods), `relayout-close` (cube5 stack
   -> row: thin rods run to the far slabs, long but within the cap). I did not take a separate hyper4_8x8 stow close-up.
 - Gates: `tools/precommit.sh` printed `precommit: OK`; `[render],[app],[view]`: **868 cases / 20,564,313 assertions pass**; `ctest -L gui`: **63/63 passed** (679 s, serial).
+**Review fixes (round 2), 2026-12-03.** The orchestrator decided review 1 (stage the relayout slab by slab, the robot rolling,
+the head within its telescope; longer head / second support / long rods rejected). Built:
+- *Review 1: a staged relayout.* For a physical rig (both layouts <= the rack's 8 slabs, jaws' old and new slab both carried) `relayoutOf`
+  plans `Relayout::steps` (`stageRelayout`, `lab_rig.cpp`): the head carries ONE slab at a time (`Carry`: that slab's own
+  `slabRelayout`), then travels empty (`Travel`, the same velocity profile, `view::relayoutEase`) to the next slab's start, and
+  ends holding the new primary. `relayoutFrame` gives each slab its own window (`startAt`), and `stageHead` puts a virtual
+  slab pose in `RigLayout::head` (`held`, `pose`; `headOf`): `rigRobots`, `appendRig` and `bridgeFeeds` build the robot from
+  it, so every carried slab's pose IS the grip's (a rigid offset from the bracket root, the robot rolling behind it) and the
+  jaws' yoke is on the held slab only. Order: a slab with a clear landing first, nearest the hand; one with another over it slides
+  out flat (lift 0) and never rises, so a stack is cleared bottom-up and each slab sinks toward the plane the one below left.
+  The lift is also limited to what the arm reaches (a stack's top slab does not lift). cube5 stack -> row: 6 carries/travels,
+  **37 s** (was 4.8 s); hyper4 and hyper4_8x8 relayouts (16 / 32 slabs, VR, no machine) and a relayout with an arriving or leaving
+  jaws' slab stay concurrent as before. Deviation (smallest choice, recorded): arrivals and leaving slabs of a staged relayout still
+  fly their own rack paths concurrently.
+- *The rod range.* `kBracketMaxMetres` is **0.85 m** (was 1.6): the rod stows along the 0.98 m two-link arm less the palm's 0.12 m
+  (0.86 m, taken as 0.85). It is not 0.8 because the rods that reach into the rack for hyper4_8x8's far bays measure 0.83 m, a fact of
+  the rack. A slab whose route is longer than `kBracketTaperMetres` (0.70) stands on a floor **post** instead (`Bracket::stand`,
+  `post`, `climb`): the rod retracts and the post telescopes down from the handle's height to the floor as the route grows through
+  0.70 .. 0.85 (they sum to 1, so the handle is always held; `Bracket::held()`), only for a slab out of the rack. At rest hyper4_8x8
+  (1.02 m) and the cube5 row (1.5 m) use posts for their far slabs; `RigLayout::support` hands a slab over to and from the jaws
+  (0.3 s ramps). `bracketSlots` now ranks every slab (the jaws' too) so a clip does not move when the jaws change hands.
+  Asserted every frame: rod length <= 0.85 m (cube5, 0.709 m measured), one slab moves at a time, the hand's grip stays under the caps
+  (0.350 m/s, 0.85 m/s^2), every slab is held by rod or post, the arm reaches every staged frame, and no two slabs ever overlap
+  (0.0000 m over 732 frames).
+- *Arm reach (a necessary side change).* A stack's top slab hangs at a grip height of 1.53 m, beyond a 0.45 m shoulder's reach. The shoulder is
+  now 0.48 m (`kRobotShoulderZ`) and the docked wrist 0.60 m (`kDockWristUp`); docked height 0.653 m (limit 0.7).
+- *Klein STOW grip caps* (the orchestrator's earlier decision): `SlabPathSpec::tiltEnd` stretches a deep slab's tilt; no cap loosened.
+- *Review 2 (clearance and plane on relayouts).* The rod-vs-slab sweep runs on every 0.1 s relayout frame and each `rc.to` at Rest
+  (posts included): **0.0000 m** for every physical layout (standard, cube5); the 16/32-slab VR layouts (no machine) clip 9.2 mm, reported only.
+- *Review 3 (known interpenetrations), partly.* The `!reaching` / `groups.size() == 1` exemptions are gone from the deploy/stow rod-vs-rod
+  check for slabs at rest: with posts, hyper4_8x8's rods stay >= 25 mm apart (closest 0.0250 m, all layouts). **Not fixed:** in flight
+  (a slab's handle passing another's) and while reaching into the rack, rods of different slabs cross for moments (cube5 about 160 pairs of
+  samples per deploy, hyper4_8x8 about 720; closest 0.0000 m) and a rod's centreline clips a neighbour slab by up to **9.2 mm** (a slab's half
+  thickness, a few frames at tilt time). I tried horizontal lane axes and a per-clip tier behind the handle: it halved the crossings
+  but not removed them and lengthened the reaching rods past the range, so it was reverted. In-flight slabs are now swept (bound 9.5 mm);
+  rod-vs-rod in flight is reported, not asserted. A real fix needs a per-slab route planner (next slice).
+- *Review 4 (sheets).* `out/m26.5b-fix2/` (not listed): `cube5-relayout` (stack -> row, 12 frames: the stack taken apart slab by slab,
+  the robot rolling, slabs set down on posts), `hyper4_8x8-deploy-game` and `-stow-game`, `cube5-deploy-library` / `-stow-library`
+  (the library station is a static camera and shows only the rack: little). I looked at every sheet.
+- *Review 5 (lab-off).* Ten lab-off captures (standard, torus, klein flat and geometry views, cube5, hyper4, the menu) are byte-identical (`cmp`) to a build of HEAD 9a88643. Against `8f9618a~1` (d080e87) the shape views differ, because M26 sections 6-7 changed them after it; the standard, cube5, hyper4 and menu views match there too.
+- *Review 6 (nit):* `bracketSlots`' comment is finished.
+- Tests: new/changed `[bracket]` cases: "a relayout is staged ...", "a staged relayout never puts two slabs through each other ...",
+  "a bracket never passes through a slab ... and no two brackets touch", "a relayout's brackets never pass through a slab ...",
+  and the unit case "a route beyond the head's telescope is carried by a floor stand ...".

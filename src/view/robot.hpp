@@ -23,7 +23,7 @@ inline constexpr float kRobotChassisTop = 0.17f;
 inline constexpr float kRobotWheelAxleX = 0.21f;  ///< wheel axles at +-this along the heading
 inline constexpr float kRobotWheelTrack = 0.215f;   ///< wheel centre planes at +-this sideways
 inline constexpr float kRobotTurretX = 0.17f;       ///< the turret axis, along the heading (forward)
-inline constexpr float kRobotShoulderZ = 0.45f;     ///< the shoulder axis above the floor
+inline constexpr float kRobotShoulderZ = 0.48f;     ///< the shoulder axis above the floor (M26.5b round 2: 0.45 -> 0.48, so the head reaches a stack's top slab)
 inline constexpr float kRobotUpperArm = 0.50f;
 inline constexpr float kRobotForearm = 0.48f;
 /// The wrist ball is this far from the grip point along the slab's own axes: just behind
@@ -146,9 +146,19 @@ inline constexpr float kBracketReachEnd = -0.10f;    ///< ... and has closed on 
 /// The climb stands this far behind the handle, along the slab's own back direction, so it
 /// is outside every slab's back edge (a stack's lower slabs included).
 inline constexpr float kBracketBehindMetres = 0.05f;
-/// The head's telescope range: the longest a bracket's run along its route may be, metres. A
-/// rod beyond this would be a wire, not a bracket.
-inline constexpr float kBracketMaxMetres = 1.6f;
+/// The head's telescope range: the longest a bracket's run along its route may be, metres. The
+/// rod stows along the robot's two-link arm (0.50 m + 0.48 m = 0.98 m) less the palm's 0.12 m,
+/// so it may stand out 0.86 m (taken as 0.85); a rod beyond this would be a wire, not a bracket.
+/// A slab whose route is longer is on a floor stand instead (M26.5b round 2): the rod retracts as
+/// the route grows through `kBracketTaperMetres` .. `kBracketMaxMetres` while the stand rises.
+inline constexpr float kBracketMaxMetres = 0.85f;
+inline constexpr float kBracketTaperMetres = 0.70f;
+/// What the head can lend a bracket: the floor under it (a stand is possible only with one)
+/// and how much of its support is out (a relayout hands a slab over to and from the jaws).
+struct BracketHold {
+  float floorZ{-1e9f};
+  float support{1};
+};
 struct Bracket {
   Vec3 root{};  ///< the clip on the palm
   Vec3 out{};   ///< straight out from the clip, clear of the primary slab's back edge
@@ -157,7 +167,15 @@ struct Bracket {
   Vec3 tip{};   ///< the foot of the slab's handle once reached (the rod's end before)
   float reach{0};  ///< 0 retracted into the clip .. 1 closed on the handle
   float length{0};  ///< the rod's run along its route so far: root, foot, head, tip (board units)
+  /// 0 .. 1: how far the floor stand under the handle has risen (a slab beyond the rod's
+  /// range stands on it: a post from the floor to the handle's height, then in to the handle).
+  float stand{0};
+  Vec3 climb{};  ///< the top of the stand's post, at the handle's height (the rod's `head` once reached)
+  Vec3 post{};   ///< the stand's lowest point so far: the post telescopes down from `climb` to the floor
+  /// Whether the bracket and the stand together hold the handle in full (the rod gives way to
+  /// the stand as the route grows through the taper: they always sum to one).
   [[nodiscard]] bool attached() const noexcept { return reach >= 1.0f; }
+  [[nodiscard]] bool held() const noexcept { return reach + stand >= 1.0f - 1e-4f; }
 };
 /// The foot of a slab's handle (the tab's underside): where its bracket ends.
 [[nodiscard]] Vec3 tabBottom(const std::array<float, 4>& bayQuat, float bayDepth, float depth,
@@ -169,6 +187,7 @@ struct Bracket {
 [[nodiscard]] float bracketReach(float pathTime, bool tracked) noexcept;
 /// The bracket of one slab: `tab` is `tabBottom` for its pose now.
 [[nodiscard]] Bracket bracketOf(const RobotPose& robot, const SlabPose& slab, const Vec3& tab,
-                                int index, int count, float metre) noexcept;
+                                int index, int count, float metre,
+                                const BracketHold& hold = {}) noexcept;
 
 }  // namespace cb::view

@@ -157,6 +157,9 @@ struct SlabPathSpec {
   /// the reversed motion: its swing is causal in the stow's own time.
   bool reversed{false};
   float labScale{1};  ///< board units per lab unit, for physical acceleration/swing
+  /// When the face-up tilt ends, seconds after departure. A deeper slab's back edge (the
+  /// robot's grip) swings on a longer arm, so its tilt takes longer to hold M25.3b's caps.
+  float tiltEnd{kSlabTiltEnd};
 };
 /// How high above its settled height a carried slab rides: a low lift, not the old ceiling
 /// gantry's rail height (M26.5).
@@ -240,6 +243,9 @@ struct RelayoutPose {
   float yaw{0};
   bool settled{false};  ///< the move is over (or never moves it): clamped at `to`
 };
+/// The velocity profile of a relayout's travel (0 .. 1): a staged relayout's empty hand moves
+/// with the same profile as a carried slab.
+[[nodiscard]] float relayoutEase(float x) noexcept;
 /// Distance-limited rail travel in lab cells; longer paths take longer, without a cap.
 [[nodiscard]] float relayoutTravelSeconds(float distanceCells) noexcept;
 [[nodiscard]] float relayoutSeconds(const RelayoutSpec& s) noexcept;

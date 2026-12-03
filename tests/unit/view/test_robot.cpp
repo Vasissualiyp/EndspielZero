@@ -169,3 +169,54 @@ TEST_CASE("a bracket telescopes out before the grip, ends on its slab's handle a
   CHECK(b.foot.y == Approx(tab.y + kBracketBehindMetres * m));
   CHECK(b.head.y > slab.centre.y + 4);  // behind the slab's back edge (depth 8)
 }
+
+TEST_CASE("a route beyond the head's telescope is carried by a floor stand, the rod giving way smoothly",
+          "[view][robot][bracket]") {
+  const float m = 20;
+  RobotPose robot;
+  robot.grip = {0, 0, 40};
+  robot.tool = {0, 0, 0, 1};
+  SlabPose slab;
+  slab.quat = {0, 0, 0, 1};
+  slab.tracked = true;
+  BracketHold hold;
+  hold.floorZ = 0;
+  float lastRod = -1, lastStand = -1;
+  for (float away = 0.05f; away <= 2.0f; away += 0.01f) {
+    const Vec3 tab{away * m, 0, 38};
+    const auto b = bracketOf(robot, slab, tab, 0, 1, m, hold);
+    // Whatever the distance, the rod never runs past the telescope and the handle is held in full.
+    CHECK(b.length <= kBracketMaxMetres * m + 1e-3f);
+    CHECK(b.held());
+    CHECK(b.reach + b.stand == Approx(1.0f).margin(1e-4));
+    // The rod only ever gives way as the route grows and the stand only ever rises.
+    if (lastStand >= 0) CHECK(b.stand >= lastStand - 1e-5f);
+    lastStand = b.stand;
+    if (away > 1.2f) {
+      CHECK(b.stand == Approx(1.0f));
+      CHECK(b.length < 1e-3f * m);
+      // The post stands on the floor, in line with the handle's climb, and rises to its height.
+      CHECK(b.post.z == Approx(hold.floorZ));
+      CHECK(b.climb.z == Approx(tab.z));
+      CHECK(b.post.x == Approx(b.climb.x));
+      CHECK(b.post.y == Approx(b.climb.y));
+    }
+    if (away < 0.4f) CHECK(b.stand == 0.0f);
+    lastRod = b.length;
+  }
+  CHECK(lastRod >= 0);
+  // Without a floor there is no stand: a rod is as long as its route (a unit test's bracket).
+  const auto far = bracketOf(robot, slab, {2.0f * m, 0, 38}, 0, 1, m);
+  CHECK(far.stand == 0.0f);
+  CHECK(far.attached());
+  // A slab still in its bay is reached into, never stood.
+  slab.tracked = false;
+  slab.pathTime = kBracketReachStart;
+  CHECK(bracketOf(robot, slab, {2.0f * m, 0, 38}, 0, 1, m, hold).stand == 0.0f);
+  // The jaws taking a slab draw its rod and stand in, and the stand and the rod give it back.
+  slab.tracked = true;
+  hold.support = 0.0f;
+  const auto held = bracketOf(robot, slab, {0.4f * m, 0, 38}, 0, 1, m, hold);
+  CHECK(held.reach == 0.0f);
+  CHECK(held.stand == 0.0f);
+}

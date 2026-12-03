@@ -48,6 +48,17 @@ struct RigLayout {
   /// whether a relayout is moving the slabs, so the robots follow them (`robotPose` track).
   std::vector<view::RobotPlan> robots;
   bool trackRobots{false};
+  /// M26.5b round 2: what the jaws hold. A staged relayout (`Relayout::staged`) carries one slab
+  /// at a time, so the jaws hold `held` (-1: nothing, the hand is travelling empty) at `pose`
+  /// (the virtual slab the grip point belongs to). Absent: the primary slab, in its own pose.
+  struct Head {
+    int held{-1};
+    view::SlabPose pose;
+  };
+  std::optional<Head> head;
+  /// Per slab, how much of its rod and stand is out (the head hands a slab over to and from
+  /// its jaws). Empty: all out.
+  std::vector<float> support;
   std::string bayPrefix;
   float bayWidth{0},
       bayDepth{0};  ///< a parked slab's face, board units (edge-on in its bay)
@@ -100,10 +111,19 @@ struct RigPiece {
 [[nodiscard]] int baySlot(std::size_t slab) noexcept;
 /// The slab a group's robot holds: the lowest of its stack.
 [[nodiscard]] std::size_t primarySlab(const RigLayout& layout, std::size_t group) noexcept;
-/// The clip of the palm each slab's bracket hangs from (-1 for the jaws' slab), by hang height:
+/// What the jaws hold and where: `layout.head`, else the primary slab in its own pose.
+[[nodiscard]] RigLayout::Head headOf(const RigLayout& layout,
+                                     const std::vector<view::SlabPose>& poses);
+/// The bracket of slab `s` for these poses (`view::bracketOf` with the layout's floor and the
+/// slab's support); `robot` is the head's. Meaningless for the held slab.
+[[nodiscard]] view::Bracket slabBracket(const RigLayout& layout, const view::RobotPose& robot,
+                                        const std::vector<view::SlabPose>& poses, std::size_t s,
+                                        const std::vector<int>& slots);
+/// The clip of the palm each slab's bracket hangs from, by hang height:
 /// the tallest slab's clip is outermost and the lowest's innermost, so a rod's inward run to
 /// its handle never crosses the climb of a slab lower than itself (a stack's climbs stand at
-/// one place; they run side by side, not through each other). A slab of a further mast group
+/// one place; they run side by side, not through each other). Every slab of a further mast
+/// group is ranked with the rest: there is one palm, so one set of clips.
 [[nodiscard]] std::vector<int> bracketSlots(const RigLayout& layout);
 /// Where the lab's dock is, board space: the floor point under the docked robot's chassis.
 [[nodiscard]] view::Vec3 dockOf(const LabScene& lab, const view::RigXform& x) noexcept;
@@ -151,6 +171,23 @@ struct Relayout {
   /// M25.3: seconds before anything moves, while a formed shape unforms to flat
   /// (`view::kRigUnformSeconds`; 0 when the shape was flat). Set by the front end.
   float lead{0};
+  /// M26.5b round 2: a relayout of a physical rig (up to the rack's eight slabs) is staged: the
+  /// robot rolls and its head carries ONE slab at a time, sets it down on its stand and only
+  /// then goes for the next. Each step is the head travelling empty to a slab's starting pose
+  /// (`Travel`: from the slab it last held to `slab`) or carrying `slab` along its relayout
+  /// (`Carry`); `startAt` is the age (before `timeScale`) each moved slab's carry begins.
+  /// Not staged (an arrival or a leaving primary, or a layout beyond the rack): the slabs move
+  /// together as before, and the jaws stay on the primary slab.
+  struct Step {
+    enum class Kind : std::uint8_t { Travel, Carry } kind{Kind::Carry};
+    int origin{-1};  ///< Travel: the slab whose pose the hand starts from
+    int slab{-1};    ///< Travel: the slab it goes to; Carry: the slab carried
+    float start{0}, end{0};
+  };
+  bool staged{false};
+  std::vector<Step> steps;
+  std::vector<float> startAt;  ///< per new slab (staged): when its carry begins
+  int headFrom{-1}, headTo{-1};  ///< the new slab the jaws hold at the start and at the end
 };
 [[nodiscard]] Relayout relayoutOf(const LabScene& lab, const RigLayout& from,
                                   const std::vector<view::Placement>& fromPlacements,

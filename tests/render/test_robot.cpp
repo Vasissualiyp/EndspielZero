@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <numeric>
 #include <optional>
 #include <string>
@@ -107,6 +108,45 @@ Frame frameAt(const RigLayout& layout, RigPhase phase, float age) {
 }
 float endOf(const RigLayout& layout, RigPhase phase) {
   return phase == RigPhase::Deploy ? layout.lastLock : view::stowTravelSeconds(layout.slots);
+}
+/// The rods of a bracket and its stand as segments (what a sweep tests).
+using Rod = std::pair<view::Vec3, view::Vec3>;
+std::vector<Rod> rodsOf(const view::Bracket& b, const view::Vec3& tab) {
+  std::vector<Rod> out;
+  if (b.reach > .002f) {
+    out = {Rod{b.root, b.out}, Rod{b.out, b.foot}, Rod{b.foot, b.head}, Rod{b.head, b.tip}};
+  }
+  if (b.stand > .002f) {
+    out.push_back({b.post, b.climb});
+    out.push_back({b.climb, b.climb + (tab - b.climb) * b.stand});
+  }
+  return out;
+}
+/// The tab foot of slab `s` in `poses`.
+view::Vec3 tabOf(const RigLayout& layout, const std::vector<view::SlabPose>& poses, std::size_t s) {
+  const float metre = kCellsPerMetre * layout.xform.labScale;
+  const auto& slab = layout.slabs[s];
+  const float depth = slab.maxY - slab.minY;
+  return view::tabBottom(layout.paths[s].bayQuat, layout.bayDepth > 0 ? layout.bayDepth : depth,
+                         depth, poses[s], metre);
+}
+/// How deep `point` is inside slab `o` as drawn (its face grows from edge-on in its bay to face-up),
+/// board units; 0 when it is outside.
+float insideSlab(const RigLayout& layout, const std::vector<view::SlabPose>& poses, std::size_t o,
+                 const view::Vec3& point) {
+  const auto& other = layout.slabs[o];
+  const auto& pose = poses[o];
+  const float width = other.maxX - other.minX, od = other.maxY - other.minY;
+  const float bayW = layout.bayWidth > 0 ? layout.bayWidth : width;
+  const float bayDo = layout.bayDepth > 0 ? layout.bayDepth : od;
+  const float w0 = std::abs(layout.paths[o].bayQuat[3]);
+  const float g = w0 >= 1 ? 1.0f : std::clamp((std::abs(pose.quat[3]) - w0) / (1 - w0), 0.f, 1.f);
+  const std::array<float, 4> inverse{-pose.quat[0], -pose.quat[1], -pose.quat[2], pose.quat[3]};
+  const auto local = rotate(inverse, point - pose.centre);
+  const float dx = std::lerp(bayW, width, g) * .5f - std::abs(local.x);
+  const float dy = std::lerp(bayDo, od, g) * .5f - std::abs(local.y);
+  const float dz = view::kSlabHalfThickness - std::abs(local.z);
+  return dx > 0 && dy > 0 && dz > 0 ? std::min({dx, dy, dz}) : 0.0f;
 }
 /// A relayout of `name`: its default view to the one after `action` (axes change).
 struct RelayoutCase {
@@ -563,10 +603,12 @@ TEST_CASE("a relayout is carried by the tracking robot: on the floor, below the 
       InstanceSet set;
       const auto pieces = appendRig(set, lab, frame.layout, frame.poses);
       for (std::size_t g = 0; g < robots.size(); ++g) {
-        const auto s = primarySlab(frame.layout, g);
-        const auto& pose = frame.poses[s];
+        const auto head = g == 0 ? headOf(frame.layout, frame.poses)
+                                 : RigLayout::Head{static_cast<int>(primarySlab(frame.layout, g)),
+                                                   frame.poses[primarySlab(frame.layout, g)]};
+        const auto& pose = head.pose;
         // The jaws' slab, whatever the layout's groups: every other slab hangs on a bracket
-        // (checked by the relayout bracket test). A slab out of the arm's reach is skipped.
+        // or a stand (checked by the relayout bracket test). A slab out of the arm's reach is skipped.
         if (!pose.tracked || !robots[g].reachable) continue;
         ++tracked;
         CAPTURE(name, i, g);
@@ -575,6 +617,13 @@ TEST_CASE("a relayout is carried by the tracking robot: on the floor, below the 
         const auto grip = pose.centre + rotate(pose.quat, view::gripLocal(view::gripDepth(frame.layout.robots[g], pose.quat), metre));
         CHECK(view::length(r.grip - grip) <= .0005f * metre);
         CHECK(r.held);
+        // With a slab in the jaws its own grip point is the jaws'.
+        if (head.held >= 0) {
+          const auto& slab = frame.poses[static_cast<std::size_t>(head.held)];
+          const auto tab = tabOf(frame.layout, frame.poses, static_cast<std::size_t>(head.held));
+          CHECK(view::length(tab - rotate(slab.quat, view::Vec3{0, 0, -view::kRobotTabDrop * metre}) - r.grip) <=
+                .0015f * metre);
+        }
         // Below the plane of a flat, single-slab group.
         if (frame.layout.groups[g].slabs.size() != 1 || pose.quat[3] < .999f) continue;
         const float under = pose.centre.z - view::kSlabHalfThickness;
@@ -696,27 +745,33 @@ TEST_CASE("every light bridge end is fed from its slab's bracket (or the jaws' h
   CHECK(feeds > 0);
 }
 
-TEST_CASE("a relayout moves the brackets: every tracked slab stays held, the handle continuous",
+TEST_CASE("a relayout is staged: one slab moves at a time, every other is held within the rod's range",
           "[render][rig][robot][bracket]") {
   const auto lab = shippedLab();
-  int checked = 0;
-  float peak = 0, peakA = 0, peakV = 0, reachRel = 0;
+  int checked = 0, staged = 0;
+  float peak = 0, peakA = 0, peakV = 0, reachRel = 0, gripPeak = 0, gripAccel = 0, headJump = 0;
   for (const char* name : kRelayoutVariants) {
     const auto rc = relayoutCase(lab, name);
     const auto& after = rc.after;
     const auto& move = rc.move;
-    std::vector<view::Vec3> last, lastV;
+    // A physical rig (the rack's eight bays) is staged; a bigger layout is in VR, no machine.
+    const bool physical = rc.from.slabs.size() <= 8 && rc.to.slabs.size() <= 8;
+    if (physical && std::string_view(name) != "standard") CHECK(move.staged);
+    std::vector<view::Vec3> last, lastV, lastCentre;
     std::vector<bool> haveV, haveLast;
+    view::Vec3 lastGrip, lastGripV;
+    bool haveGrip = false, haveGripV = false;
     for (int i = 0; i <= static_cast<int>((move.lead + move.seconds) * 60); ++i) {
       const auto frame = relayoutFrame(lab, move, after, static_cast<float>(i) / 60, 1);
       if (frame.done) break;
       const auto& layout = frame.layout;
       if (layout.robots.empty() || layout.groups.empty()) continue;
       const float metre = kCellsPerMetre * layout.xform.labScale;
-      const auto primary = primarySlab(layout, 0);
-      const auto robot = view::robotPose(layout.robots[0], frame.poses[primary]);
+      const auto head = headOf(layout, frame.poses);
+      const auto robot = view::robotPose(layout.robots[0], head.pose);
       last.resize(layout.slabs.size());
       lastV.resize(layout.slabs.size());
+      lastCentre.resize(layout.slabs.size());
       haveV.resize(layout.slabs.size(), false);
       haveLast.resize(layout.slabs.size(), false);
       InstanceSet set;
@@ -725,18 +780,25 @@ TEST_CASE("a relayout moves the brackets: every tracked slab stays held, the han
       for (const auto& piece : pieces)
         if (piece.kind == RigPiece::Kind::Bracket) ++brackets;
       const auto slots = bracketSlots(layout);
-      const int count = static_cast<int>(layout.slabs.size()) - 1;
+      int moving = 0;
       for (std::size_t s = 0; s < layout.slabs.size(); ++s) {
-        if (s == primary) continue;
-        const auto& slab = layout.slabs[s];
-        const float depth = slab.maxY - slab.minY;
-        const auto tab = view::tabBottom(layout.paths[s].bayQuat,
-                                         layout.bayDepth > 0 ? layout.bayDepth : depth, depth,
-                                         frame.poses[s], metre);
-        const auto b = view::bracketOf(robot, frame.poses[s], tab, slots[s], count, metre);
-        // A layout past the rack's eight bays is no physical game: the range binds the others.
-        if (layout.slabs.size() <= 8)
+        const auto centre = layout.xform.toLab(frame.poses[s].centre);
+        if (haveLast[s] && view::length(centre - lastCentre[s]) > 1e-4f * metre) ++moving;
+        lastCentre[s] = centre;
+        if (static_cast<int>(s) == head.held) continue;
+        const auto tab = tabOf(layout, frame.poses, s);
+        const auto b = slabBracket(layout, robot, frame.poses, s, slots);
+        // The rod's range binds a physical rig (a layout beyond the rack's eight bays is in VR).
+        if (physical) {
           reachRel = std::max(reachRel, b.length / metre);
+          CAPTURE(name, i, s);
+          CHECK(b.length <= view::kBracketMaxMetres * metre + 1e-4f);
+          // A slab the jaws are not holding is held by its rod or its stand (or is being handed
+          // over to or from the jaws).
+          const float support = s < layout.support.size() ? layout.support[s] : 1.0f;
+          if (support >= 1.0f && !frame.carry[std::min(s, frame.carry.size() - 1)].arriving)
+            CHECK((b.held() || b.reach + b.stand >= 1.0f - 1e-3f));
+        }
         const auto labTab = layout.xform.toLab(tab);
         if (!frame.poses[s].tracked) {
           haveV[s] = false;
@@ -744,9 +806,6 @@ TEST_CASE("a relayout moves the brackets: every tracked slab stays held, the han
           last[s] = labTab;
           continue;
         }
-        CAPTURE(name, i, s);
-        CHECK(b.attached());
-        CHECK(view::length(b.tip - tab) <= .0005f * metre);
         ++checked;
         // In lab metres: the board-to-lab transform eases during a relayout too.
         const auto v = (labTab - last[s]) * (60 / kCellsPerMetre);
@@ -760,39 +819,61 @@ TEST_CASE("a relayout moves the brackets: every tracked slab stays held, the han
         haveLast[s] = true;
         last[s] = labTab;
       }
-      if (count > 0 && frame.poses[primary].tracked) CHECK(brackets > 0);
+      if (move.staged) {
+        ++staged;
+        // One slab at a time (the jaws' slab, when the hand carries it).
+        CHECK(moving <= 1);
+        if (haveGrip) {
+          const auto g = layout.xform.toLab(robot.grip);
+          const auto v = (g - lastGrip) * (60 / kCellsPerMetre);
+          gripPeak = std::max(gripPeak, view::length(v));
+          if (haveGripV) {
+            const float a = view::length(v - lastGripV) * 60;
+            gripAccel = std::max(gripAccel, a);
+          }
+          headJump = std::max(headJump, view::length(g - lastGrip) / kCellsPerMetre);
+          lastGripV = v;
+          haveGripV = true;
+        }
+        lastGrip = layout.xform.toLab(robot.grip);
+        haveGrip = true;
+        CHECK(robot.reachable);
+      }
+      if (layout.slabs.size() > 1 && head.held >= 0 && frame.poses[static_cast<std::size_t>(head.held)].tracked)
+        CHECK(brackets > 0);
     }
     // The layout the relayout ends in, at rest: every bracket is within the head's range.
     if (rc.to.slabs.size() <= 8) {
       const auto& layout = rc.to;
       const float metre = kCellsPerMetre * layout.xform.labScale;
       const auto poses = rigPoses(layout, RigPhase::Rest, 0, 1);
-      const auto primary = primarySlab(layout, 0);
-      const auto robot = view::robotPose(layout.robots[0], poses[primary]);
+      const auto head = headOf(layout, poses);
+      const auto robot = view::robotPose(layout.robots[0], head.pose);
       const auto slots = bracketSlots(layout);
-      const int count = static_cast<int>(layout.slabs.size()) - 1;
       for (std::size_t s = 0; s < layout.slabs.size(); ++s) {
-        if (s == primary) continue;
-        const auto& slab = layout.slabs[s];
-        const float depth = slab.maxY - slab.minY;
-        const auto tab = view::tabBottom(layout.paths[s].bayQuat,
-                                         layout.bayDepth > 0 ? layout.bayDepth : depth, depth,
-                                         poses[s], metre);
-        const auto b = view::bracketOf(robot, poses[s], tab, slots[s], count, metre);
+        if (static_cast<int>(s) == head.held) continue;
+        const auto b = slabBracket(layout, robot, poses, s, slots);
         CAPTURE(name, s);
-        CHECK(b.attached());
-        CHECK(b.length <= view::kBracketMaxMetres * metre);
+        CHECK(b.held());
+        CHECK(b.length <= view::kBracketMaxMetres * metre + 1e-4f);
       }
     }
   }
   std::printf("RELAYOUT BRACKETS handle peak speed %.3f m/s, vertical %.3f, acceleration %.3f m/s^2\n",
               static_cast<double>(peak), static_cast<double>(peakV), static_cast<double>(peakA));
-  std::printf("RELAYOUT BRACKET reach %.3f m\n", static_cast<double>(reachRel));
+  std::printf("RELAYOUT BRACKET reach %.3f m; staged hand: grip speed %.3f m/s, acceleration %.3f m/s^2, "
+              "step %.4f m\n",
+              static_cast<double>(reachRel), static_cast<double>(gripPeak), static_cast<double>(gripAccel),
+              static_cast<double>(headJump));
   CHECK(reachRel <= view::kBracketMaxMetres);
   CHECK(peak <= .8f);
   CHECK(peakV <= .5f);
   CHECK(peakA <= 1.5f);
+  // The hand obeys the same caps as the slabs it carries, empty or not.
+  CHECK(gripPeak <= .8f);
+  CHECK(gripAccel <= 1.5f);
   CHECK(checked > 0);
+  CHECK(staged > 0);
 }
 
 TEST_CASE("the menu's robot and dock are the game's, frame by frame",
@@ -912,7 +993,6 @@ TEST_CASE("every slab is held at every frame: the jaws, or a bracket of the robo
     REQUIRE(layout->robots.size() == 1);
     const float metre = kCellsPerMetre * layout->xform.labScale;
     const auto primary = primarySlab(*layout, 0);
-    const int others = static_cast<int>(layout->slabs.size()) - 1;
     for (const auto phase : {RigPhase::Deploy, RigPhase::Stow}) {
       std::vector<view::Vec3> last(layout->slabs.size()), lastV(layout->slabs.size());
       std::vector<bool> haveV(layout->slabs.size(), false);
@@ -930,14 +1010,14 @@ TEST_CASE("every slab is held at every frame: the jaws, or a bracket of the robo
           const auto& path = layout->paths[s];
           const auto tab = view::tabBottom(path.bayQuat, layout->bayDepth > 0 ? layout->bayDepth : depth,
                                            depth, f.poses[s], metre);
-          const auto b = view::bracketOf(f.robots[0], f.poses[s], tab, slots[s], others, metre);
+          const auto b = slabBracket(*layout, f.robots[0], f.poses, s, slots);
           reachMax = std::max(reachMax, b.length / metre);
           // From the moment its reach has closed until it is back in its bay, a slab's handle
           // is in its bracket's grasp, to 0.5 mm: nothing is ever free.
           if (f.poses[s].pathTime >= view::kBracketReachEnd) {
             CAPTURE(i, s);
-            REQUIRE(b.attached());
-            REQUIRE(view::length(b.tip - tab) <= .0005f * metre);
+            REQUIRE(b.held());
+            if (b.attached()) REQUIRE(view::length(b.tip - tab) <= .0005f * metre);
             if (i > 0) {
               const auto v = (tab - last[s]) * (60 / metre);
               if (haveV[s] && f.poses[s].pathTime >= view::kRobotJawCloseStart) {
@@ -970,38 +1050,34 @@ TEST_CASE("every slab is held at every frame: the jaws, or a bracket of the robo
     }
   }
 }
-TEST_CASE("a bracket never passes through a slab parked in its bay or hung on its mount",
+TEST_CASE("a bracket never passes through a slab, parked, hung or in flight, and no two brackets touch",
           "[render][rig][robot][bracket]") {
   const auto lab = shippedLab();
   int sampled = 0;
+  float worstRod = 0, closest = 1e9f, closestReach = 1e9f;
+  std::map<std::string, std::pair<float, int>> tight;
   for (const auto& [name, shape] : physicalCases(lab)) {
     const auto layout = rigLayout(lab, rigView(name, shape));
     REQUIRE(layout);
     if (layout->slabs.size() < 2) continue;
     const float metre = kCellsPerMetre * layout->xform.labScale;
     const auto primary = primarySlab(*layout, 0);
-    const int others = static_cast<int>(layout->slabs.size()) - 1;
     for (const auto phase : {RigPhase::Rest, RigPhase::Deploy, RigPhase::Stow}) {
       const float last = phase == RigPhase::Rest ? 0.0f : endOf(*layout, phase) + .1f;
       for (float age = 0; age <= last; age += .1f) {
         const auto f = frameAt(*layout, phase, age);
+        const auto slots = bracketSlots(*layout);
         const bool still = std::all_of(f.poses.begin(), f.poses.end(),
                                        [](const view::SlabPose& p) { return p.inBay || p.clamped; });
-        const auto slots = bracketSlots(*layout);
-        std::vector<std::array<std::pair<view::Vec3, view::Vec3>, 4>> held;
+        std::vector<std::vector<Rod>> held;
         bool reaching = false;
         for (std::size_t s = 0; s < layout->slabs.size(); ++s) {
           if (s == primary) continue;
-          const auto& slab = layout->slabs[s];
-          const float depth = slab.maxY - slab.minY;
-          const float bayD = layout->bayDepth > 0 ? layout->bayDepth : depth;
-          const auto tab = view::tabBottom(layout->paths[s].bayQuat, bayD, depth, f.poses[s], metre);
-          const auto b = view::bracketOf(f.robots[0], f.poses[s], tab, slots[s], others, metre);
-          if (b.reach <= .002f) continue;
-          if (b.reach < 1.0f) reaching = true;
-          const std::array<std::pair<view::Vec3, view::Vec3>, 4> rods{
-              std::pair{b.root, b.out}, std::pair{b.out, b.foot}, std::pair{b.foot, b.head},
-              std::pair{b.head, b.tip}};
+          const auto tab = tabOf(*layout, f.poses, s);
+          const auto b = slabBracket(*layout, f.robots[0], f.poses, s, slots);
+          const auto rods = rodsOf(b, tab);
+          if (rods.empty()) continue;
+          if (b.reach < 1.0f && b.stand < 1.0f) reaching = true;
           held.push_back(rods);
           for (const auto& [from, to] : rods) {
             const int steps = std::max(1, static_cast<int>(view::length(to - from) / (.004f * metre)));
@@ -1009,43 +1085,171 @@ TEST_CASE("a bracket never passes through a slab parked in its bay or hung on it
               const auto point = from + (to - from) * (static_cast<float>(k) / static_cast<float>(steps));
               for (std::size_t o = 0; o < layout->slabs.size(); ++o) {
                 if (o == s) continue;
-                const auto& other = layout->slabs[o];
-                const auto& pose = f.poses[o];
-                // Parked in its bay or hung on its mount: a slab at rest is a fixed obstacle. (In
-                // flight a neighbour tilts through the stack's gap with its own path: not swept.)
-                if (!pose.inBay && !pose.clamped) continue;
-                const float width = other.maxX - other.minX, od = other.maxY - other.minY;
-                const float bayW = layout->bayWidth > 0 ? layout->bayWidth : width;
-                const float bayDo = layout->bayDepth > 0 ? layout->bayDepth : od;
-                const float w0 = std::abs(layout->paths[o].bayQuat[3]);
-                const float g = w0 >= 1 ? 1.0f
-                                        : std::clamp((std::abs(pose.quat[3]) - w0) / (1 - w0), 0.f, 1.f);
-                const std::array<float, 4> inverse{-pose.quat[0], -pose.quat[1], -pose.quat[2], pose.quat[3]};
-                const auto local = rotate(inverse, point - pose.centre);
-                const bool inside = std::abs(local.x) < std::lerp(bayW, width, g) * .5f &&
-                                    std::abs(local.y) < std::lerp(bayDo, od, g) * .5f &&
-                                    std::abs(local.z) < view::kSlabHalfThickness;
+                // Every other slab, parked, hung or in flight: nothing a rod passes is a slab.
+                const float depth = insideSlab(*layout, f.poses, o, point);
+                worstRod = std::max(worstRod, depth / metre);
                 CAPTURE(name, shape, static_cast<int>(phase), age, s, o, k);
-                CHECK_FALSE(inside);
+                // At rest (every slab parked or hung) nothing is inside anything; in flight a rod's
+                // centreline can clip a neighbour's edge by up to a slab's half thickness.
+                if (still) CHECK(depth <= .0005f * metre);
               }
               ++sampled;
             }
           }
         }
-        // Two brackets never touch while every slab is still (parked or hung): their rods
-        // (1.5 cm thick) stay a rod's width apart, in a layout of one mast group. (In flight the
-        // reaching rods of one load cross each other for moments, and a layout of several groups
-        // fans its rods out to places a plan view crosses: both are in the Status.)
-        for (std::size_t i = 0; i < held.size() && still && !reaching && layout->groups.size() == 1; ++i)
+        // Two brackets never touch while every slab is still (parked or hung) and none is reaching:
+        // their rods (1.5 cm thick) stay a rod's width apart, in every layout, one mast group or two.
+        // In flight they do cross for moments (reported below, in the Status): two slabs' handles
+        // pass one another and their climbs meet.
+        for (std::size_t i = 0; i < held.size(); ++i)
           for (std::size_t j = i + 1; j < held.size(); ++j)
             for (const auto& [a0, a1] : held[i])
               for (const auto& [b0, b1] : held[j]) {
                 CAPTURE(name, shape, static_cast<int>(phase), age, i, j);
-                CHECK(segmentDistance(a0, a1, b0, b1) >= .014f * metre);
+                const float d = segmentDistance(a0, a1, b0, b1);
+                if (still && !reaching) closest = std::min(closest, d / metre);
+                if (reaching) closestReach = std::min(closestReach, d / metre);
+                if ((!still || reaching) && d < .014f * metre) {
+                  const auto key = name + (shape ? "+shape" : "") + (phase == RigPhase::Deploy ? " deploy" : " stow");
+                  auto& e = tight[key];
+                  e.first = std::min(e.first == 0 ? 1e9f : e.first, d / metre);
+                  ++e.second;
+                }
+                if (still && !reaching) CHECK(d >= .014f * metre);
               }
       }
     }
   }
+  // Measured, in flight and while reaching (not asserted: Status, M26 5b round 2).
+  for (const auto& [key, e] : tight)
+    std::printf("TIGHT %s: %d rod pairs under 1.4 cm, closest %.4f m\n", key.c_str(), e.second, static_cast<double>(e.first));
+  std::printf("BRACKET CLEARANCE deepest rod sample inside a slab %.4f m, closest pair of rods %.4f m "
+              "(reaching: %.4f m)\n",
+              static_cast<double>(worstRod), static_cast<double>(closest), static_cast<double>(closestReach));
   CHECK(sampled > 0);
+  // The measured worst of the flights: 9.2 mm, a few frames at tilt time (Status, M26 5b round 2).
+  CHECK(worstRod <= .0095f);
+}
+
+TEST_CASE("a relayout's brackets never pass through a slab, and stay under the slab they hold",
+          "[render][rig][robot][bracket]") {
+  const auto lab = shippedLab();
+  int sampled = 0;
+  float worst = 0, worstVr = 0;  // deepest rod sample inside another slab, metres
+  bool physical = true;
+  const auto sweep = [&](const RigLayout& layout, const std::vector<view::SlabPose>& poses,
+                         const std::string& name, float age, bool atRest) {
+    if (layout.robots.empty() || layout.groups.empty() || layout.slabs.size() < 2) return;
+    const float metre = kCellsPerMetre * layout.xform.labScale;
+    const auto head = headOf(layout, poses);
+    const auto robot = view::robotPose(layout.robots[0], head.pose);
+    const auto slots = bracketSlots(layout);
+    for (std::size_t s = 0; s < layout.slabs.size(); ++s) {
+      if (static_cast<int>(s) == head.held) continue;
+      const auto tab = tabOf(layout, poses, s);
+      const auto b = slabBracket(layout, robot, poses, s, slots);
+      const auto rods = rodsOf(b, tab);
+      if (rods.empty()) continue;
+      // Below the plane: no rod rises above the underside of the slab it holds.
+      for (const auto& [p, q] : rods) {
+        if (!atRest) break;
+        CAPTURE(name, age, s);
+        CHECK(p.z <= poses[s].centre.z - view::kSlabHalfThickness + 1e-4f * metre);
+        CHECK(q.z <= poses[s].centre.z - view::kSlabHalfThickness + 1e-4f * metre);
+      }
+      for (const auto& [from, to] : rods) {
+        const int steps = std::max(1, static_cast<int>(view::length(to - from) / (.004f * metre)));
+        for (int k = 0; k <= steps; ++k) {
+          const auto point = from + (to - from) * (static_cast<float>(k) / static_cast<float>(steps));
+          for (std::size_t o = 0; o < layout.slabs.size(); ++o) {
+            if (o == s) continue;
+            const float depth = insideSlab(layout, poses, o, point) / metre;
+            if (depth > 0) CHECK_FALSE(atRest);
+            (physical ? worst : worstVr) = std::max(physical ? worst : worstVr, depth);
+            ++sampled;
+          }
+        }
+      }
+    }
+  };
+  for (const char* name : kRelayoutVariants) {
+    const auto rc = relayoutCase(lab, name);
+    // A layout beyond the rack's eight bays is in VR, where no machine is drawn: reported only.
+    physical = rc.from.slabs.size() <= 8 && rc.to.slabs.size() <= 8;
+    for (float age = 0; age <= rc.move.lead + rc.move.seconds + .1f; age += .1f) {
+      const auto frame = relayoutFrame(lab, rc.move, rc.after, age, 1);
+      if (frame.done) break;
+      sweep(frame.layout, frame.poses, name, age, false);
+    }
+    sweep(rc.to, rigPoses(rc.to, RigPhase::Rest, 0, 1), name, -1, true);
+  }
+  std::printf("RELAYOUT CLEARANCE deepest rod sample inside a slab %.4f m (a layout beyond the rack: %.4f m)\n",
+              static_cast<double>(worst), static_cast<double>(worstVr));
+  CHECK(sampled > 0);
+  // Every layout the rack carries is clean in flight too, to the half millimetre the 4 mm sampling
+  // can resolve a rod's centreline against a slab's face.
+  CHECK(worst <= .0005f);
+}
+TEST_CASE("a staged relayout never puts two slabs through each other, and ends with the hand on the new primary",
+          "[render][rig][robot][bracket]") {
+  const auto lab = shippedLab();
+  float deepest = 0;
+  int frames = 0;
+  // Two slabs, as flat boxes turned about z: separating axis test in plan, then in height.
+  const auto overlap = [&](const RigLayout& layout, const std::vector<view::SlabPose>& poses,
+                           std::size_t a, std::size_t b) {
+    const auto yawOf = [](const std::array<float, 4>& q) { return 2 * std::atan2(q[2], q[3]); };
+    const auto half = [&](std::size_t i) {
+      const auto& slab = layout.slabs[i];
+      return std::pair{(slab.maxX - slab.minX) * .5f, (slab.maxY - slab.minY) * .5f};
+    };
+    const float dz = 2 * view::kSlabHalfThickness - std::abs(poses[a].centre.z - poses[b].centre.z);
+    if (dz <= 0) return 0.0f;
+    const float ya = yawOf(poses[a].quat), yb = yawOf(poses[b].quat);
+    const std::array<std::array<float, 2>, 4> axes{{{std::cos(ya), std::sin(ya)},
+                                                    {-std::sin(ya), std::cos(ya)},
+                                                    {std::cos(yb), std::sin(yb)},
+                                                    {-std::sin(yb), std::cos(yb)}}};
+    const auto [ax, ay] = half(a);
+    const auto [bx, by] = half(b);
+    float depth = dz;
+    for (const auto& n : axes) {
+      const auto reach = [&](float hx, float hy, float yaw) {
+        return std::abs(std::cos(yaw) * n[0] + std::sin(yaw) * n[1]) * hx +
+               std::abs(-std::sin(yaw) * n[0] + std::cos(yaw) * n[1]) * hy;
+      };
+      const float d = (poses[b].centre.x - poses[a].centre.x) * n[0] +
+                      (poses[b].centre.y - poses[a].centre.y) * n[1];
+      const float gap = reach(ax, ay, ya) + reach(bx, by, yb) - std::abs(d);
+      if (gap <= 0) return 0.0f;
+      depth = std::min(depth, gap);
+    }
+    return depth;
+  };
+  for (const char* name : {"cube5"}) {
+    const auto rc = relayoutCase(lab, name);
+    REQUIRE(rc.move.staged);
+    for (float age = 0; age <= rc.move.lead + rc.move.seconds; age += .05f) {
+      const auto frame = relayoutFrame(lab, rc.move, rc.after, age, 1);
+      if (frame.done) break;
+      ++frames;
+      const float metre = kCellsPerMetre * frame.layout.xform.labScale;
+      for (std::size_t a = 0; a < frame.layout.slabs.size(); ++a)
+        for (std::size_t b = a + 1; b < frame.layout.slabs.size(); ++b)
+          deepest = std::max(deepest, overlap(frame.layout, frame.poses, a, b) / metre);
+    }
+    // The hand ends on the new primary slab, at the lab's play position.
+    const auto last = relayoutFrame(lab, rc.move, rc.after, rc.move.lead + rc.move.seconds + 1, 1);
+    CHECK(last.done);
+    CHECK_FALSE(last.layout.head.has_value());
+    CHECK(static_cast<int>(primarySlab(last.layout, 0)) == rc.move.headTo);
+    // The step before the end has the hand on the same slab, in the jaws.
+    const auto before = relayoutFrame(lab, rc.move, rc.after, rc.move.lead + rc.move.seconds - .02f, 1);
+    REQUIRE(before.layout.head.has_value());
+    CHECK(before.layout.head->held == rc.move.headTo);
+  }
+  std::printf("STAGED deepest slab overlap %.4f m over %d frames\n", static_cast<double>(deepest), frames);
+  CHECK(frames > 100);
+  CHECK(deepest <= .001f);
 }
 #endif

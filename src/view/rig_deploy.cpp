@@ -262,7 +262,7 @@ SlabPose slabDeploy(const SlabPathSpec& s, float t, float intensity) noexcept {
                 (s.hangCentre.z - s.liftZ) * lower - latchDrop(u) - settleDip(u);
   // The slab remains edge-on until it has slid clear of its bay. Rotation overlaps
   // the continuing rise and rail travel instead of introducing another stop.
-  const float tilt = smoother((u - kSlabTiltStart) / (kSlabTiltEnd - kSlabTiltStart));
+  const float tilt = smoother((u - kSlabTiltStart) / (s.tiltEnd - kSlabTiltStart));
   p.quat = tilt <= 0 ? s.bayQuat : slerp(s.bayQuat, kIdentity, tilt);
   p.pathTime = u;
   const float reach = s.departure + kSlabTakeUpEnd;
@@ -478,6 +478,8 @@ float relayoutFormGate(float age, float lead, float seconds, float intensity) no
   if (lead > 0 && age < lead) return 1 - ramp(age, lead);
   return ramp(age - lead - seconds, kRigFormSeconds);
 }
+
+float relayoutEase(float x) noexcept { return heavyEase(x); }
 
 float relayoutTravelSeconds(float distanceCells) noexcept {
   const float metres = std::abs(distanceCells) / kCellsPerLabMetre;
