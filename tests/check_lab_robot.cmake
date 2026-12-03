@@ -4,8 +4,11 @@
 # from the empty pad, and the machine's orange (the status strip, the joint housings) is there
 # where the empty pad has none. A machine that is built but never reaches the screen fails here.
 file(MAKE_DIRECTORY "${OUT_DIR}/lab-robot")
-set(cam --room-light 2 --cam-eye "1.3 0.4 0.8" --cam-aim "2.06 1.1 0.5" --cam-fov 55
-    --width 800 --height 450)
+# From the side of the dock, so the robot's own colours fill the left half and neither the
+# menu's text (right half) nor the charger post's lamp (a dock part, at the right edge) is in
+# the sampled region.
+set(cam --room-light 2 --cam-eye "2.06 2.5 0.55" --cam-aim "2.06 1.1 0.5" --cam-fov 50
+    --width 800 --height 600)
 function(shot name)
   execute_process(COMMAND "${GUI}" standard --theme manifold ${cam} ${ARGN}
     --shot "${OUT_DIR}/lab-robot/${name}.ppm"
@@ -17,9 +20,9 @@ function(shot name)
   set(hex_${name} "${hex}" PARENT_SCOPE)
 endfunction()
 shot(docked --lab 1 --screen menu)
-shot(away --lab 1 --deploy-t 4.5)
+shot(away --lab 1 --deploy-t 12)
 
-string(LENGTH "P6\n800 450\n255\n" offset)
+string(LENGTH "P6\n800 600\n255\n" offset)
 # The sample at (x, y) of image `name` as r;g;b.
 function(pixel name x y out)
   math(EXPR at "((${y} * 800 + ${x}) * 3 + ${offset}) * 2")
@@ -36,8 +39,8 @@ endfunction()
 set(differing 0)
 set(orange_docked 0)
 set(orange_away 0)
-foreach(y RANGE 100 446 4)
-  foreach(x RANGE 200 428 4)
+foreach(y RANGE 100 596 4)
+  foreach(x RANGE 100 420 4)
     pixel(docked ${x} ${y} a)
     pixel(away ${x} ${y} b)
     list(GET a 0 ar)

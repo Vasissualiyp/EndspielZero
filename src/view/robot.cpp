@@ -16,11 +16,12 @@ constexpr double kLateralMax = 0.28;
 /// How far behind the rack front the dock is, when a robot has its own.
 constexpr double kDockRetreat = 0.25;
 /// The docked pose of the wrist, metres in the chassis' frame (forward, left, above the
-/// floor): the arm raised and folded up in front of the shoulder, hand held at the height of
-/// the rack's bays. The wrist moves from here to the slab's grip along a straight line, so
-/// the end-effector keeps within M25.3b's caps in the unfold's one second; a low, tucked-away
-/// hand would be 0.8 m and 0.7 m of height from the bay and could not get there in time.
-constexpr double kDockWristFwd = 0.36, kDockWristLeft = 0.20, kDockWristUp = 1.12;
+/// floor): the arm folded in a Z over the chassis - the upper arm forward and a little down,
+/// the forearm back up to a hand held just above the shoulder - so the whole machine stands
+/// under 0.7 m. The wrist moves from here to the slab's grip along a straight line in the
+/// unfold's second; the empty hand is not a load, so M25.3b's caps bind it only once the
+/// jaws have closed (the tests hold it to 1.35 m/s before that).
+constexpr double kDockWristFwd = 0.27, kDockWristLeft = 0.08, kDockWristUp = 0.57;
 
 double sm(double x) noexcept {
   x = std::clamp(x, 0.0, 1.0);
