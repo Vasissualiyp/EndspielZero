@@ -144,6 +144,8 @@ Settings Settings::load(const std::filesystem::path& path) {
     // skipped like any other unknown key and the next save writes the file without it.
     else if (key == "adjacent_pick")
       s.adjacentPick = asBool(value);
+    else if (key == "control_icons")
+      s.controlIcons = asBool(value);
     else if (key == "geometry_evert")
       s.geometryEvert = asFloat(value, s.geometryEvert);
     else if (key == "geometry_invert")
@@ -275,6 +277,7 @@ Result<void> Settings::save(const std::filesystem::path& path) const {
   out << "geometry_view = " << boolText(geometryView) << '\n';
   out << "adjacent_boards = " << boolText(showAdjacent) << '\n';
   out << "adjacent_pick = " << boolText(adjacentPick) << '\n';
+  out << "control_icons = " << boolText(controlIcons) << '\n';
   out << "geometry_evert = " << geometryEvert << '\n';
   out << "geometry_invert = " << boolText(geometryInvert) << '\n';
   out << "geometry_ghost = " << geometryGhost << '\n';

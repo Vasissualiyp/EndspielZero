@@ -32,6 +32,7 @@ walk the command history. `help` (or `?`) prints the command list from
 | `lights` | List the loaded lab lights with kind, position in metres, radius, authored intensity and group; prints `lab is off` when disabled; needs no game |
 | `get`/`set roomLight` | Practical room-light gain (`room_light`, persisted, finite 0..2, default 1); machine lights keep their authored intensity |
 | `projector [on\|off]` | Toggle the bench hologram; works without a game. Also `get`/`set projector` (persisted, default on) |
+| `get`/`set control_icons` | The in-game controls (the dock, the result panel, the pause commands) as icons (M29; persisted, default on). `set control_icons false` brings the words back; a control whose icon the set lacks shows its word either way. The icon set is `assets/icons/controls.toml`, written by `tools/gen_icons.py` |
 | `implant [on\|off]` | Toggle neural formation, dissolve, persistence and saccadic dimming on every lab screen, including the HUD, pause and Editor. Also `get`/`set implantFx` (`implant_fx`, persisted, default on). Violet-white text stays when effects are off |
 | `heartbeat [on\|off]` | Toggle the implant's visible halo and peripheral double pulse (60–110 BPM, rising with player check, capture and game end) (`heartbeat`, persisted, default on interactively). Calm intensity always suppresses it |
 | `living [on\|off]` | Living vision on the neural lab interface (M24.4c, M25.1): lens warp, gaze, focus shift, depth of field (`livingVision`, persisted, default on) |
@@ -113,7 +114,9 @@ groups:
     intensity for the run, so `--presentation 0` shows the calm cross-fade. Example:
     `--screen menu --from pause --transition-t 0.4` (the board powering down).
   - `--script <lines>` replays clicks (`click e2`).
-  - `--ui-click` presses an interface control.
+  - `--ui-click` presses an interface control (`x,y`), drags (`drag:x1,y1,x2,y2,button`),
+    rests the pointer on one so its hover and tooltip show (`hover:x,y`, M29), or holds it
+    down so its pressed state shows (`hold:x,y`).
   - `--play <file.cbgame>`, `--play-at S`, `--dwell S` and `--watch` replay a saved game.
 - **Time:**
   - `--t S` sets the screen or overture time.

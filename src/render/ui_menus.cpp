@@ -728,39 +728,74 @@ UiRequest Ui::buildPause(app::Shell& shell) {
   ImGui::Dummy(ImVec2(0, px(8)));
 
   const float width = ImGui::GetContentRegionAvail().x;
-  if (menuEntry("Continue", 1, t, actionFont(), width, true, scale_)) shell.resume();
-  // Resigning or agreeing a draw only means anything while the game is unfinished, and
-  // they sit right under Continue because ending the game is the decision a pause is
-  // most often opened for.
-  if (shell.session()->game().result() == GameResult::InProgress) {
-    if (menuEntry("Resign", 2, t, actionFont(), width, true, scale_)) {
-      app::Action a;
-      a.kind = app::ActionKind::Resign;
-      (void)shell.session()->apply(a);
+  const bool inProgress = shell.session()->game().result() == GameResult::InProgress;
+  // The in-game commands - continue, resign, offer a draw - are controls, and controls
+  // are icons (M29): one row of squares above the menu rows, which stay words. Without
+  // the icon set they are the numbered rows they were. Resigning or agreeing a draw only
+  // means anything while the game is unfinished, and they sit right by Continue because
+  // ending the game is the decision a pause is most often opened for.
+  const bool commandIcons = iconFor("play") != nullptr && iconFor("resign") != nullptr &&
+                            iconFor("draw") != nullptr;
+  int row = 1;
+  if (commandIcons) {
+    const float side = std::ceil(controlHeight());
+    if (controlButton("Continue", "play", "Continue", "Esc", false, true, false, true,
+                      side))
       shell.resume();
+    if (inProgress) {
+      ImGui::SameLine();
+      if (controlButton("Resign", "resign", "Resign", nullptr, false, false, false, true,
+                        side)) {
+        app::Action a;
+        a.kind = app::ActionKind::Resign;
+        (void)shell.session()->apply(a);
+        shell.resume();
+      }
+      ImGui::SameLine();
+      if (controlButton("Offer draw", "draw", "Offer a draw", nullptr, false, false,
+                        false, true, side)) {
+        app::Action a;
+        a.kind = app::ActionKind::AgreeDraw;
+        (void)shell.session()->apply(a);
+        shell.resume();
+      }
     }
-    if (menuEntry("Offer draw", 3, t, actionFont(), width, true, scale_)) {
-      app::Action a;
-      a.kind = app::ActionKind::AgreeDraw;
-      (void)shell.session()->apply(a);
+    ImGui::Dummy(ImVec2(0, px(8)));
+  } else {
+    if (menuEntry("Continue", row++, t, actionFont(), width, true, scale_))
       shell.resume();
+    if (inProgress) {
+      if (menuEntry("Resign", row++, t, actionFont(), width, true, scale_)) {
+        app::Action a;
+        a.kind = app::ActionKind::Resign;
+        (void)shell.session()->apply(a);
+        shell.resume();
+      }
+      if (menuEntry("Offer draw", row++, t, actionFont(), width, true, scale_)) {
+        app::Action a;
+        a.kind = app::ActionKind::AgreeDraw;
+        (void)shell.session()->apply(a);
+        shell.resume();
+      }
+    } else {
+      row = 4;  // the numbering the rows had with the commands above them
     }
   }
-  if (menuEntry("Game mode", 4, t, actionFont(), width, true, scale_)) {
+  if (menuEntry("Game mode", row++, t, actionFont(), width, true, scale_)) {
     shell.go(app::Screen::GameInfo);
   }
-  if (menuEntry("Piece moves", 5, t, actionFont(), width, true, scale_)) {
+  if (menuEntry("Piece moves", row++, t, actionFont(), width, true, scale_)) {
     shell.go(app::Screen::PieceMoves);
   }
-  if (menuEntry("Settings", 6, t, actionFont(), width, true, scale_)) {
+  if (menuEntry("Settings", row++, t, actionFont(), width, true, scale_)) {
     shell.go(app::Screen::Settings);
   }
-  if (menuEntry("Main menu", 7, t, actionFont(), width, true, scale_)) {
+  if (menuEntry("Main menu", row++, t, actionFont(), width, true, scale_)) {
     shell.go(app::Screen::MainMenu);
   }
   // A pause-specific confirmation, so quitting from the game keeps the pause section's
   // own look and step rather than jumping to the main menu's prompt.
-  if (menuEntry("Quit", 8, t, actionFont(), width, true, scale_)) {
+  if (menuEntry("Quit", row++, t, actionFont(), width, true, scale_)) {
     shell.go(app::Screen::PauseQuitConfirm);
   }
 

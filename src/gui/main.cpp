@@ -644,8 +644,8 @@ float gDeployT = -1.0f;
 /// `--cam-eye "x y z"`, `--cam-aim "x y z"` (lab metres, as lab.toml's anchors) and
 /// `--cam-fov degrees`: a capture camera, to look at one part of the lab (M26.8).
 std::optional<std::array<float, 3>> gCamEye, gCamAim;
-/// `--cam-follow "x y z"`: the eye rides this offset (metres) from the first robot's grip,
-/// aimed at it - the close-up of the jaws through a whole deploy.
+/// `--cam-follow "x y z"`: the eye rides this offset (metres) from the first robot's
+/// grip, aimed at it - the close-up of the jaws through a whole deploy.
 std::optional<std::array<float, 3>> gCamFollow;
 /// `--cam-tool "x y z"`: the same, the offset (metres) in the gripper's own frame, so the
 /// eye turns with the slab it holds (x along the tab, y toward the back edge, z up).
@@ -795,8 +795,8 @@ bool stackedShapeView(const app::Shell& shell) {
 float gStowFxShutdown = app::kStowShutdownSeconds;
 
 /// Before the interface builds: on the lab path, menu to game becomes Deploy and game to
-/// menu Stow, timed by this game's carriage groups. A finished game has already shut down.
-/// M25.3: a stow from the shape view waits for the shape to unform before any slab
+/// menu Stow, timed by this game's carriage groups. A finished game has already shut
+/// down. M25.3: a stow from the shape view waits for the shape to unform before any slab
 /// leaves.
 void configureRigMoves(render::Ui& ui, const app::Shell& shell) {
   const bool on = labEnabled(shell) && gStation.empty() && shell.hasGame() &&
@@ -984,8 +984,8 @@ void appendSkinFrame(render::InstanceSet& instances, const app::Shell& shell,
                            render::kHoopDiameter);
 }
 
-/// The capture camera of `--cam-eye`/`--cam-aim`, in the drawn space (board space in a lab
-/// game, through `xform`; the lab's own in the room).
+/// The capture camera of `--cam-eye`/`--cam-aim`, in the drawn space (board space in a
+/// lab game, through `xform`; the lab's own in the room).
 void applyCamOverride(view::OrbitCamera& camera, const view::RigXform* xform,
                       const view::RobotPose* robot = nullptr) {
   if ((gCamFollow || gCamTool) && robot && xform) {
@@ -2140,8 +2140,8 @@ render::BoardOptions optionsFor(const app::Shell& shell, int seamHighlight = -1)
 }
 
 /// M22.5/M26.3: the tiled view as the session sees it - the same predicate and reveal the
-/// renderer draws with. Picking, the marks on the copies and the tiled move all read it, so
-/// the frame loop and every capture path feed it from the one place.
+/// renderer draws with. Picking, the marks on the copies and the tiled move all read it,
+/// so the frame loop and every capture path feed it from the one place.
 void syncAdjacent(app::Shell& shell) {
   if (shell.session() == nullptr) return;
   const app::Settings& st = shell.settings();
@@ -2234,8 +2234,8 @@ view::OrbitCamera boardCamera(const app::Shell& shell,
   view::OrbitCamera cam = shell.trailerView(boardCameraBase(shell, seq));
   // M22.6/M26.4: the copies are drawn at the board's edge and beyond, and a large board's
   // ring can sit past the board's framed far plane; the plane reaches them, so they never
-  // cross it with a hard edge. At amount 0 none is drawn, and the plain board's projection
-  // stays exactly as it was.
+  // cross it with a hard edge. At amount 0 none is drawn, and the plain board's
+  // projection stays exactly as it was.
   if (optionsFor(shell).showAdjacent && shell.settings().adjacentFormed > 0.0f)
     cam.farZ = view::adjacentFarZ(cam, session->placements(), session->variant(),
                                   session->viewConfig(), view::kAdjacentRings);
@@ -2916,7 +2916,8 @@ int captureFrame(const std::string& variantName, const std::string& path,
           drawLabGame(rig, *shell, **ui, *renderer, instances, camera, intensity);
       {
         const auto robots = render::rigRobots(*rig.layout, rig.poses);
-        applyCamOverride(camera, &rig.layout->xform, robots.empty() ? nullptr : &robots[0]);
+        applyCamOverride(camera, &rig.layout->xform,
+                         robots.empty() ? nullptr : &robots[0]);
       }
       camera = camera.withNearClip(labOptions.nearClip);
       if (vr.physicalCode > 0.0f)
@@ -2948,7 +2949,8 @@ int captureFrame(const std::string& variantName, const std::string& path,
 #else
       gLabScene->appendTo(instances, renderer->theme());
 #endif
-      // M26.8: the robot is always in the lab - docked and powered down when no game moves it.
+      // M26.8: the robot is always in the lab - docked and powered down when no game
+      // moves it.
       (void)render::appendDockedRobot(instances, *gLabScene);
 #ifdef CB_HAVE_IMGUI
       projected = appendProjector(**ui, shell->settings(), instances, renderer->theme());
@@ -3226,6 +3228,16 @@ int captureFrame(const std::string& variantName, const std::string& path,
           (*ui)->injectKey(key, down);
           if (!renderFrame(0.0f).has_value()) return 1;
         }
+      } else if (std::sscanf(one.c_str(), "hold:%f,%f,%d", &x, &y, &button) >= 2) {
+        // M29: press and keep holding, so the capture shows a control's pressed state.
+        for (const bool down : {false, true}) {
+          (*ui)->injectMouse(x, y, down, button);
+          if (!renderFrame(0.0f).has_value()) return 1;
+        }
+      } else if (std::sscanf(one.c_str(), "hover:%f,%f", &x, &y) == 2) {
+        // M29: the pointer rests here, so the capture shows the hover and its tooltip.
+        (*ui)->injectMouse(x, y, false, 0);
+        if (!renderFrame(0.0f).has_value()) return 1;
       } else if (std::sscanf(one.c_str(), "%f,%f,%d", &x, &y, &button) >= 2) {
         for (const bool down : {false, true, false}) {
           (*ui)->injectMouse(x, y, down, button);
@@ -3496,9 +3508,14 @@ int main(int argc, char** argv) {
           "--capture-t SECONDS pins the newest tray icon scan (0..0.35).\n"
           "--event-t SECONDS pins the HUD turn flip and newest ledger row; --think-t "
           "SECONDS shows the engine thinking dots.\n"
-          "--ui-click \"x,y;x,y,button;drag:x1,y1,x2,y2,button\" replays pointer clicks "
-          "and\n"
-          "drags (pixels; button 0 left, 1 right, 2 middle) before the capture.\n"
+          "--ui-click \"x,y;x,y,button;drag:x1,y1,x2,y2,button;hold:x,y;hover:x,y\" "
+          "replays pointer\n"
+          "clicks and drags (pixels; button 0 left, 1 right, 2 middle) before the "
+          "capture; "
+          "hold: keeps\n"
+          "the button down and hover: rests the pointer, for a control's pressed and "
+          "hover "
+          "states.\n"
           "--variants-dir DIR reads and saves the player's own variants there.\n"
           "--piece NAME opens the designer captures on that piece.\n"
           "--result shows a decided result panel; --end-t pins its event age.\n"
@@ -3649,8 +3666,7 @@ int main(int argc, char** argv) {
       (arg == "--cam-eye"      ? gCamEye
        : arg == "--cam-aim"    ? gCamAim
        : arg == "--cam-follow" ? gCamFollow
-                               : gCamTool) =
-          std::array<float, 3>{x, y, z};
+                               : gCamTool) = std::array<float, 3>{x, y, z};
     } else if (arg == "--cam-fov") {
       const char* value = i + 1 < argc ? argv[++i] : "";
       char* end = nullptr;
@@ -4765,7 +4781,8 @@ int main(int argc, char** argv) {
         // The showcase gives a glued board the follow choreography. The shape is the
         // player's to press: the board deploys flat like every other start, and nothing
         // here writes `geometryView` into their settings (M26.2b). A flat game is left
-        // alone. This is presentation only - the game and its variant are untouched (M12.8).
+        // alone. This is presentation only - the game and its variant are untouched
+        // (M12.8).
         const app::Session* session = shell->session();
         if (session != nullptr && render::hasPlaySurface(session->variant())) {
           shell->settings().cameraMode = "route";
@@ -5014,7 +5031,8 @@ int main(int argc, char** argv) {
           drawLabGame(rig, *shell, **ui, *renderer, instances, camera, intensity);
       {
         const auto robots = render::rigRobots(*rig.layout, rig.poses);
-        applyCamOverride(camera, &rig.layout->xform, robots.empty() ? nullptr : &robots[0]);
+        applyCamOverride(camera, &rig.layout->xform,
+                         robots.empty() ? nullptr : &robots[0]);
       }
       camera = camera.withNearClip(labOptions.nearClip);
 #ifdef CB_HAVE_IMGUI
@@ -5049,7 +5067,8 @@ int main(int argc, char** argv) {
 #else
       gLabScene->appendTo(instances, renderer->theme());
 #endif
-      // M26.8: the robot is always in the lab - docked and powered down when no game moves it.
+      // M26.8: the robot is always in the lab - docked and powered down when no game
+      // moves it.
       (void)render::appendDockedRobot(instances, *gLabScene);
 #ifdef CB_HAVE_IMGUI
       projected = appendProjector(**ui, shell->settings(), instances, renderer->theme());

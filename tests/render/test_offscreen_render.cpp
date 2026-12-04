@@ -4,9 +4,9 @@
 // The reason this is possible at all is that the renderer is headless by construction:
 // no window, no surface, no display server. A validation-layer message is a failing
 // test, not console noise - which is the only way a Vulkan renderer stays correct.
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
-#include <catch2/catch_approx.hpp>
 
 #ifdef CB_HAVE_VULKAN
 
@@ -147,7 +147,10 @@ Frame renderVariant(const std::string& name, std::uint32_t w = 512, std::uint32_
 ImVec2 standardDockButtonCentre(std::size_t index) {
   const auto* dock = ImGui::FindWindowByName("##controls");
   REQUIRE(dock);
-  const float widths[] = {78, 84, 64, 78};
+  // M29: every dock control is an icon, a square of the row height (UNDO, RESET, 3D,
+  // MENU on a standard game).
+  const float side = std::ceil(widgets::controlHeight());
+  const float widths[] = {side, side, side, side};
   const auto layout = dockLayout(widths, 2, ImGui::GetMainViewport()->WorkSize.x - 48,
                                  std::ceil(widgets::controlHeight()),
                                  ImGui::GetStyle().ItemSpacing.x, 12);
@@ -549,7 +552,8 @@ TEST_CASE("adjacent copy pixels have real falloff, scanlines, rims and drift (M2
   auto renderer = BoardRenderer::create(gpu().ctx);
   REQUIRE(target.has_value());
   REQUIRE(renderer.has_value());
-  renderer->setTheme(view::Theme::console());  // the real board itself has no time animation
+  renderer->setTheme(
+      view::Theme::console());  // the real board itself has no time animation
   const view::SeamMap seams = view::SeamMap::build(v, cfg, renderer->theme());
   // The lab path sets `labMode` (M26.7b review): the falloff holds with it on and off.
   const bool lab = GENERATE(false, true);
@@ -631,10 +635,10 @@ TEST_CASE("adjacent copy pixels have real falloff, scanlines, rims and drift (M2
                                  static_cast<int>(image.width) - 1);
         const int y = std::clamp(static_cast<int>(std::lround(point.y)) + dy, 0,
                                  static_cast<int>(image.height) - 1);
-        const auto a = image.at(static_cast<std::uint32_t>(x),
-                                static_cast<std::uint32_t>(y));
-        const auto b = base.at(static_cast<std::uint32_t>(x),
-                               static_cast<std::uint32_t>(y));
+        const auto a =
+            image.at(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+        const auto b =
+            base.at(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
         sum += std::max(0.0, luminance(a) - luminance(b));
         ++count;
       }
@@ -649,8 +653,8 @@ TEST_CASE("adjacent copy pixels have real falloff, scanlines, rims and drift (M2
   Instance closeCell{};
   bool haveClose = false;
   std::map<int, double> row;
-  for (std::uint32_t i = 0; i < set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)].count;
-       ++i) {
+  for (std::uint32_t i = 0;
+       i < set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)].count; ++i) {
     const auto batch = set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
     const Instance& in = set.adjacent[batch.first + i];
     const auto& meta = set.adjacentCells[batch.first + i];
@@ -660,8 +664,8 @@ TEST_CASE("adjacent copy pixels have real falloff, scanlines, rims and drift (M2
     const int parity = co.c[cfg.screenAxes[0]] + co.c[cfg.screenAxes[1]];
     if (parity % 2 == 0 || !position.at(meta.source).empty()) continue;  // light, empty
     const float d = view::edgeDistance(edge, in.center[0], in.center[1]);
-    const double light = above(first, background, cam,
-                               {in.center[0], in.center[1], in.center[2]});
+    const double light =
+        above(first, background, cam, {in.center[0], in.center[1], in.center[2]});
     if (d <= 0.5001f) {
       near += light;
       ++nearCount;
@@ -750,10 +754,11 @@ TEST_CASE("adjacent copy pixels have real falloff, scanlines, rims and drift (M2
       for (int x = -1; x <= 1; ++x) {
         const int px = std::clamp(static_cast<int>(std::lround(point.x)) + x, 0, 511);
         const int py = std::clamp(static_cast<int>(std::lround(point.y)) + y, 0, 511);
-        sum += std::max(0.0, luminance(image.at(static_cast<std::uint32_t>(px),
-                                                static_cast<std::uint32_t>(py))) -
-                                 luminance(closeBackground.at(static_cast<std::uint32_t>(px),
-                                                              static_cast<std::uint32_t>(py))));
+        sum += std::max(
+            0.0, luminance(image.at(static_cast<std::uint32_t>(px),
+                                    static_cast<std::uint32_t>(py))) -
+                     luminance(closeBackground.at(static_cast<std::uint32_t>(px),
+                                                  static_cast<std::uint32_t>(py))));
       }
     }
     return sum / 9.0;
@@ -769,14 +774,15 @@ TEST_CASE("adjacent copy pixels have real falloff, scanlines, rims and drift (M2
   const int y0 = std::clamp(static_cast<int>(std::lround(std::min(c0.y, c1.y))), 0, 511);
   const int y1 = std::clamp(static_cast<int>(std::lround(std::max(c0.y, c1.y))), 0, 511);
   for (int y = y0; y <= y1; ++y) {
-    scan.push_back(std::max(0.0, luminance(closeFirst.at(static_cast<std::uint32_t>(x),
-                                                        static_cast<std::uint32_t>(y))) -
-                                      luminance(closeBackground.at(static_cast<std::uint32_t>(x),
-                                                                   static_cast<std::uint32_t>(y)))));
+    scan.push_back(
+        std::max(0.0, luminance(closeFirst.at(static_cast<std::uint32_t>(x),
+                                              static_cast<std::uint32_t>(y))) -
+                          luminance(closeBackground.at(static_cast<std::uint32_t>(x),
+                                                       static_cast<std::uint32_t>(y)))));
   }
   REQUIRE(scan.size() > 4);
-  const double mean = std::accumulate(scan.begin(), scan.end(), 0.0) /
-                      static_cast<double>(scan.size());
+  const double mean =
+      std::accumulate(scan.begin(), scan.end(), 0.0) / static_cast<double>(scan.size());
   double variance = 0.0;
   for (double value : scan) variance += (value - mean) * (value - mean);
   variance /= static_cast<double>(scan.size());
@@ -828,8 +834,8 @@ TEST_CASE("copy cells show a visible hologram raster at the default framing (M26
            0.0722 * static_cast<double>(p.b);
   };
   // The spread (p90 - p10) of the luminance down a copy cell's vertical, for the copy
-  // cells that touch the board (the brightest ones), over the middle 60% of the cell so the
-  // rim at its edge does not count: this is the raster alone.
+  // cells that touch the board (the brightest ones), over the middle 60% of the cell so
+  // the rim at its edge does not count: this is the raster alone.
   int measured = 0;
   const auto& batch = set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
   for (std::uint32_t i = 0; i < batch.count && measured < 6; ++i) {
@@ -850,8 +856,8 @@ TEST_CASE("copy cells show a visible hologram raster at the default framing (M26
     const int y1 = static_cast<int>(std::lround(std::max(top.y, bottom.y)));
     std::vector<double> column;
     for (int y = y0; y <= y1; ++y)
-      column.push_back(luminance(image.at(static_cast<std::uint32_t>(x),
-                                          static_cast<std::uint32_t>(y))));
+      column.push_back(luminance(
+          image.at(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y))));
     if (column.size() < 6) continue;
     std::sort(column.begin(), column.end());
     const double spread = column[column.size() * 9 / 10] - column[column.size() / 10];
@@ -915,7 +921,8 @@ TEST_CASE("every cue of the main board shows its colour on all eight copies (M26
     view::Rgba colour;
     const char* name;
   };
-  const Cue cues[] = {{selected, t.ember, "selected"}, {legal, t.moss, "legal"},
+  const Cue cues[] = {{selected, t.ember, "selected"},
+                      {legal, t.moss, "legal"},
                       {peek, t.peek, "ctrl-hover"}};
   for (const Cue& cue : cues) {
     int seen = 0;
@@ -958,7 +965,8 @@ TEST_CASE("every cue of the main board shows its colour on all eight copies (M26
     CAPTURE(cue.name);
     CHECK(seen == 8);
   }
-  // With ADJ off the cues change nothing outside the main board: the copies are not drawn.
+  // With ADJ off the cues change nothing outside the main board: the copies are not
+  // drawn.
   BoardOptions off = on;
   off.showAdjacent = false;
   renderer->setOptions(off);
@@ -966,16 +974,21 @@ TEST_CASE("every cue of the main board shows its colour on all eight copies (M26
   CHECK(offSet.adjacent.empty());
 }
 
-TEST_CASE("every cue on the inventory is the centre's colour on all eight copies, at I(d) (M26.7b)",
-          "[render][adjacent]") {
+TEST_CASE(
+    "every cue on the inventory is the centre's colour on all eight copies, at I(d) "
+    "(M26.7b)",
+    "[render][adjacent]") {
   const VariantSpec v = test::loadVariant("torus");
   const Position position = Position::startPosition(v);
   const view::ViewConfig cfg = view::ViewConfig::forBoard(v.dims);
   const auto central = view::layout(v.dims, cfg);
   const view::BoardEdge edge = view::boardEdge(central);
-  const auto cell = [&](int file, int rank) { return v.dims.toCell(Coord::of({file, rank})); };
-  // One of each cue, on separate cells: selected, target, capture target, path, Ctrl+hover,
-  // last move (both ends), the attack hint (attacker, path, defender, defend path), hover.
+  const auto cell = [&](int file, int rank) {
+    return v.dims.toCell(Coord::of({file, rank}));
+  };
+  // One of each cue, on separate cells: selected, target, capture target, path,
+  // Ctrl+hover, last move (both ends), the attack hint (attacker, path, defender, defend
+  // path), hover.
   const CellId selected = cell(1, 3), target = cell(4, 3), capture = cell(2, 6),
                path = cell(4, 4), peek = cell(6, 11), lastFrom = cell(2, 2),
                lastTo = cell(2, 4), hintPath = cell(5, 5), defendPath = cell(5, 9),
@@ -1011,9 +1024,8 @@ TEST_CASE("every cue on the inventory is the centre's colour on all eight copies
       const Instance& in = set.instances[centre.first + i];
       fill[central[i].cell] = {in.color[0], in.color[1], in.color[2]};
     }
-    const CellId cues[] = {selected, target,   capture, path,       peek,
-                           lastFrom, lastTo,   hintPath, defendPath, hover,
-                           cell(0, 6), cell(0, 7)};
+    const CellId cues[] = {selected, target,   capture,    path,  peek,       lastFrom,
+                           lastTo,   hintPath, defendPath, hover, cell(0, 6), cell(0, 7)};
     const auto& batch = set.adjacentBatches[static_cast<std::size_t>(Archetype::Cell)];
     int seen = 0;
     for (std::uint32_t i = 0; i < batch.count; ++i) {
@@ -1021,8 +1033,8 @@ TEST_CASE("every cue on the inventory is the centre's colour on all eight copies
       const auto& meta = set.adjacentCells[batch.first + i];
       if (meta.order == 0 || in.fxCell <= 0.0f || static_cast<int>(in.fxCell) % 2 != 0)
         continue;
-      const bool isCue = std::find(std::begin(cues), std::end(cues), meta.source) !=
-                         std::end(cues);
+      const bool isCue =
+          std::find(std::begin(cues), std::end(cues), meta.source) != std::end(cues);
       const float d = view::edgeDistance(edge, in.center[0], in.center[1]);
       const float strength = in.color[3];
       REQUIRE(strength > 0.0f);
@@ -1030,13 +1042,14 @@ TEST_CASE("every cue on the inventory is the centre's colour on all eight copies
       const float expected = view::copyStrength(edge, in.center[0], in.center[1]);
       CAPTURE(meta.source, d, strength, expected);
       if (isCue)
-        CHECK(strength == Catch::Approx(std::max(expected, view::kProjectionCueFloor))
-                              .margin(0.02));
+        CHECK(strength ==
+              Catch::Approx(std::max(expected, view::kProjectionCueFloor)).margin(0.02));
       else
         CHECK(strength == Catch::Approx(expected).margin(0.02));
       // The colour kept is the centre's, premultiplied by that strength.
       for (std::size_t k = 0; k < 3; ++k)
-        CHECK(in.color[k] / strength == Catch::Approx(fill[meta.source][k]).margin(0.005));
+        CHECK(in.color[k] / strength ==
+              Catch::Approx(fill[meta.source][k]).margin(0.005));
       if (isCue) ++seen;
     }
     CHECK(seen == 8 * static_cast<int>(std::size(cues)));
@@ -1097,13 +1110,14 @@ TEST_CASE("the checked king and a last move read on the copies' pixels (M26.7b)"
   };
   // The change the cue made points the way the cue's colour pulls the square (dominant
   // chroma, as in the cue test above): the hologram shades the colour, never turns it.
-  const auto pulls = [&](const Image::Rgba& a, const Image::Rgba& b, const view::Rgba& cue) {
+  const auto pulls = [&](const Image::Rgba& a, const Image::Rgba& b,
+                         const view::Rgba& cue) {
     const double dr = (static_cast<double>(a.r) - b.r) / 255.0;
     const double dg = (static_cast<double>(a.g) - b.g) / 255.0;
     const double db = (static_cast<double>(a.b) - b.b) / 255.0;
     const double dm = (dr + dg + db) / 3.0;
-    const double dev = std::sqrt((dr - dm) * (dr - dm) + (dg - dm) * (dg - dm) +
-                                 (db - dm) * (db - dm));
+    const double dev =
+        std::sqrt((dr - dm) * (dr - dm) + (dg - dm) * (dg - dm) + (db - dm) * (db - dm));
     const double cue_r = static_cast<double>(cue.r), cue_g = static_cast<double>(cue.g),
                  cue_b = static_cast<double>(cue.b);
     const double cm = (cue_r + cue_g + cue_b) / 3.0;
@@ -1657,8 +1671,8 @@ TEST_CASE("a capture leaves a flourish and a quiet move leaves none", "[render]"
   REQUIRE(session.has_value());
   app::Session& s = **session;
   REQUIRE(s.loadFen("8/8/8/3p4/4P3/8/8/8 w - - 0 1").has_value());  // ranks 5 and 4
-  click(s, {4, 3});  // e4
-  click(s, {3, 4});  // x d5
+  click(s, {4, 3});                                                 // e4
+  click(s, {3, 4});                                                 // x d5
   REQUIRE(s.animation().active());
   REQUIRE(s.animation().captures());
 
@@ -1786,7 +1800,8 @@ TEST_CASE("a capture on the shape leaves a flourish on its own square", "[render
   auto session = app::Session::create(test::loadVariant("torus"));
   REQUIRE(session.has_value());
   app::Session& s = **session;
-  REQUIRE(s.loadFen("8/8/8/8/8/8/8/8/8/3p4/4P3/8/8/8 w - - 0 1").has_value());  // ranks 5 and 4 of 14
+  REQUIRE(s.loadFen("8/8/8/8/8/8/8/8/8/3p4/4P3/8/8/8 w - - 0 1")
+              .has_value());  // ranks 5 and 4 of 14
   const auto click = [&](std::initializer_list<int> at) {
     app::Action a;
     a.kind = app::ActionKind::ClickCell;
@@ -2147,8 +2162,8 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
         if (std::memcmp(&a.adjacent[i], &b.adjacent[i], sizeof(Instance)) == 0) continue;
         ++n;
         CHECK(a.adjacentCells[i].source == hovered);
-        const float base = view::copyStrength(edge, a.adjacent[i].center[0],
-                                              a.adjacent[i].center[1]);
+        const float base =
+            view::copyStrength(edge, a.adjacent[i].center[0], a.adjacent[i].center[1]);
         CHECK(std::abs(a.adjacent[i].color[3] -
                        std::max(base, view::kProjectionCueFloor)) < 1e-6f);
       }
@@ -2304,8 +2319,8 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
       std::size_t pieceCount = 0;
       for (CellId c = 0; c < n; ++c)
         if (!g.pos.at(c).empty()) ++pieceCount;
-      CHECK(copyInstances == (copies.size() - 1) *
-                                 (n + pieceCount + g.seams.faces().size()));
+      CHECK(copyInstances ==
+            (copies.size() - 1) * (n + pieceCount + g.seams.faces().size()));
       CHECK(copies.size() ==
             (std::string(name) == "klein" ? std::size_t{9} : std::size_t{3}));
     }
@@ -2527,7 +2542,9 @@ TEST_CASE("a seam crossing with the copies on draws no portal (M26.3)", "[render
   CHECK(onBoard);
 }
 
-TEST_CASE("a portal is a doorway standing across its seam", "[render]") {  // The portal used to be drawn with the flat cell slab, which lies on the board however
+TEST_CASE("a portal is a doorway standing across its seam",
+          "[render]") {  // The portal used to be drawn with the flat cell slab, which
+                         // lies on the board however
   // it is scaled - so a portal on a vertical file seam came out horizontal. It is a cube
   // now, scaled thin on the axis it faces.
   const VariantSpec v = test::loadVariant("cylinder");
@@ -2570,7 +2587,8 @@ TEST_CASE("pieces get a shape from how they move", "[render]") {
   // archetype, so a pawn and a backward pawn never look alike.
   const VariantSpec torus = test::loadVariant("torus");
   REQUIRE(archetypeFor(torus.pieces[torus.findPiece("pawn")]) == Archetype::Dome);
-  REQUIRE(archetypeFor(torus.pieces[torus.findPiece("backward pawn")]) == Archetype::Chevron);
+  REQUIRE(archetypeFor(torus.pieces[torus.findPiece("backward pawn")]) ==
+          Archetype::Chevron);
   REQUIRE(archetypeFor(v.pieces[v.findPiece("king")]) == Archetype::Monolith);
   REQUIRE(archetypeFor(v.pieces[v.findPiece("rook")]) == Archetype::Tower);
   REQUIRE(archetypeFor(v.pieces[v.findPiece("bishop")]) == Archetype::Spire);
@@ -2601,10 +2619,11 @@ TEST_CASE("pieces get a shape from how they move", "[render]") {
   REQUIRE(archetypeFor(custom) == Archetype::Tower);
 }
 
-// M26.7a review fix 1: the backward pawn's mesh is radially symmetric, so nothing in it can
-// "point its way" - the silhouette itself has to differ from a pawn's, or the two read as
-// one piece. The mesh is rasterised side-on (x against z) into a mask, the way the eye sees
-// a figure in front of the camera, and the two masks must differ by a wide margin.
+// M26.7a review fix 1: the backward pawn's mesh is radially symmetric, so nothing in it
+// can "point its way" - the silhouette itself has to differ from a pawn's, or the two
+// read as one piece. The mesh is rasterised side-on (x against z) into a mask, the way
+// the eye sees a figure in front of the camera, and the two masks must differ by a wide
+// margin.
 TEST_CASE("the backward pawn's silhouette is not a pawn's", "[render]") {
   const MeshLibrary lib = MeshLibrary::build();
   constexpr int kW = 64, kH = 96;
@@ -2619,13 +2638,16 @@ TEST_CASE("the backward pawn's silhouette is not a pawn's", "[render]") {
       // Sample the triangle densely: its edges, which for a swept figure bound the mask.
       for (int a = 0; a <= 24; ++a) {
         for (int b = 0; a + b <= 24; ++b) {
-          const float u = static_cast<float>(a) / 24.0f, v = static_cast<float>(b) / 24.0f,
-                      w = 1.0f - u - v;
-          const float x = u * vert(k).pos[0] + v * vert(k + 1).pos[0] + w * vert(k + 2).pos[0];
-          const float z = u * vert(k).pos[2] + v * vert(k + 1).pos[2] + w * vert(k + 2).pos[2];
+          const float u = static_cast<float>(a) / 24.0f,
+                      v = static_cast<float>(b) / 24.0f, w = 1.0f - u - v;
+          const float x =
+              u * vert(k).pos[0] + v * vert(k + 1).pos[0] + w * vert(k + 2).pos[0];
+          const float z =
+              u * vert(k).pos[2] + v * vert(k + 1).pos[2] + w * vert(k + 2).pos[2];
           const int px = static_cast<int>((x + 0.5f) * kW);
           const int pz = static_cast<int>(z * 128.0f);  // 128 px per local unit of height
-          if (px >= 0 && px < kW && pz >= 0 && pz < kH) m[static_cast<std::size_t>(pz * kW + px)] = true;
+          if (px >= 0 && px < kW && pz >= 0 && pz < kH)
+            m[static_cast<std::size_t>(pz * kW + px)] = true;
         }
       }
     }
@@ -4018,6 +4040,123 @@ TEST_CASE("boot-dimmed dock controls are invisible at zero and cannot reset",
   CHECK(shell->session()->bootSerial() == 2);
 }
 
+namespace {
+/// Whether a draw-list vertex samples a glyph of any loaded font: text, as opposed to the
+/// white pixel strokes and fills use, or the baked line texture anti-aliased lines use.
+bool glyphVertex(const ImDrawVert& v) {
+  for (const ImFont* font : ImGui::GetIO().Fonts->Fonts)
+    for (const ImFontGlyph& g : font->Glyphs)
+      if (g.U1 > g.U0 && g.V1 > g.V0 && v.uv.x >= g.U0 && v.uv.x <= g.U1 &&
+          v.uv.y >= g.V0 && v.uv.y <= g.V1)
+        return true;
+  return false;
+}
+int glyphVertices(const ImDrawList& dl) {
+  int n = 0;
+  for (const auto& v : dl.VtxBuffer) n += glyphVertex(v) ? 1 : 0;
+  return n;
+}
+}  // namespace
+
+TEST_CASE("the dock is icon squares with no words, centred, named on hover (M29)",
+          "[render][gpu][icons][hud-layout]") {
+  if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
+  SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+  REQUIRE(SDL_Init(SDL_INIT_VIDEO));
+  struct SdlGuard {
+    ~SdlGuard() { SDL_Quit(); }
+  } sdl;
+  SDL_Window* window = SDL_CreateWindow("dock icons", 1280, 720, SDL_WINDOW_HIDDEN);
+  REQUIRE(window);
+  struct WindowGuard {
+    SDL_Window* w;
+    ~WindowGuard() { SDL_DestroyWindow(w); }
+  } guard{window};
+  auto shell = app::Shell::create({"standard"}, {});
+  shell->setVariantLoader(
+      [](const std::string& n) -> Result<VariantSpec> { return test::loadVariant(n); });
+  REQUIRE(shell->startGame("standard").has_value());
+  // One move in, so the dock carries no opening hint: every glyph left is a label.
+  REQUIRE(shell->session()->playMoveText("e2e4").has_value());
+  for (const bool manifold : {true, false}) {
+    CAPTURE(manifold);
+    auto ui = Ui::create(gpu().ctx, window,
+                         manifold ? view::Theme::manifold() : view::Theme::console());
+    REQUIRE(ui);
+    REQUIRE((*ui)->controlIcons().size() >= 29);  // the shipped set was found
+    const auto frame = [&] {
+      (*ui)->newFrame();
+      (void)(*ui)->build(*shell, 60);
+      (*ui)->endFrame();
+    };
+    for (const float scale : {1.0f, 2.0f, 3.0f}) {
+      CAPTURE(scale);
+      REQUIRE((*ui)->setScale(scale).has_value());
+      frame();
+      frame();
+      const auto* dock = ImGui::FindWindowByName("##controls");
+      REQUIRE(dock);
+      // No word on any control (the only text a dock may carry is the opening hint).
+      CHECK(glyphVertices(*dock->DrawList) == 0);
+      // Uniform squares of the row height, in the order the words had.
+      const float side = std::ceil(widgets::controlHeight());
+      std::size_t found = 0;
+      for (const char* name : {"UNDO", "RESET", "3D", "MENU"}) {
+        CAPTURE(name);
+        const auto r = (*ui)->controlRect(name);
+        REQUIRE(r.has_value());
+        ++found;
+        CHECK(std::abs((*r)[2] - (*r)[0] - side) < 1.01f);
+        CHECK(std::abs((*r)[3] - (*r)[1] - side) < 1.01f);
+        CHECK((*r)[0] >= dock->Pos.x);
+        CHECK((*r)[2] <= dock->Pos.x + dock->Size.x);
+      }
+      CHECK(found == 4);
+      // Centred at the bottom, clear of the HUD panels (the ledger ends above it).
+      const auto* vp = ImGui::GetMainViewport();
+      CHECK(std::abs(dock->Pos.x + dock->Size.x * .5f -
+                     (vp->WorkPos.x + vp->WorkSize.x * .5f)) <= 1.0f);
+      CHECK(std::abs(dock->Pos.y + dock->Size.y -
+                     (vp->WorkPos.y + vp->WorkSize.y - 16 * scale)) <= 1.0f);
+      if (const auto* recent = ImGui::FindWindowByName("##recent"); recent != nullptr)
+        CHECK(recent->Pos.y + recent->Size.y <= dock->Pos.y + 1);
+    }
+    REQUIRE((*ui)->setScale(1).has_value());
+    frame();
+    frame();
+    // Hover names the control: a tooltip window with text, while the dock stays wordless.
+    const auto undo = (*ui)->controlRect("UNDO");
+    REQUIRE(undo.has_value());
+    (*ui)->injectMouse(((*undo)[0] + (*undo)[2]) * .5f, ((*undo)[1] + (*undo)[3]) * .5f,
+                       false);
+    frame();
+    frame();
+    bool tooltip = false;
+    for (const ImGuiWindow* w : GImGui->Windows) {
+      if (!(w->Flags & ImGuiWindowFlags_Tooltip) ||
+          w->LastFrameActive != GImGui->FrameCount)
+        continue;
+      tooltip = true;
+      CHECK(glyphVertices(*w->DrawList) > 0);
+    }
+    CHECK(tooltip);
+    CHECK(glyphVertices(*ImGui::FindWindowByName("##controls")->DrawList) == 0);
+    CHECK(shell->session()->game().plyCount() == 1);
+    (*ui)->injectMouse(-10, -10, false);
+    frame();
+    // With the icons switched off the words come back, and so do their widths.
+    shell->settings().controlIcons = false;
+    frame();
+    frame();
+    CHECK(glyphVertices(*ImGui::FindWindowByName("##controls")->DrawList) > 0);
+    const auto word = (*ui)->controlRect("UNDO");
+    REQUIRE(word.has_value());
+    CHECK((*word)[2] - (*word)[0] > std::ceil(widgets::controlHeight()) + 1);
+    shell->settings().controlIcons = true;
+    CHECK(gpu().ctx.takeValidationMessages().empty());
+  }
+}
+
 TEST_CASE("the first HUD frame measures current turn and recent rows",
           "[render][gpu][capture-hud]") {
   if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
@@ -4763,7 +4902,9 @@ TEST_CASE("result panel rematches, returns to menu and collapses without pausing
   frame();
   frame();
   // The controls use measured panel coordinates; existing dock fixtures stay untouched.
-  auto* result = ImGui::FindWindowByName("##result");
+  const auto* result = ImGui::FindWindowByName("##result");
+  REQUIRE(result != nullptr);
+  // The action row stays inside the panel.
   const auto click = [&](ImVec2 p) {
     (*ui)->injectMouse(p.x, p.y, true);
     frame();
@@ -4771,17 +4912,27 @@ TEST_CASE("result panel rematches, returns to menu and collapses without pausing
     frame();
   };
   const auto boot = session.bootSerial();
-  // The stacked layout (M23.11 3b): REMATCH is the first of three full-width rows.
-  click(ImVec2(result->Pos.x + result->Size.x * .5f,
-               result->Pos.y + result->Size.y * .49f));
+  // M29: REMATCH, REVIEW and MENU are one row of icon squares; the interface reports
+  // where it drew each control, by its automation name.
+  // The dock has a MENU too: the panel's controls are asked for by their window.
+  const auto centre = [&](const char* name) {
+    const auto r = (*ui)->controlRect(name, "##result");
+    REQUIRE(r.has_value());
+    return ImVec2(((*r)[0] + (*r)[2]) * .5f, ((*r)[1] + (*r)[3]) * .5f);
+  };
+  const auto rematch = centre("REMATCH"), menu = centre("MENU");
+  CHECK(rematch.y == menu.y);
+  CHECK(rematch.x < menu.x);
+  CHECK(rematch.x > result->Pos.x);
+  CHECK(menu.x < result->Pos.x + result->Size.x);
+  CHECK(menu.y < result->Pos.y + result->Size.y);
+  click(rematch);
   CHECK(session.game().plyCount() == 0);
   CHECK(session.bootSerial() == boot + 1);
   mate();
   frame();
   frame();
-  result = ImGui::FindWindowByName("##result");
-  click(ImVec2(result->Pos.x + result->Size.x * .5f,
-               result->Pos.y + result->Size.y * .89f));
+  click(centre("MENU"));
   CHECK(shell->screen() == app::Screen::MainMenu);
   CHECK(gpu().ctx.takeValidationMessages().empty());
 }

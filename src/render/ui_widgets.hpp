@@ -7,6 +7,7 @@
 
 #include <imgui.h>
 
+#include "render/control_icons.hpp"
 #include "view/theme.hpp"
 
 /// Small drawing helpers shared by the game's HUD and its menus.
@@ -125,6 +126,47 @@ bool stepper(const char* id, int& value, int lo, int hi, const view::Theme& them
 bool button(const char* label, const view::Theme& theme, float width = 0.0f,
             bool primary = false, bool cold = false, bool enabled = true,
             ImFont* font = nullptr, bool compact = false);
+
+/// An in-game control drawn as an icon instead of a word (M29). The same input target
+/// and plate as `button` - the id is the automation name tests and the console click by,
+/// unchanged - with the icon drawn where the caption was, in the caption's ink for the
+/// same state: `cold` in the geometry hue, `primary` or `lit` in the accent, disabled
+/// faint. `lit` is a toggle that is on: the accent, the icon's own lit paths, and a dot
+/// under it. A missing icon (`icon == nullptr`) falls back to the word, never to an empty
+/// button. `title` (with `shortcut`) is the control's name on hover.
+struct IconButton {
+  const ControlIcon* icon{nullptr};
+  const ControlIcons* set{nullptr};
+  const char* title{nullptr};
+  const char* shortcut{nullptr};
+  ImFont* tooltipFont{nullptr};
+  bool lit{false};
+  bool primary{false};
+  bool cold{false};
+  bool enabled{true};
+  bool compact{false};
+};
+/// Returns true on a press. `width` 0 is a square of the control height; `font` is the
+/// word's typeface for the fallback.
+bool iconButton(const char* id, const IconButton& button, const view::Theme& theme,
+                float width = 0.0f, ImFont* font = nullptr);
+
+/// The side of the icon's design box inside a `width` x `height` control at UI scale
+/// `scale`: 24 px of a 42 px square at 1x, so the 2-unit stroke is 2 px.
+[[nodiscard]] float iconBox(float width, float height, float scale) noexcept;
+
+/// Draw one flattened icon with its design box centred on `centre` and `box` px wide:
+/// strokes as anti-aliased polylines with round caps and joins, fills as polygons, dots
+/// as discs, every width scaled from the set's grid units. `lit` selects the paths drawn
+/// only in that state.
+void drawControlIcon(ImDrawList* dl, const ControlIcon& icon, const ControlIcons& set,
+                     ImVec2 centre, float box, bool lit, ImU32 colour);
+
+/// The name of the control under the pointer (and its shortcut, dim), as a tooltip in
+/// the interface's own panel colours. Shown for a disabled control too, so a greyed
+/// button still says what it would do. Call right after the control.
+void controlTooltip(const char* title, const char* shortcut, const view::Theme& theme,
+                    ImFont* font = nullptr);
 
 /// A settings control that cycles its value on press. There are no drop-downs in the
 /// interface: a settings screen is a list of states, and hiding the states behind a

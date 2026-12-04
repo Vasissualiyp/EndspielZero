@@ -17,6 +17,7 @@
 #include "app/session.hpp"
 #include "app/shell.hpp"
 #include "assets/piece_model.hpp"
+#include "render/control_icons.hpp"
 #include "render/deco.hpp"
 #include "render/overture_scene.hpp"
 #include "render/piece_icon.hpp"
@@ -204,6 +205,17 @@ class Ui {
   /// that produces blurry text is not worth having. Must not be called inside a frame.
   Result<void> setScale(float scale);
   void setIconStyle(IconStyle s) noexcept { iconStyle_ = s; }
+  /// The in-game control icons (M29). `create` loads `assets/icons/controls.toml`; an
+  /// empty set means every control shows its word.
+  void setControlIcons(ControlIcons icons) { icons_ = std::move(icons); }
+  [[nodiscard]] const ControlIcons& controlIcons() const noexcept { return icons_; }
+  /// Where the last frame drew the control with this automation name (UNDO, ADJ,
+  /// REMATCH, ...), in screen pixels as x0, y0, x1, y1 - so a test clicks a control by
+  /// its name rather than by a width it has to know. A name two windows share (the
+  /// dock's MENU and the result panel's) is told apart by `window` (`##controls`,
+  /// `##result`, `##pause`); empty takes the first drawn.
+  [[nodiscard]] std::optional<std::array<float, 4>> controlRect(
+      std::string_view id, std::string_view window = {}) const;
   /// Cinema mode: the board is the whole frame and the interface's furniture is dropped.
   /// The one thing still drawn is the frame's own look - the grade and the vignette.
   /// What the trailer panel says about a render in progress, and whether one is running
@@ -588,6 +600,25 @@ class Ui {
   /// Which flat-piece table to draw from. Pushed in from the player's settings; the
   /// interface holds no opinion of its own about it.
   IconStyle iconStyle_{IconStyle::Faceted};
+  /// The control icons (M29), the setting that switches them off for a frame, and the
+  /// controls this frame drew by name.
+  ControlIcons icons_;
+  bool controlIconsOn_{true};
+  struct ControlRecord {
+    std::string id, window;
+    std::array<float, 4> rect;
+  };
+  std::vector<ControlRecord> controlRects_;
+  /// The icon a control draws, or null when it shows its word: the set lacks it, or the
+  /// player turned icons off.
+  [[nodiscard]] const ControlIcon* iconFor(const char* name) const noexcept;
+  /// One in-game control: an icon button by its automation name `id`, drawn through
+  /// `widgets::iconButton`, its rectangle recorded for `controlRect`. `wordWidth` is the
+  /// width the word takes when the icon is missing; `lit` a toggle that is on, `primary`
+  /// the accent without the dot, `cold` the geometry hue.
+  bool controlButton(const char* id, const char* icon, const char* title,
+                     const char* shortcut, bool lit, bool primary, bool cold,
+                     bool enabled, float width, bool compact = false);
   float scale_{1.0f};
   /// True while the interface is dressing a cinema capture rather than building a screen
   /// (M18.3). Off for ordinary play, so the frame is byte-for-byte what it always was.

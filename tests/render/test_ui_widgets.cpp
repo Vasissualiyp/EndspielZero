@@ -219,6 +219,10 @@ struct ControlHarness {
 bool sameDrawing(const ControlSample& a, const ControlSample& b) {
   return a.vertices == b.vertices;
 }
+bool sameVertices(const std::vector<ControlVertex>& a,
+                  const std::vector<ControlVertex>& b) {
+  return a == b;
+}
 }  // namespace
 
 TEST_CASE("manifold menu plates have finite hit targets and measured wrapped captions",
@@ -534,16 +538,242 @@ TEST_CASE("station pane fades include custom chrome and child draw lists",
 
 TEST_CASE("a flat copy token's packed ink carries I(d) in alpha once (M26.7b)",
           "[render][ui]") {
-  // The token path packs `u32(projectedInk(c, a), 1.0f)`: the colour stays straight and the
-  // alpha byte is I(d). A premultiplied colour or a second alpha would dim it by I(d)^2.
+  // The token path packs `u32(projectedInk(c, a), 1.0f)`: the colour stays straight and
+  // the alpha byte is I(d). A premultiplied colour or a second alpha would dim it by
+  // I(d)^2.
   const view::Rgba c{0.8f, 0.6f, 0.4f, 1.0f};
   for (const float a : {0.97f, 0.5f, 0.14f, 0.07f}) {
     const ImU32 packed = render::widgets::u32(view::projectedInk(c, a), 1.0f);
-    const auto byte = [&](int shift) { return static_cast<int>((packed >> shift) & 0xFFu); };
-    CHECK(std::abs(byte(IM_COL32_A_SHIFT) - static_cast<int>(std::lround(a * 255.0f))) <= 1);
+    const auto byte = [&](int shift) {
+      return static_cast<int>((packed >> shift) & 0xFFu);
+    };
+    CHECK(std::abs(byte(IM_COL32_A_SHIFT) - static_cast<int>(std::lround(a * 255.0f))) <=
+          1);
     CHECK(std::abs(byte(IM_COL32_R_SHIFT) - 204) <= 1);
     CHECK(std::abs(byte(IM_COL32_G_SHIFT) - 153) <= 1);
     CHECK(std::abs(byte(IM_COL32_B_SHIFT) - 102) <= 1);
   }
+}
+#endif
+
+// ---------------------------------------------------------------------- M29 icon buttons
+#ifdef CB_HAVE_IMGUI
+#include <filesystem>
+#include <string>
+
+#include <imgui_internal.h>
+
+#include "io/icon_set.hpp"
+#include "render/control_icons.hpp"
+
+namespace {
+const render::ControlIcons& shippedIcons() {
+  static const render::ControlIcons set = [] {
+    auto doc = io::loadIconSet(std::filesystem::path(CB_SOURCE_DIR) /
+                               "assets/icons/controls.toml");
+    REQUIRE(doc.has_value());
+    return render::ControlIcons::fromDoc(*doc);
+  }();
+  return set;
+}
+
+struct IconSample {
+  std::array<float, 4> rect{};
+  std::vector<ControlVertex> vertices;
+  int glyphs{0};
+  int ink{0};
+  float maxLuminance{0};
+  bool pressed{false}, held{false}, tooltip{false};
+  std::string tooltipText;
+};
+
+/// One icon button per frame, the pointer where the test puts it, the tooltip read back
+/// from the windows the frame created.
+struct IconHarness {
+  ImGuiContext* previous{ImGui::GetCurrentContext()};
+  ImGuiContext* context{ImGui::CreateContext()};
+  float scale;
+  IconHarness(float s) : scale(s) {
+    ImGui::SetCurrentContext(context);
+    auto& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1280, 720);
+    io.IniFilename = nullptr;
+    io.FontGlobalScale = s;
+    ImFontConfig font;
+    font.SizePixels = 15;
+    io.Fonts->AddFontDefault(&font);
+    unsigned char* pixels = nullptr;
+    int w = 0, h = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+    io.AddMousePosEvent(-100, -100);
+    (void)read(view::Theme::console(), "undo");
+    (void)read(view::Theme::console(), "undo");
+  }
+  ~IconHarness() {
+    ImGui::DestroyContext(context);
+    ImGui::SetCurrentContext(previous);
+  }
+  IconSample read(const view::Theme& theme, const char* icon, bool lit = false,
+                  bool enabled = true, bool cold = false, const char* title = "Undo",
+                  const char* shortcut = "U") {
+    ImGui::SetCurrentContext(context);
+    const render::widgets::ScopedVisualTime clock(0.3);
+    ImGui::NewFrame();
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(ImVec2(400, 300));
+    ImGui::Begin("icons", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
+    ImGui::SetCursorScreenPos(ImVec2(40, 40));
+    auto* dl = ImGui::GetWindowDrawList();
+    // Stroke UVs stay on the white pixel, so a textured vertex is a glyph.
+    dl->Flags &= ~ImDrawListFlags_AntiAliasedLinesUseTex;
+    const int start = dl->VtxBuffer.Size;
+    render::widgets::IconButton b;
+    b.icon = icon != nullptr ? shippedIcons().find(icon) : nullptr;
+    b.set = &shippedIcons();
+    b.title = title;
+    b.shortcut = shortcut;
+    b.lit = lit;
+    b.cold = cold;
+    b.enabled = enabled;
+    IconSample out;
+    out.pressed = render::widgets::iconButton("UNDO", b, theme, 0, nullptr);
+    out.held = ImGui::IsItemActive();
+    const auto min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+    out.rect = {min.x, min.y, max.x, max.y};
+    ImGui::End();
+    ImGui::PopStyleVar();
+    const auto white = ImGui::GetFontTexUvWhitePixel();
+    for (int i = start; i < dl->VtxBuffer.Size; ++i) {
+      const auto& v = dl->VtxBuffer[i];
+      out.vertices.push_back({v.pos.x, v.pos.y, v.uv.x, v.uv.y, v.col});
+      if (v.uv.x != white.x || v.uv.y != white.y) ++out.glyphs;
+      const float r = static_cast<float>((v.col >> IM_COL32_R_SHIFT) & 255) / 255.0f;
+      const float g = static_cast<float>((v.col >> IM_COL32_G_SHIFT) & 255) / 255.0f;
+      const float bl = static_cast<float>((v.col >> IM_COL32_B_SHIFT) & 255) / 255.0f;
+      const float a = static_cast<float>((v.col >> IM_COL32_A_SHIFT) & 255) / 255.0f;
+      if (a > 0.9f) {
+        out.maxLuminance =
+            std::max(out.maxLuminance, 0.2126f * r + 0.7152f * g + 0.0722f * bl);
+        ++out.ink;
+      }
+    }
+    for (const ImGuiWindow* w : GImGui->Windows) {
+      if (!(w->Flags & ImGuiWindowFlags_Tooltip) ||
+          w->LastFrameActive != GImGui->FrameCount)
+        continue;
+      out.tooltip = true;
+      for (const auto& v : w->DrawList->VtxBuffer)
+        if (v.uv.x != white.x || v.uv.y != white.y) out.tooltipText += "g";
+    }
+    ImGui::EndFrame();
+    return out;
+  }
+  void mouse(bool down, bool inside = true) {
+    ImGui::SetCurrentContext(context);
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(inside ? 61.0f : -100.0f, inside ? 61.0f : -100.0f);
+    io.AddMouseButtonEvent(0, down);
+  }
+};
+}  // namespace
+
+TEST_CASE("an icon button is a square that keeps its id and draws no word",
+          "[render][icons]") {
+  for (const bool manifold : {false, true}) {
+    for (const float scale : {1.0f, 2.0f, 3.0f}) {
+      CAPTURE(manifold, scale);
+      const auto theme = manifold ? view::Theme::manifold() : view::Theme::console();
+      IconHarness h(scale);
+      const auto idle = h.read(theme, "undo");
+      // A square of the control height, whatever the theme or scale.
+      const float side = std::ceil(render::widgets::controlHeight());
+      CHECK(std::abs(idle.rect[2] - idle.rect[0] - side) < 1.01f);
+      CHECK(std::abs(idle.rect[3] - idle.rect[1] - side) < 1.01f);
+      // Ink, but no glyph: the word is gone and the icon is there.
+      CHECK(idle.glyphs == 0);
+      CHECK(idle.ink > 0);
+      CHECK_FALSE(idle.tooltip);
+      // The ink stays inside the button (the plate's own edge lines straddle it by half
+      // their width).
+      for (const auto& v : idle.vertices) {
+        CHECK(v.x >= idle.rect[0] - 1 - scale);
+        CHECK(v.x <= idle.rect[2] + 1 + scale);
+        CHECK(v.y >= idle.rect[1] - 1 - scale);
+        CHECK(v.y <= idle.rect[3] + 1 + scale);
+      }
+    }
+  }
+  // The automation name is the id, as it was for the word.
+  IconHarness h(1);
+  ImGui::NewFrame();
+  ImGui::Begin("ids");
+  const auto id = ImGui::GetID("UNDO");
+  render::widgets::IconButton b;
+  b.icon = shippedIcons().find("undo");
+  b.set = &shippedIcons();
+  render::widgets::iconButton("UNDO", b, view::Theme::manifold());
+  CHECK(ImGui::GetItemID() == id);
+  ImGui::End();
+  ImGui::EndFrame();
+}
+
+TEST_CASE("icon button states: lit and idle differ, disabled is dimmer, hover names it",
+          "[render][icons]") {
+  for (const bool manifold : {false, true}) {
+    CAPTURE(manifold);
+    const auto theme = manifold ? view::Theme::manifold() : view::Theme::console();
+    IconHarness h(1);
+    const auto idle = h.read(theme, "adjacent");
+    const auto lit = h.read(theme, "adjacent", true);
+    const auto disabled = h.read(theme, "adjacent", false, false);
+    const auto cold = h.read(theme, "adjacent", false, true, true);
+    CHECK_FALSE(sameVertices(idle.vertices, lit.vertices));
+    CHECK_FALSE(sameVertices(idle.vertices, cold.vertices));
+    CHECK(disabled.maxLuminance < idle.maxLuminance - 0.1f);
+    CHECK(disabled.glyphs == 0);
+    CHECK(lit.glyphs == 0);
+    // Hover: the pointer over the button changes the drawing and raises the tooltip,
+    // which carries text (the name and the shortcut); nothing is pressed by hovering.
+    h.mouse(false);
+    (void)h.read(theme, "adjacent");
+    const auto hover = h.read(theme, "adjacent");
+    CHECK_FALSE(hover.pressed);
+    CHECK_FALSE(sameVertices(idle.vertices, hover.vertices));
+    CHECK(hover.tooltip);
+    CHECK(hover.tooltipText.size() > 4);
+    // Held: the button down is its own state, and the release inside presses it.
+    h.mouse(true);
+    const auto held = h.read(theme, "adjacent");
+    CHECK(held.held);
+    CHECK_FALSE(sameVertices(hover.vertices, held.vertices));
+    h.mouse(false);
+    CHECK(h.read(theme, "adjacent").pressed);
+    // A disabled control still says what it is, and never presses.
+    h.mouse(true);
+    const auto heldDisabled = h.read(theme, "adjacent", false, false);
+    CHECK(heldDisabled.tooltip);
+    h.mouse(false);
+    CHECK_FALSE(h.read(theme, "adjacent", false, false).pressed);
+    h.mouse(false, false);
+    (void)h.read(theme, "adjacent");
+  }
+}
+
+TEST_CASE("a missing icon falls back to the word, never an empty button",
+          "[render][icons]") {
+  IconHarness h(1);
+  const auto word = h.read(view::Theme::manifold(), nullptr);
+  CHECK(word.glyphs > 0);
+  CHECK(word.rect[2] - word.rect[0] > std::ceil(render::widgets::controlHeight()) + 1);
+  const auto icon = h.read(view::Theme::manifold(), "undo");
+  CHECK(icon.glyphs == 0);
+  // No title, no tooltip.
+  h.mouse(false);
+  (void)h.read(view::Theme::manifold(), "undo", false, true, false, nullptr, nullptr);
+  CHECK_FALSE(
+      h.read(view::Theme::manifold(), "undo", false, true, false, nullptr, nullptr)
+          .tooltip);
 }
 #endif

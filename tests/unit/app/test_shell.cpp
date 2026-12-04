@@ -460,6 +460,22 @@ TEST_CASE("the Klein square shift can be negative, within its own range", "[unit
   REQUIRE(fine.kleinShift == -3.0f);
 }
 
+TEST_CASE("the in-game controls draw icons unless told not to (M29)", "[unit][app]") {
+  const Settings defaults;
+  CHECK(defaults.controlIcons);
+  const auto path = tempSettings("icons.conf");
+  Settings s;
+  s.controlIcons = false;
+  REQUIRE(s.save(path).has_value());
+  CHECK_FALSE(Settings::load(path).controlIcons);
+  // A file from before M29 has no such line and keeps the icons.
+  {
+    std::ofstream out(path);
+    out << "flat_view = true\n";
+  }
+  CHECK(Settings::load(path).controlIcons);
+}
+
 TEST_CASE("the tiled view's switch persists, and an old ring count is dropped (M26.1)",
           "[unit][app]") {
   // M22.3 saved `adjacent_boards` and `adjacent_rings`; M26.1 draws one ring, so there is
@@ -802,8 +818,9 @@ TEST_CASE("a watch ends on its own and returns to the menu", "[unit][app][watch]
 TEST_CASE("a watched game arrives flat too and never saves the shape (M26.2b)",
           "[unit][app][watch][fold]") {
   // Watch a game used to force the shape, fully formed, right after the start. The start
-  // itself must already leave SHAPE and ADJ off, whatever the last game left on, for every
-  // glued showcase game, and the settings file it writes must not carry either switch.
+  // itself must already leave SHAPE and ADJ off, whatever the last game left on, for
+  // every glued showcase game, and the settings file it writes must not carry either
+  // switch.
   const auto settingsPath = tempSettings("watch-flat.conf");
   auto shell = makeShell(settingsPath);
   shell->setBundledGames({

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <span>
@@ -19,6 +20,7 @@
 #include <imgui_impl_vulkan.h>
 #include <imgui_internal.h>
 
+#include "io/icon_set.hpp"
 #include "io/notation.hpp"
 #include "pieces/atom.hpp"
 #include "render/deco.hpp"
@@ -382,6 +384,46 @@ std::filesystem::path findFont(const char* name) {
   return {};
 }
 
+/// An authored asset under `assets/` (the icon set, M29), found the way the fonts are:
+/// beside the binary first, then the working directory, then an install.
+std::filesystem::path findAsset(const char* name) {
+  std::vector<std::filesystem::path> roots;
+  if (const char* base = SDL_GetBasePath(); base != nullptr) {
+    const std::filesystem::path exe(base);
+    roots.push_back(exe / "assets");
+    roots.push_back(exe / ".." / ".." / ".." / ".." / "assets");  // build/dev/src/gui
+    roots.push_back(exe / ".." / ".." / ".." / "assets");         // build/dev/tests
+    roots.push_back(exe / ".." / "share" / "endspielzero" / "assets");
+  }
+  for (const char* rel :
+       {"assets", "../assets", "../../assets", "../../../assets",
+        "share/endspielzero/assets", "/usr/share/endspielzero/assets"}) {
+    roots.emplace_back(rel);
+  }
+  for (const auto& root : roots) {
+    std::error_code ec;
+    const std::filesystem::path p = root / name;
+    if (std::filesystem::exists(p, ec)) return p;
+  }
+  return {};
+}
+
+/// The shipped control icons, or an empty set with a note on stderr: the interface then
+/// shows words, and a capture still runs.
+ControlIcons loadControlIcons() {
+  const auto file = findAsset("icons/controls.toml");
+  if (file.empty()) {
+    std::fprintf(stderr, "control icons: assets/icons/controls.toml not found; words\n");
+    return {};
+  }
+  auto doc = io::loadIconSet(file);
+  if (!doc.has_value()) {
+    std::fprintf(stderr, "control icons disabled: %s\n", doc.error().format().c_str());
+    return {};
+  }
+  return ControlIcons::fromDoc(*doc);
+}
+
 Result<VkShaderModule> makeShader(const VulkanContext& ctx,
                                   std::span<const std::uint8_t> spv) {
   VkShaderModuleCreateInfo sci{};
@@ -578,6 +620,7 @@ Result<std::unique_ptr<Ui>> Ui::create(const VulkanContext& ctx, SDL_Window* win
   if (auto r = ui->loadFonts(); !r.has_value()) {
     return fail(r.error().code, r.error().message);
   }
+  ui->icons_ = loadControlIcons();
   ui->applyStyle();
 
   if (!ImGui_ImplSDL3_InitForVulkan(window)) {
@@ -1986,9 +2029,45 @@ void Ui::drawDebugConsole(app::Shell& shell) {
   ImGui::End();
 }
 
+const ControlIcon* Ui::iconFor(const char* name) const noexcept {
+  if (!controlIconsOn_ || name == nullptr) return nullptr;
+  return icons_.find(name);
+}
+
+bool Ui::controlButton(const char* id, const char* icon, const char* title,
+                       const char* shortcut, bool lit, bool primary, bool cold,
+                       bool enabled, float width, bool compact) {
+  widgets::IconButton b;
+  b.icon = iconFor(icon);
+  b.set = &icons_;
+  b.title = title;
+  b.shortcut = shortcut;
+  b.tooltipFont = static_cast<ImFont*>(fontLabel_);
+  b.lit = lit;
+  b.primary = primary;
+  b.cold = cold;
+  b.enabled = enabled;
+  b.compact = compact;
+  const bool pressed = widgets::iconButton(id, b, theme_, width, actionFont());
+  const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+  controlRects_.push_back({id, ImGui::GetCurrentWindow()->Name,
+                           std::array<float, 4>{min.x, min.y, max.x, max.y}});
+  return pressed;
+}
+
+std::optional<std::array<float, 4>> Ui::controlRect(std::string_view id,
+                                                    std::string_view window) const {
+  for (const auto& record : controlRects_)
+    if (record.id == id && (window.empty() || record.window == window))
+      return record.rect;
+  return std::nullopt;
+}
+
 UiRequest Ui::build(app::Shell& shell, float fps) {
   implantRecords_.clear();
   toolRects_.clear();
+  controlRects_.clear();
+  controlIconsOn_ = shell.settings().controlIcons;
   seamHover_.reset();
   const widgets::ScopedVisualTime visualTime(visualTime_);
   updateKeyboardNavigation(shell);
@@ -2913,7 +2992,17 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   // The trailer's timeline strip takes the bottom edge; the controls sit above it.
   const float timelineLift = shell.attracting() ? buildTrailerTimeline(shell) : 0.0f;
   std::vector<float> dockWidths;
+  std::vector<bool> dockIcons;
   std::size_t adjacentSlot = static_cast<std::size_t>(-1);
+  const float fullRowHeight = std::ceil(controlHeight());
+  // M29: a control with an icon is a square of the row height; one without (the icon
+  // missing, or icons switched off) keeps the width its word needs. Measured here in
+  // the order the buttons are drawn below.
+  const auto dockWidth = [&](const char* iconName, float wordWidth) {
+    const bool icon = iconFor(iconName) != nullptr;
+    dockIcons.push_back(icon);
+    return icon ? fullRowHeight : px(wordWidth);
+  };
   // Sampled once: the AXES click below changes the view mid-frame, and the dock layout
   // above must keep the button count it was measured for.
   const bool offInitialView = v.dims.dims() > 2 && !session.atInitialView();
@@ -2923,48 +3012,63 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   const AdjacentButton adjacentBtn = adjacentButton(
       shell.settings(), session.flatView(), hasPlaySurface(v),
       !view::adjacentCopies(v, session.viewConfig(), view::kAdjacentRings).empty());
+  // The view-mode toggle shows the state it is in (M29): its picture is sampled with the
+  // layout too. `viewModeButton` states the branch so it can be tested with no device.
+  const bool surfaceAvailable = hasPlaySurface(session.variant());
+  const ViewModeButton mode =
+      viewModeButton(shell.settings(), session.flatView(), surfaceAvailable);
+  const char* modeIcon =
+      mode.pieceStyle
+          ? (shell.settings().shapePieceCylinders ? "pieces-flat" : "pieces-solid")
+          : (session.flatView() ? "view-flat" : "view-solid");
+  const bool upright = shell.settings().followUpright;
   if (!shell.attracting() && !shell.watching()) {
     // Review replaces the game actions with the cursor controls (M23.11 3b).
     if (reviewing)
-      dockWidths = {px(56), px(56), px(140)};
+      dockWidths = {dockWidth("step-back", 56), dockWidth("step-forward", 56),
+                    dockWidth("exit-review", 140)};
     else
-      dockWidths = {px(78), px(84)};
-    if (v.dims.dims() > 2) dockWidths.push_back(px(78));
-    if (offInitialView) dockWidths.push_back(px(96));
-    dockWidths.push_back(px(64));
+      dockWidths = {dockWidth("undo", 78), dockWidth("reset", 84)};
+    if (v.dims.dims() > 2) dockWidths.push_back(dockWidth("axes", 78));
+    if (offInitialView) dockWidths.push_back(dockWidth("initial", 96));
+    dockWidths.push_back(dockWidth(modeIcon, 64));
     if (adjacentBtn.offered) {
       adjacentSlot = dockWidths.size();
-      dockWidths.push_back(px(52));
+      dockWidths.push_back(dockWidth("adjacent", 52));
     }
     if (hasPlaySurface(v)) {
-      dockWidths.push_back(px(84));
+      dockWidths.push_back(dockWidth("shape", 84));
       if (shell.settings().geometryView && !session.flatView()) {
-        for (float width : {100.0f, 92.0f, 84.0f}) dockWidths.push_back(px(width));
+        dockWidths.push_back(dockWidth("camera", 100));
+        dockWidths.push_back(dockWidth("invert", 92));
+        dockWidths.push_back(dockWidth("ghost", 84));
         if (shell.settings().cameraMode != "off" && PlaySurface::slidesAlongRanks(v))
-          dockWidths.push_back(px(92));
+          dockWidths.push_back(dockWidth("noclip", 92));
       }
     }
     if (shell.settings().cameraMode != "off" && shell.settings().geometryView)
-      dockWidths.push_back(px(92));
-    dockWidths.push_back(px(78));
+      dockWidths.push_back(dockWidth(upright ? "upright" : "tilt", 92));
+    dockWidths.push_back(dockWidth("menu", 78));
   }
   const float dockAvailable = vp->WorkSize.x - 2 * margin - 2 * hudPad;
-  const float fullRowHeight = std::ceil(controlHeight());
   const std::size_t gameButtons = reviewing ? 3 : 2;
   const auto fullDock = dockLayout(dockWidths, gameButtons, dockAvailable, fullRowHeight,
                                    ImGui::GetStyle().ItemSpacing.x, px(12));
   const bool compactDock = fullDock.height > fullRowHeight;
-  if (compactDock) {
-    for (float& width : dockWidths) width *= .98f;
-    // A wrapped dock is already crowded: the three-letter ADJ gives up the most so it
-    // does not cost the dock a further row (and the ledger above it its room).
-    if (adjacentSlot < dockWidths.size()) dockWidths[adjacentSlot] = px(34);
-  }
   const float dockRowHeight =
       compactDock
           ? std::ceil(std::max(controlHeight() * 20 / 42,
                                actionFont()->FontSize + 4 * ImGui::GetFontSize() / 15))
           : fullRowHeight;
+  if (compactDock) {
+    // An icon stays a square, of the shorter row; a word gives up a little.
+    for (std::size_t i = 0; i < dockWidths.size(); ++i)
+      dockWidths[i] = dockIcons[i] ? dockRowHeight : dockWidths[i] * .98f;
+    // A wrapped dock is already crowded: the three-letter ADJ gives up the most so it
+    // does not cost the dock a further row (and the ledger above it its room).
+    if (adjacentSlot < dockWidths.size() && !dockIcons[adjacentSlot])
+      dockWidths[adjacentSlot] = px(34);
+  }
   const auto dock =
       compactDock ? dockLayout(dockWidths, gameButtons, dockAvailable, dockRowHeight,
                                ImGui::GetStyle().ItemSpacing.x, px(12))
@@ -3007,14 +3111,20 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   // Keep original button IDs and enable predicates. Boot adds a temporary input gate.
   ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1.0f);
   ImGui::BeginDisabled(hudContent_ < 1.0f);
-  const auto dockButton = [&](const char* name, const view::Theme& theme, float width,
-                              bool primary, bool cold, bool enabled, ImFont* font) {
+  // M29: every dock control is `controlButton` - an icon by name, with the word (at
+  // `wordWidth`) as its fallback, and the control's name and shortcut on hover. `id` is
+  // the automation name and does not change.
+  const auto dockButton = [&](const char* id, const char* iconName, const char* title,
+                              const char* shortcut, bool lit, bool primary, bool cold,
+                              bool enabled, float wordWidth) {
+    float width = iconFor(iconName) != nullptr ? fullRowHeight : px(wordWidth);
     if (!dockWidths.empty()) {
       const auto& rect = dock.buttons.at(dockIndex++);
       ImGui::SetCursorScreenPos(ImVec2(dockOrigin.x + rect.x, dockOrigin.y + rect.y));
       width = rect.width;
     }
-    return widgets::button(name, theme, width, primary, cold, enabled, font, compactDock);
+    return controlButton(id, iconName, title, shortcut, lit, primary, cold, enabled,
+                         width, compactDock);
   };
   if (shell.attracting()) {
     // A trailer beat is a watch run under the hood, so `watching()` is also true here -
@@ -3025,28 +3135,33 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     // The shape buttons are offered while it plays too; the stepping and keyframe rows
     // only while editing. They sit above the main row, so the main row never moves.
     buildTrailerEditRows(shell, session, request, small, editing);
-    if (dockButton("STOP TRAILER", t, px(180), false, true, true, actionFont())) {
+    if (dockButton("STOP TRAILER", "stop", "Stop the trailer", "Esc", false, false, true,
+                   true, 180)) {
       shell.stopAttract();
     }
     ImGui::SameLine();
     // Back to the first beat (deferred a frame - it replaces the session this frame
     // holds).
-    if (dockButton("RESTART", t, px(110), false, true, true, actionFont())) {
+    if (dockButton("RESTART", "restart", "Restart the trailer", nullptr, false, false,
+                   true, true, 110)) {
       shell.requestTrailerRestart();
     }
     ImGui::SameLine();
     // Render the whole trailer to a video, frame by frame, in a separate process - what
     // plays here is as fast as this machine can draw it, what is rendered is every frame.
-    if (dockButton("RENDER", t, px(110), renderRunning_, true, !renderRunning_,
-                   actionFont())) {
+    if (dockButton("RENDER", "render", "Render the trailer to video", nullptr,
+                   renderRunning_, false, true, !renderRunning_, 110)) {
       request.renderTrailer = true;
     }
     ImGui::SameLine();
-    // Pause without the edit controls; edit mode pauses too, so then it only reads.
+    // Pause without the edit controls; edit mode pauses too, so then it only reads. The
+    // picture is the action, as the word was (a transport control's convention), set in
+    // the accent while paused so the way on is the obvious one.
     {
       const bool paused = shell.trailerPaused() || editing;
-      if (dockButton(paused ? "PLAY" : "PAUSE", t, px(100), paused, true, !editing,
-                     actionFont())) {
+      if (dockButton(paused ? "PLAY" : "PAUSE", paused ? "play" : "pause",
+                     paused ? "Play" : "Pause", "Space", false, paused, true, !editing,
+                     100)) {
         shell.setTrailerPaused(!shell.trailerPaused());
       }
     }
@@ -3059,7 +3174,9 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       const char* label = cam == app::TrailerCamera::Auto     ? "CAM: AUTO"
                           : cam == app::TrailerCamera::Follow ? "CAM: FOLLOW"
                                                               : "CAM: AUTHORED";
-      if (dockButton(label, t, px(150), false, true, true, actionFont())) {
+      // A word, deliberately: a three-state cycle names its state better than a picture
+      // could (M29), and so does the edit toggle below - both are authoring tools.
+      if (dockButton(label, nullptr, nullptr, nullptr, false, false, true, true, 150)) {
         shell.setTrailerCamera(
             cam == app::TrailerCamera::Auto     ? app::TrailerCamera::Follow
             : cam == app::TrailerCamera::Follow ? app::TrailerCamera::Authored
@@ -3067,8 +3184,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       }
     }
     ImGui::SameLine();
-    if (dockButton(editing ? "DONE" : "EDIT CAMERA", t, px(editing ? 78 : 140), editing,
-                   true, true, actionFont())) {
+    if (dockButton(editing ? "DONE" : "EDIT CAMERA", nullptr, nullptr, nullptr, false,
+                   editing, true, true, editing ? 78.0f : 140.0f)) {
       shell.setTrailerEditing(!editing);
     }
     ImGui::SameLine();
@@ -3085,7 +3202,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   } else if (shell.watching()) {
     // Watching is not playing: the only control that matters is the way out, so it is
     // the only one offered. Esc does the same (M12.8).
-    if (dockButton("STOP WATCHING", t, px(180), false, true, true, actionFont())) {
+    if (dockButton("STOP WATCHING", "stop", "Stop watching", "Esc", false, false, true,
+                   true, 180)) {
       shell.stopWatching();
     }
     ImGui::SameLine();
@@ -3103,9 +3221,10 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       const bool glyphs = actionFont()->FindGlyphNoFallback(0x25C0) != nullptr &&
                           actionFont()->FindGlyphNoFallback(0x25B6) != nullptr;
       // Without the triangles the button is blank (distinct labels keep distinct ids)
-      // and a vector arrow is drawn over it.
-      const auto overlay = [&](ArrowDir dir, bool on) {
-        if (glyphs) return;
+      // and a vector arrow is drawn over it - only where the icon set is missing too
+      // (M29): with icons the step controls are chevrons from the set.
+      const auto overlay = [&](const char* icon, ArrowDir dir, bool on) {
+        if (glyphs || iconFor(icon) != nullptr) return;
         drawArrow(ImGui::GetWindowDrawList(), ImGui::GetItemRectMin(),
                   ImGui::GetItemRectMax(), dir, u32(on ? t.bone : t.boneFaint), px(1.5f),
                   0.5f);
@@ -3113,33 +3232,35 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       const std::size_t at = *reviewing;
       app::Action step;
       step.kind = app::ActionKind::ReviewStep;
-      if (dockButton(glyphs ? "\xE2\x97\x80" : " ", t, px(56), false, false, at > 0,
-                     actionFont())) {
+      if (dockButton(glyphs ? "\xE2\x97\x80" : " ", "step-back", "Previous move", "Left",
+                     false, false, false, at > 0, 56)) {
         step.dx = -1;
         (void)session.apply(step);
       }
-      overlay(ArrowDir::Left, at > 0);
+      overlay("step-back", ArrowDir::Left, at > 0);
       ImGui::SameLine();
-      if (dockButton(glyphs ? "\xE2\x96\xB6" : "  ", t, px(56), false, false,
-                     at < game.plyCount(), actionFont())) {
+      if (dockButton(glyphs ? "\xE2\x96\xB6" : "  ", "step-forward", "Next move", "Right",
+                     false, false, false, at < game.plyCount(), 56)) {
         step.dx = 1;
         (void)session.apply(step);
       }
-      overlay(ArrowDir::Right, at < game.plyCount());
+      overlay("step-forward", ArrowDir::Right, at < game.plyCount());
       ImGui::SameLine();
-      if (dockButton("EXIT REVIEW", t, px(140), true, false, true, actionFont())) {
+      if (dockButton("EXIT REVIEW", "exit-review", "Leave review", "Esc", false, true,
+                     false, true, 140)) {
         app::Action end;
         end.kind = app::ActionKind::ReviewEnd;
         (void)session.apply(end);
       }
     } else {
-      if (dockButton("UNDO", t, px(78), false, false, true, actionFont())) {
+      if (dockButton("UNDO", "undo", "Undo", "U", false, false, false, true, 78)) {
         app::Action a;
         a.kind = app::ActionKind::Undo;
         (void)session.apply(a);
       }
       ImGui::SameLine();
-      if (dockButton("RESET", t, px(84), false, false, true, actionFont())) {
+      if (dockButton("RESET", "reset", "Reset the game", "R", false, false, false, true,
+                     84)) {
         app::Action a;
         a.kind = app::ActionKind::Reset;
         (void)session.apply(a);
@@ -3147,7 +3268,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     }
     if (v.dims.dims() > 2) {
       // Cold, because it acts on the geometry rather than on the game.
-      if (dockButton("AXES", t, px(78), false, true, true, actionFont())) {
+      if (dockButton("AXES", "axes", "Cycle the screen axes", nullptr, false, false, true,
+                     true, 78)) {
         const DimSpec& d = v.dims;
         bool temporal = false;
         for (std::uint8_t ax = 0; ax < d.dims(); ++ax) {
@@ -3192,7 +3314,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       // while the board is somewhere else.
       if (offInitialView) {
         ImGui::SameLine();
-        if (dockButton("INITIAL", t, px(96), false, true, true, actionFont())) {
+        if (dockButton("INITIAL", "initial", "Back to the initial view", nullptr, false,
+                       false, true, true, 96)) {
           app::Action a;
           a.kind = app::ActionKind::SetScreenAxes;
           a.text = "initial";
@@ -3208,11 +3331,12 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     // to fall back to, but the shape's pieces can be flat icons or sculptural meshes, so
     // the control names that instead - the same 2D/3D language, a second, independent
     // meaning, and live where it used to be greyed out (M18.6). `viewModeButton` states
-    // the branch so it can be tested with no device.
-    const bool surfaceAvailable = hasPlaySurface(session.variant());
-    const ViewModeButton mode =
-        viewModeButton(shell.settings(), session.flatView(), surfaceAvailable);
-    if (dockButton(mode.label, t, px(64), false, true, mode.enabled, actionFont())) {
+    // the branch so it can be tested with no device; its icon is the current state
+    // (M29): a flat sheet or a solid block, a flat puck or a sculpted pawn.
+    if (dockButton(mode.label, modeIcon,
+                   mode.pieceStyle ? "Flat or sculpted pieces" : "2D / 3D view",
+                   mode.pieceStyle ? nullptr : "F", false, false, true, mode.enabled,
+                   64)) {
       if (mode.pieceStyle) {
         shell.settings().shapePieceCylinders = !shell.settings().shapePieceCylinders;
       } else {
@@ -3230,8 +3354,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       // The neural interface (M25.1) draws a cold label in `rift` whether lit or not, so
       // there the lit state drops "cold" and reads as the bright `implant` ink.
       const bool cold = !(adjacentBtn.lit && t.implantFrameless);
-      if (dockButton("ADJ", t, px(52), adjacentBtn.lit, cold, adjacentBtn.enabled,
-                     actionFont())) {
+      if (dockButton("ADJ", "adjacent", "Tiled view: the neighbours through the seams",
+                     nullptr, adjacentBtn.lit, false, cold, adjacentBtn.enabled, 52)) {
         app::Settings& st = shell.settings();
         st.showAdjacent = !st.showAdjacent;
         // M22.4: switched off, the copies leave rather than vanish - from this frame's
@@ -3248,7 +3372,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       const bool on = shell.settings().geometryView;
       // Greyed out in 2D (M18.6): a donut has no 2D rendering, so SHAPE is refused there
       // rather than silently doing something. Visible but inert, as above.
-      if (dockButton("SHAPE", t, px(84), on, true, !session.flatView(), actionFont())) {
+      if (dockButton("SHAPE", "shape", "Play on the shape", "G", on, false, true,
+                     !session.flatView(), 84)) {
         shell.settings().geometryView = !on;
         request.settingsChanged = true;
       }
@@ -3262,13 +3387,15 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         // without leaving the board. Lit while it follows.
         ImGui::SameLine();
         const bool follow = shell.settings().cameraMode != "off";
-        if (dockButton("CAMERA", t, px(100), follow, true, true, actionFont())) {
+        if (dockButton("CAMERA", "camera", "Move camera: follow the piece", nullptr,
+                       follow, false, true, true, 100)) {
           shell.settings().cameraMode = follow ? "off" : "route";
           request.settingsChanged = true;
         }
         ImGui::SameLine();
         const bool inverted = shell.settings().geometryInvert;
-        if (dockButton("INVERT", t, px(92), inverted, true, true, actionFont())) {
+        if (dockButton("INVERT", "invert", "Turn the shape inside out", "] [", inverted,
+                       false, true, true, 92)) {
           shell.settings().geometryInvert = !inverted;
           request.settingsChanged = true;
         }
@@ -3276,7 +3403,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         // through the near side (M17.10). The pieces stay opaque.
         ImGui::SameLine();
         const bool ghost = shell.settings().geometryGhost < 0.99f;
-        if (dockButton("GHOST", t, px(84), ghost, true, true, actionFont())) {
+        if (dockButton("GHOST", "ghost", "Ghost: see through the shape", nullptr, ghost,
+                       false, true, true, 84)) {
           shell.settings().geometryGhost = ghost ? 1.0f : 0.35f;
           request.settingsChanged = true;
         }
@@ -3289,7 +3417,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
             PlaySurface::slidesAlongRanks(session.variant())) {
           ImGui::SameLine();
           const bool aligned = shell.settings().geometryAlign;
-          if (dockButton("NOCLIP", t, px(92), aligned, true, true, actionFont())) {
+          if (dockButton("NOCLIP", "noclip", "Keep the piece in view", nullptr, aligned,
+                         false, true, true, 92)) {
             shell.settings().geometryAlign = !aligned;
             request.settingsChanged = true;
           }
@@ -3301,14 +3430,17 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     // follows a move, on any shape.
     if (shell.settings().cameraMode != "off" && shell.settings().geometryView) {
       ImGui::SameLine();
-      const bool upright = shell.settings().followUpright;
-      if (dockButton(upright ? "UPRIGHT" : "TILT", t, px(92), upright, true, true,
-                     actionFont())) {
+      // The picture is the state (M29): an upright arrow, or the same arrow tilted with
+      // its ground, so the toggle needs no lit mark.
+      if (dockButton(upright ? "UPRIGHT" : "TILT", upright ? "upright" : "tilt",
+                     "Follow camera: upright or tilted", nullptr, false, false, true,
+                     true, 92)) {
         shell.settings().followUpright = !upright;
         request.settingsChanged = true;
       }
     }
-    if (dockButton("MENU", t, px(78), false, false, true, actionFont())) shell.pause();
+    if (dockButton("MENU", "menu", "Menu", "Esc", false, false, false, true, 78))
+      shell.pause();
 
     if (!hint.empty()) {
       ImGui::SetCursorScreenPos(ImVec2(dockOrigin.x, dockOrigin.y + dock.height + px(6)));
@@ -3596,8 +3728,13 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       ImGui::PushFont(small);
       const float smallH = ImGui::GetTextLineHeight();
       ImGui::PopFont();
+      // M29: the actions are one row of icon squares (REMATCH, REVIEW, MENU) when the set
+      // has them; the stacked word rows of M23.11 3b otherwise.
+      const bool actionIcons = iconFor("reset") != nullptr &&
+                               iconFor("review") != nullptr && iconFor("menu") != nullptr;
+      const float actionRows = actionIcons ? 1.0f : (reviewable ? 3.0f : 2.0f);
       const float bodyH = titleSize.y + ImGui::GetTextLineHeight() + smallH + 3 * lineH +
-                          px(10) + (reviewable ? 3.0f : 2.0f) * (rowH + lineH);
+                          px(10) + actionRows * (rowH + lineH);
       const ImVec2 size(width, std::min(stage.height, bodyH + 2 * px(12)));
       std::optional<HudPoint> king;
       if (end.mated) {
@@ -3648,7 +3785,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       ImGui::PopFont();
       ImGui::SameLine();
       ImGui::SetCursorPosX(size.x - inset - px(24));
-      if (button("X", t, px(24), false, false, true, actionFont(), true))
+      if (controlButton("X", "close", "Close", "Esc", false, false, false, true, px(24),
+                        true))
         session.collapseResult();
       const auto winner = game.result() == GameResult::WhiteWins   ? t.whitePiece
                           : game.result() == GameResult::BlackWins ? t.blackPiece
@@ -3662,17 +3800,33 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       ImGui::PopFont();
       ImGui::Dummy(ImVec2(0, px(10)));
       const float inner = size.x - 2 * inset;
-      if (button("REMATCH", t, inner, true, false, true, actionFont())) {
+      // Icons: a centred row of squares; words: full-width rows. REMATCH is the reset
+      // action and wears its icon; it leads in the accent either way.
+      const float side = actionIcons ? rowH : inner;
+      if (actionIcons) {
+        const int n = reviewable ? 3 : 2;
+        const float rowW = static_cast<float>(n) * side +
+                           static_cast<float>(n - 1) * ImGui::GetStyle().ItemSpacing.x;
+        ImGui::SetCursorPosX(inset + std::max(0.0f, (inner - rowW) * 0.5f));
+      }
+      if (controlButton("REMATCH", "reset", "Rematch", nullptr, false, true, false, true,
+                        side)) {
         app::Action reset;
         reset.kind = app::ActionKind::Reset;
         (void)session.apply(reset);
       }
-      if (reviewable && button("REVIEW", t, inner, false, false, true, actionFont())) {
-        app::Action review;
-        review.kind = app::ActionKind::ReviewStart;
-        (void)session.apply(review);
+      if (reviewable) {
+        if (actionIcons) ImGui::SameLine();
+        if (controlButton("REVIEW", "review", "Review the game", nullptr, false, false,
+                          false, true, side)) {
+          app::Action review;
+          review.kind = app::ActionKind::ReviewStart;
+          (void)session.apply(review);
+        }
       }
-      if (button("MENU", t, inner, false, false, true, actionFont()))
+      if (actionIcons) ImGui::SameLine();
+      if (controlButton("MENU", "menu", "Main menu", nullptr, false, false, false, true,
+                        side))
         shell.go(app::Screen::MainMenu);
       ImGui::EndDisabled();
       for (int i = first; i < dl->VtxBuffer.Size; ++i) {
@@ -3815,9 +3969,10 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     };
 
     const app::Settings& st = shell.settings();
-    const CellId checkedRoyal = st.showCheck && !session.reviewPly() && game.inCheck()
-                                    ? game.position().findRoyal(game.position().sideToMove())
-                                    : kInvalidCell;
+    const CellId checkedRoyal =
+        st.showCheck && !session.reviewPly() && game.inCheck()
+            ? game.position().findRoyal(game.position().sideToMove())
+            : kInvalidCell;
     // M26.7b: the flat copies use the same cue resolver as the centre's tokens, then a
     // screen-space version of the shared hologram vocabulary - translucent body, moving
     // raster, bright rim and a slight chromatic fringe. Calm keeps the static hologram.
@@ -3830,8 +3985,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       const float motion = st.presentationIntensity >= 0.5f ? 1.0f : 0.0f;
       const float phase = static_cast<float>(std::fmod(visualTime_, 4.0) / 4.0) * motion;
       const float flicker = 1.0f + motion * 0.035f *
-                                      std::sin(static_cast<float>(visualTime_ * 0.55) +
-                                               static_cast<float>(cell) * 0.731f);
+                                       std::sin(static_cast<float>(visualTime_ * 0.55) +
+                                                static_cast<float>(cell) * 0.731f);
       const float a = focus * strength * flicker;
       if (a <= 0.01f) return;
       view::Rgba figure = piece.colorOf() == Color::White ? t.whitePiece : t.blackPiece;
@@ -3872,9 +4027,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     // M26.3: a flight that lands on a copy hands over to that copy's own token over the
     // last stretch of the move - the same place, so a cross-fade rather than a jump.
     const view::CopyHighlight landing = session.tiledLanding();
-    const bool landsOnCopy =
-        movingTo != kInvalidCell && landing.source != kInvalidCell &&
-        (landing.stepU != 0 || landing.stepV != 0);
+    const bool landsOnCopy = movingTo != kInvalidCell && landing.source != kInvalidCell &&
+                             (landing.stepU != 0 || landing.stepV != 0);
     const float handover = view::tiledHandover(anim.progress(), landsOnCopy);
     // M22.2/M26.7b the tiled view: the copies' hologram tokens first, farthest ring
     // first, under the centre's. Every source-cell cue is mirrored; intensity and the
@@ -3905,10 +4059,11 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
           return c.stepU == landing.stepU && c.stepV == landing.stepV;
         });
         if (found == copies.end()) continue;
-        const view::Placement at = view::copyPlacement(*found, pl, v, session.viewConfig());
-        const float strength = std::max(view::copyStrength(edge, at.x, at.y),
-                                        view::kProjectionCueFloor) *
-                               view::projectionMask(edge, at.x, at.y);
+        const view::Placement at =
+            view::copyPlacement(*found, pl, v, session.viewConfig());
+        const float strength =
+            std::max(view::copyStrength(edge, at.x, at.y), view::kProjectionCueFloor) *
+            view::projectionMask(edge, at.x, at.y);
         const float a = view::adjacentReveal(std::clamp(st.adjacentFormed, 0.0f, 1.0f),
                                              found->order) *
                         strength * handover;
