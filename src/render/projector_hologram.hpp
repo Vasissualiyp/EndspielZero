@@ -37,8 +37,10 @@ struct HologramPlacement {
                                         const HologramPlacement&);
 [[nodiscard]] Hologram tesseractHologram(float seconds, const view::Theme&,
                                          const HologramPlacement&);
+/// `gain` scales the beam's opacity (the stacked shape's beam, M27 item 3, is brighter).
 [[nodiscard]] Instance projectorBeam(view::Vec3 lens, const HologramPlacement&,
-                                     const view::Theme&);
+                                     const view::Theme&, float gain = 1.0f);
+inline constexpr float kStackedBeamGain = 4.0f;
 /// The lens flare of the projector powering on (M24.7, brief 5): a glow disc at the lens,
 /// `roomUp` 0.05-0.25 mapped to a scale of 0 -> 1.6 -> 1 lens radii and alpha 0.5 -> 0.
 /// Empty outside that span. `lensRadius` is in world units.

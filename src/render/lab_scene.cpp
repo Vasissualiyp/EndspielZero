@@ -163,6 +163,7 @@ Instance LabScene::instanceOf(const io::LabPart& p,
       view::Material::Sky};
   i.material =
       shaderMaterial(materials[static_cast<std::size_t>(p.material)], Cut::Plank, 0);
+  if (p.material == io::LabMaterial::Glass) i.material = kLabGlassMaterial;
   // The ambient-occlusion term rides panelSignal[1] (M24.8). Only matte, metal and glass
   // read it in board.frag, and the board's own non-LED instances leave it at zero.
   i.panelSignal[1] = p.ao;

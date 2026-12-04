@@ -6,6 +6,7 @@
 #include "app/session.hpp"
 #include "view/board_boot.hpp"
 #include "view/check_ripple.hpp"
+#include "view/layout.hpp"
 
 namespace cb::render {
 
@@ -21,8 +22,46 @@ std::uint32_t cellSeed(std::uint32_t cell) {
 
 }  // namespace
 
-void applyBoardFx(InstanceSet& set, const app::Session& session,
-                  const BoardFxState& state) {
+namespace {
+
+// M27 item 8: give every drawn copy cell its own effect record - the board's cell effects
+// (boot, power-down) as they are - and lay the check wave out on the tiled plane: a copy
+// cell's distance is the king-step distance from the checked king to the cell's place in
+// the tiling, so the wave leaves the board's border and arrives on the copy later.
+void fillCopyFx(InstanceSet& set, const app::Session& session, const BoardFxState& state) {
+  if (set.cellFx.empty() || set.adjacentFx.empty()) return;
+  std::uint32_t records = 0;
+  for (const auto& e : set.adjacentFx) records = std::max(records, e.record + 1);
+  set.cellFx.resize(records + 1);  // record r is cell id r, stored at r + 1
+  const bool rippling = state.rippleAge && state.rippleOrigin != kInvalidCell && !state.bootAge;
+  float kingX = 0.0f, kingY = 0.0f;
+  if (rippling) {
+    const auto central = view::layout(session.variant().dims, session.viewConfig());
+    for (const view::Placement& pl : central)
+      if (pl.cell == state.rippleOrigin) {
+        kingX = pl.x;
+        kingY = pl.y;
+      }
+  }
+  const float fxIntensity = state.ledCells ? state.intensity : 0.0f;
+  for (const auto& e : set.adjacentFx) {
+    view::CellFx fx = set.cellFx[e.source + 1];
+    fx.rippleAmp = 0.0f;
+    fx.ripplePhase = 0.0f;
+    fx.tintMix = 0.0f;
+    if (rippling) {
+      const view::RippleCell r = view::checkRipple(
+          view::planeSteps(kingX, kingY, e.x, e.y), *state.rippleAge, fxIntensity);
+      fx.rippleAmp = r.amp;
+      fx.ripplePhase = r.phase;
+      fx.tintMix = r.tint;
+    }
+    set.cellFx[e.record + 1] = fx;
+  }
+}
+
+void applyMainBoardFx(InstanceSet& set, const app::Session& session,
+                      const BoardFxState& state) {
   set.cellFx.clear();
   set.fxGlobals = view::FxGlobals{};
   set.standbyLed.reset();
@@ -185,6 +224,14 @@ void applyBoardFx(InstanceSet& set, const app::Session& session,
   if (set.fxGlobals.standbyCell != kInvalidCell)
     set.standbyLed = BoardRenderer::buildStandbyLed(
         set, view::layout(pos.variant().dims, session.viewConfig()));
+}
+
+}  // namespace
+
+void applyBoardFx(InstanceSet& set, const app::Session& session,
+                  const BoardFxState& state) {
+  applyMainBoardFx(set, session, state);
+  fillCopyFx(set, session, state);
 }
 
 }  // namespace cb::render

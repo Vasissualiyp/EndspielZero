@@ -19,6 +19,23 @@
 using namespace cb;
 using namespace cb::render;
 
+TEST_CASE("the ledger numbers each pair and stands both moves in one column (M27 item 5)",
+          "[render][ledger]") {
+  const std::string white = ledgerRowText(0, "e4"), black = ledgerRowText(1, "e5");
+  CHECK(white == "  1.  e4");
+  CHECK(black == "  1.. e5");
+  CHECK(white.find("e4") == black.find("e5"));
+  // The next pair is numbered 2, and a three-digit number still leaves the moves aligned.
+  CHECK(ledgerRowText(2, "Nf3") == "  2.  Nf3");
+  CHECK(ledgerRowText(3, "Nc6") == "  2.. Nc6");
+  CHECK(ledgerRowText(198, "Qxh8+").find("Qxh8+") == ledgerRowText(199, "Qxh8+").find("Qxh8+"));
+  CHECK(ledgerRowText(198, "x") == "100.  x");
+  // Every digit has the same width in the ledger's mono face, so no row is wider than
+  // another with the same number of characters; the column the moves start in is fixed.
+  for (std::size_t ply = 0; ply < 400; ++ply)
+    CHECK(ledgerRowText(ply, "m").size() == 7);
+}
+
 TEST_CASE("the public menu omits unfinished entries and renumbers the remaining rows",
           "[render][dev-overlay]") {
   for (bool dev : {false, true}) {

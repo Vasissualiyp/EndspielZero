@@ -30,6 +30,14 @@ view::Rgba hoveredSeam(view::Rgba c, std::uint8_t axis, view::SeamKind kind,
   return view::Rgba{c.r * k, c.g * k, c.b * k, c.a};
 }
 
+/// M27 item 4: a bright rail's colour multiplier saturates in the tone curve (a cylinder's
+/// only axis hardly changed), so the hovered axis's flat rails are also wider.
+float hoveredRailWidth(std::uint8_t axis, view::SeamKind kind, int highlight) {
+  return highlight >= 0 && kind != view::SeamKind::Mirror && axis == highlight
+             ? kSeamHoverWidth
+             : 1.0f;
+}
+
 struct PushConstants {
   view::Mat4 viewProj{};
   float lightDir[4]{-0.42f, -0.55f, -0.72f, 0.0f};
@@ -92,7 +100,8 @@ constexpr float kLastMoveTint = 0.22f;
 // Intermediate cells of a selected move's route (M26.7b): lighter than a target's 0.72.
 constexpr float kMovePathTint = 0.30f;
 
-/// The `Instance::fxCell` of a cell, or of the piece standing on it.
+/// The `Instance::fxCell` of a cell, or of the piece standing on it. A copy cell passes its
+/// own record (`InstanceSet::adjacentFx`) in the same numbering as a cell id.
 float fxIndex(CellId cell, bool piece) {
   return 2.0f * (static_cast<float>(cell) + 1.0f) + (piece ? 1.0f : 0.0f);
 }
@@ -1452,7 +1461,13 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       // Light completes what the skin cannot: the cell's own colour as a hologram cell.
       // The implant lifts it as it does the flat layout's tiles (M25.6).
       if (lightPass) fill.a = allLight ? lightOpacity : 0.7f;
-      if (lightPass && options_.vrLight) fill = vrLightColor(fill, theme_);
+      if (lightPass && (options_.vrLight || options_.stackedLight > 0.0f)) {
+        // M27 item 3: a stacked shape's light is lifted as VR's is (the cells' own dark
+        // checker colours read dim through the hologram), keeping its own opacity.
+        const float a = fill.a;
+        fill = vrLightColor(fill, theme_);
+        if (!options_.vrLight) fill.a = a;
+      }
       // An LED capture: the captured cell's own emitters switch to the capture colour and
       // settle back through the per-emitter transition (no slab drawn over the board).
       view::Rgba shown = fill;
@@ -1695,7 +1710,13 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       fxCellPlus = tile.cell + 1;
       view::Rgba fill = fillFor(tile.cell);
       if (lightPass) fill.a = allLight ? lightOpacity : 0.7f;
-      if (lightPass && options_.vrLight) fill = vrLightColor(fill, theme_);
+      if (lightPass && (options_.vrLight || options_.stackedLight > 0.0f)) {
+        // M27 item 3: a stacked shape's light is lifted as VR's is (the cells' own dark
+        // checker colours read dim through the hologram), keeping its own opacity.
+        const float a = fill.a;
+        fill = vrLightColor(fill, theme_);
+        if (!options_.vrLight) fill.a = a;
+      }
       view::Rgba shown = fill;
       prevNow = {0.0f, 0.0f, 0.0f, -1.0f};
       bool pulseCell = false;
@@ -2469,8 +2490,9 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
         rail.center[0] = pl.x + (f.screenAxis == 0 ? dir * 0.5f : 0.0f);
         rail.center[1] = pl.y + (f.screenAxis == 1 ? dir * 0.5f : 0.0f);
         rail.center[2] = pl.z + half.z * 0.6f;
-        rail.scale[0] = (f.screenAxis == 0 ? 0.07f : 0.5f) / half.x;
-        rail.scale[1] = (f.screenAxis == 1 ? 0.07f : 0.5f) / half.y;
+        const float railWidth = 0.07f * hoveredRailWidth(f.screenAxis, f.kind, options_.seamHighlightAxis);
+        rail.scale[0] = (f.screenAxis == 0 ? railWidth : 0.5f) / half.x;
+        rail.scale[1] = (f.screenAxis == 1 ? railWidth : 0.5f) / half.y;
         rail.scale[2] = 0.055f / half.z;
         toFloat4(hoveredSeam(f.color, f.screenAxis, f.kind, options_.seamHighlightAxis),
                  rail.color);
@@ -2528,8 +2550,12 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
   // number below is exactly the settled projector's.
   const float adjacentAmount = std::clamp(options_.adjacentAmount, 0.0f, 1.0f);
   const view::BoardEdge boardEdge = view::boardEdge(placements);
+  const std::uint32_t fxCount = p.cellCount();
+  std::uint32_t copySlot = 0;
+  std::vector<InstanceSet::AdjacentFx> copyFx;
   for (const view::AdjacentCopy& copy : copies) {
     if (copy.order == 0) continue;
+    const std::uint32_t slot = copySlot++;
     const float reveal = view::adjacentReveal(adjacentAmount, copy.order);
     if (reveal <= 0.0f) continue;
     const auto lit = [&](view::Rgba c, Instance& inst, float strength) {
@@ -2575,7 +2601,11 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       const float strength = strengthFor(cue);
 
       Instance cell{};
-      cell.fxCell = fxIndex(src, false);
+      // The copy's own effect record: the board's cell effects, with the check wave laid
+      // out on the tiled plane (`applyBoardFx`).
+      const std::uint32_t record = fxCount + slot * fxCount + src;
+      copyFx.push_back({record, src, home.x, home.y});
+      cell.fxCell = fxIndex(record, false);
       cell.center[0] = pl.x;
       cell.center[1] = pl.y;
       cell.center[2] = pl.z;
@@ -2608,8 +2638,10 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
           rail.center[0] = pl.x + (f.screenAxis == 0 ? dir * 0.5f : 0.0f);
           rail.center[1] = pl.y + (f.screenAxis == 1 ? dir * 0.5f : 0.0f);
           rail.center[2] = pl.z + half.z * 0.6f;
-          rail.scale[0] = (f.screenAxis == 0 ? 0.07f : 0.5f) / half.x;
-          rail.scale[1] = (f.screenAxis == 1 ? 0.07f : 0.5f) / half.y;
+          const float railWidth =
+              0.07f * hoveredRailWidth(f.screenAxis, f.kind, options_.seamHighlightAxis);
+          rail.scale[0] = (f.screenAxis == 0 ? railWidth : 0.5f) / half.x;
+          rail.scale[1] = (f.screenAxis == 1 ? railWidth : 0.5f) / half.y;
           rail.scale[2] = 0.055f / half.z;
           lit(hoveredSeam(f.color, f.screenAxis, f.kind, options_.seamHighlightAxis), rail,
               strengthFor(true));
@@ -2631,7 +2663,7 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
                            pl.x == tiledEnd->x && pl.y == tiledEnd->y;
       if (moving && src == anim->travellingTo() && !landing) continue;
       Instance body{};
-      body.fxCell = fxIndex(src, true);
+      body.fxCell = fxIndex(record, true);
       body.center[0] = pl.x;
       body.center[1] = pl.y;
       body.center[2] = pl.z + half.z;
@@ -3152,6 +3184,7 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     out.shadows.insert(out.shadows.end(), byShapeShadow[s].begin(),
                        byShapeShadow[s].end());
   }
+  out.adjacentFx = std::move(copyFx);
   for (std::size_t s = 0; s < byShapeAdjacent.size(); ++s) {
     out.adjacentBatches[s].first = static_cast<std::uint32_t>(out.adjacent.size());
     out.adjacentBatches[s].count = static_cast<std::uint32_t>(byShapeAdjacent[s].size());
@@ -3566,6 +3599,12 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
     // and the ordinary solid board keep the sculptural meshes whatever the setting says.
     const bool cylinderPieces = options_.shapePieceCylinders && options_.surface &&
                                 !options_.flat && !set.surfaceIndices.empty();
+    struct GlassDraw {
+      float distanceSquared;
+      MeshRange range;
+      std::uint32_t instance;
+    };
+    std::vector<GlassDraw> glassDraws;
     if (!set.instances.empty() || set.standbyLed || !set.lab.empty() ||
         !set.holo.empty() || !set.holoTokens.empty()) {
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, scenePipeline);
@@ -3576,11 +3615,33 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
       vkCmdBindVertexBuffers(cmd, 0, 1, &vertexBuffer_, &zero);
       vkCmdBindVertexBuffers(cmd, 1, 1, &instanceBuffer_[frame], &zero);
       vkCmdBindIndexBuffer(cmd, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
+      // M27 item 2: a lab part of glass leaves the opaque pass (a batch is drawn as runs
+      // either side of it) and, when it is see-through, is drawn after it, blended, far to
+      // near. With `labGlass` 0 every batch is one draw, exactly as before.
       const auto drawLab = [&](const MeshRange& range, const InstanceSet::Batch& batch) {
-        if (batch.count)
+        if (!batch.count) return;
+        const std::uint32_t base = static_cast<std::uint32_t>(labBase) + batch.first;
+        if (options_.labGlass == 0) {
           vkCmdDrawIndexed(cmd, range.indexCount, batch.count, range.firstIndex,
-                           range.vertexOffset,
-                           static_cast<std::uint32_t>(labBase) + batch.first);
+                           range.vertexOffset, base);
+          return;
+        }
+        std::uint32_t runStart = 0;
+        for (std::uint32_t k = 0; k <= batch.count; ++k) {
+          const bool glass =
+              k < batch.count && set.lab[batch.first + k].material == kLabGlassMaterial;
+          if (k < batch.count && !glass) continue;
+          if (k > runStart)
+            vkCmdDrawIndexed(cmd, range.indexCount, k - runStart, range.firstIndex,
+                             range.vertexOffset, base + runStart);
+          runStart = k + 1;
+          if (glass && options_.labGlass == 1) {
+            const Instance& inst = set.lab[batch.first + k];
+            const view::Vec3 d{inst.center[0] - eye.x, inst.center[1] - eye.y,
+                               inst.center[2] - eye.z};
+            glassDraws.push_back({view::dot(d, d), range, base + k});
+          }
+        }
       };
       for (std::size_t s = 0; s < set.labBatches.size(); ++s) {
         const auto& range =
@@ -3660,6 +3721,25 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
           }
         }
       }
+    }
+    // M27 item 2: the lab's glass, blended over the opaque room and its holograms, far to
+    // near so one pane shows through another; depth-tested, writing none.
+    if (!glassDraws.empty()) {
+      std::stable_sort(glassDraws.begin(), glassDraws.end(),
+                       [](const GlassDraw& a, const GlassDraw& b) {
+                         return a.distanceSquared > b.distanceSquared;
+                       });
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, blendPipeline);
+      vkCmdPushConstants(cmd, layout_,
+                         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                         sizeof(PushConstants), &push);
+      const VkDeviceSize zero = 0;
+      vkCmdBindVertexBuffers(cmd, 0, 1, &vertexBuffer_, &zero);
+      vkCmdBindVertexBuffers(cmd, 1, 1, &instanceBuffer_[frame], &zero);
+      vkCmdBindIndexBuffer(cmd, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
+      for (const GlassDraw& g : glassDraws)
+        vkCmdDrawIndexed(cmd, g.range.indexCount, 1, g.range.firstIndex,
+                         g.range.vertexOffset, g.instance);
     }
     // The projector beam is translucent, depth-tested against the opaque room.
     if (!set.holoBeam.empty()) {

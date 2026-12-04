@@ -22,4 +22,9 @@ RippleCell checkRipple(int dist, float age, float intensity) {
   return r;
 }
 
+int planeSteps(float ax, float ay, float bx, float by) {
+  const auto steps = [](float d) { return static_cast<int>(std::lround(std::abs(d))); };
+  return std::max(steps(ax - bx), steps(ay - by));
+}
+
 }  // namespace cb::view

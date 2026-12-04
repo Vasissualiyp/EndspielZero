@@ -1411,7 +1411,7 @@ std::size_t appendCables(InstanceSet& set, const std::vector<RigCable>& cables,
       bar.color[1] = glass.g;
       bar.color[2] = glass.b;
       bar.color[3] = 1.0f;
-      bar.material = shaderMaterial(view::Material::Glass, Cut::Plank, 0.0f);
+      bar.material = kLabGlassMaterial;
       bars.push_back(bar);
       length += view::length(cable.points[i] - cable.points[i - 1]);
       at.push_back(length);

@@ -86,6 +86,8 @@ Settings Settings::load(const std::filesystem::path& path) {
       s.heartbeat = asBool(value);
     else if (key == "projector")
       s.projector = asBool(value);
+    else if (key == "lab_glass")
+      s.labGlass = asBool(value);
     else if (key == "hud_framing")
       s.hudFraming = asBool(value);
     else if (key == "gui_scale_auto")
@@ -248,6 +250,7 @@ Result<void> Settings::save(const std::filesystem::path& path) const {
   out << "implant_fx = " << boolText(implantFx) << '\n';
   out << "heartbeat = " << boolText(heartbeat) << '\n';
   out << "projector = " << boolText(projector) << '\n';
+  out << "lab_glass = " << boolText(labGlass) << '\n';
   out << "hud_framing = " << boolText(hudFraming) << '\n';
   out << "fullscreen = " << boolText(fullscreen) << '\n';
   out << "dev_overlay = " << boolText(devOverlay) << '\n';

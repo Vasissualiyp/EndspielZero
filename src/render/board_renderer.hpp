@@ -48,6 +48,11 @@ namespace cb::render {
 }
 
 /// One instanced box or piece.
+/// The `Instance::material` of a lab part of glass (M27 item 2): glass (3) with the 0.5
+/// sub-flag, which `board.frag` turns into alpha and `BoardRenderer::draw` into the
+/// blended glass pass. Plain 3 is the board's own opaque glass, which is untouched.
+inline constexpr float kLabGlassMaterial = 3.5f;
+
 struct Instance {
   float center[3]{};
   float scale[3]{};
@@ -106,6 +111,8 @@ inline constexpr float kBezelMargin = 0.28f;  ///< kPlinthOutset - the cell's ha
 inline constexpr float kVrLightOpacity = 0.85f;
 
 inline constexpr float kSeamHoverGain = 1.8f;  ///< hovered axis: colour multiplier
+/// The hovered axis's flat rails are this many times wider (M27 item 4).
+inline constexpr float kSeamHoverWidth = 2.2f;
 inline constexpr float kSeamHoverDim = 0.55f;  ///< other glued axes
 
 /// What the board shows. Driven by the player's settings; the renderer holds no
@@ -130,6 +137,10 @@ struct BoardOptions {
   /// ViewConfig::screenAxes) whose seams are brightened while the others dim; -1 for
   /// none. Colour only: no instance is added, removed or moved.
   int seamHighlightAxis{-1};
+  /// How a lab part of glass material is drawn (M27 item 2): 1 see-through (alpha blended
+  /// after the opaque lab, sorted back to front, tinted, with a fresnel rim), 0 opaque as
+  /// before M27, 2 not drawn (a debug state for A/B captures). The board never reads it.
+  int labGlass{1};
   /// Nothing closer to the camera than this many cells is drawn (`Settings::nearClip`).
   float nearClip{0.1f};
   /// 1 keeps the height a piece's value implies; 0 makes every piece the same height.
@@ -325,6 +336,18 @@ struct InstanceSet {
     std::uint8_t order{0};
   };
   std::vector<AdjacentMeta> adjacentCells;
+  /// M27 item 8: every drawn copy cell owns an effect record of its own, after the board's
+  /// (record `cellCount + 1 + slot * cellCount + source`, the copy's `slot` being its index
+  /// among the non-centre copies), so the check wave can reach it later than the board's own
+  /// cell. `applyBoardFx` fills each from its source cell and then rewrites the ripple from
+  /// the tiled-plane distance. `x`/`y` are the cell's settled place in the tiled plane.
+  struct AdjacentFx {
+    std::uint32_t record{0};
+    CellId source{kInvalidCell};
+    float x{0};
+    float y{0};
+  };
+  std::vector<AdjacentFx> adjacentFx;
 
   [[nodiscard]] std::size_t size() const noexcept {
     return instances.size() + (standbyLed ? 1 : 0);

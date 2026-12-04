@@ -731,3 +731,33 @@ TEST_CASE("in the lab, a move across a level seam rides the light bridge (M24.6)
     CHECK(s->animation().hasBridge() == on);
   }
 }
+
+TEST_CASE("INITIAL also returns the 2D/3D view the game started in (M27 item 1)",
+          "[unit][app]") {
+  for (const char* name : {"standard", "cube5"}) {
+    CAPTURE(name);
+    for (const bool startFlat : {false, true}) {
+      CAPTURE(startFlat);
+      auto s = open(name);
+      s->markInitialFlatView(startFlat);
+      s->setFlatView(startFlat);
+      REQUIRE(s->atInitialView());
+      const view::ViewConfig start = s->viewConfig();
+      // The player toggles 2D/3D (and on a 3-D board turns the axes), so the view is off.
+      s->setFlatView(!startFlat);
+      REQUIRE_FALSE(s->atInitialView());
+      if (s->variant().dims.dims() > 2) {
+        REQUIRE(s->applyScript("axes file,level").has_value());
+        REQUIRE_FALSE(s->atInitialView());
+      }
+      REQUIRE(s->applyScript("axes initial").has_value());
+      CHECK(s->atInitialView());
+      CHECK(s->flatView() == startFlat);
+      const view::ViewConfig& c = s->viewConfig();
+      REQUIRE(c.screenAxes.size() == start.screenAxes.size());
+      for (std::size_t i = 0; i < c.screenAxes.size(); ++i)
+        CHECK(c.screenAxes[i] == start.screenAxes[i]);
+      CHECK(c.gridVertical == start.gridVertical);
+    }
+  }
+}

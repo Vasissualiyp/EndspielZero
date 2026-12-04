@@ -28,4 +28,10 @@ struct RippleCell {
 /// and from `kRippleSeconds` on.
 [[nodiscard]] RippleCell checkRipple(int dist, float age, float intensity);
 
+/// M27 item 8: the king-step distance between two points of the drawn plane (one unit is
+/// one cell). A cell of a tiled copy takes its wave distance from the checked king this
+/// way, so the wave leaves the central board's border and arrives on the copy later,
+/// instead of repeating the main board's wave in step with it.
+[[nodiscard]] int planeSteps(float ax, float ay, float bx, float by);
+
 }  // namespace cb::view

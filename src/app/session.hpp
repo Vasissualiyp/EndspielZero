@@ -357,6 +357,9 @@ class Session {
   /// the scene in three dimensions - and for a player who simply prefers a diagram.
   void setFlatView(bool flat);
   [[nodiscard]] bool flatView() const noexcept { return flat_; }
+  /// The 2D/3D choice the game started with, so INITIAL (`axes initial`) can return to it
+  /// along with the axes and the camera (M27 item 1). The shell records it at game start.
+  void markInitialFlatView(bool flat) noexcept { initialFlat_ = flat; }
 
   /// Two players, one keyboard. When on, the front end routes key presses through
   /// feedHotSeat so each half enters its own moves.
@@ -554,6 +557,7 @@ class Session {
   /// `chosenCfg_` as the session started (`ViewConfig::forBoard`); "axes initial" returns
   /// to it exactly.
   view::ViewConfig initialCfg_;
+  bool initialFlat_{false};
   view::ViewConfig viewCfg_;
   view::OrbitCamera camera_;
   std::vector<view::Placement> placements_;

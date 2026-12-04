@@ -395,6 +395,7 @@ Result<void> Shell::startGame(const std::string& variantName) {
   settings_.adjacentFormed = 1.0f;
   settings_.adjacentLeaving = false;
   message_.clear();
+  session_->markInitialFlatView(settings_.flatView);  // INITIAL returns to it (M27 item 1)
   applySettings();
   screen_ = Screen::Game;
   previous_ = Screen::MainMenu;

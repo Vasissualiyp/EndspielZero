@@ -31,6 +31,8 @@ struct Settings {
   bool hudFraming{true};
   bool labScene{true};
   bool projector{true};
+  /// The lab's glass parts (projector lenses, 5D cables) are see-through (M27 item 2).
+  bool labGlass{true};
   bool implantFx{true};
   bool heartbeat{true};
   bool livingVision{true};

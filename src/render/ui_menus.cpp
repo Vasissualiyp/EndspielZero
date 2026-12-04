@@ -34,7 +34,16 @@ bool computerLevelSlider(int& level) {
                                        "5 - Expert"};
   level = std::clamp(level, 1, 5);
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
+  // The grab is a fifth of the track and sits over the value's words: drawn solid it hides
+  // them ("3 [Normal]" read as "3 ▮al"), so it is faint here in every theme (M27 audit).
+  ImVec4 grab = ImGui::GetStyleColorVec4(ImGuiCol_SliderGrab);
+  ImVec4 grabActive = ImGui::GetStyleColorVec4(ImGuiCol_SliderGrabActive);
+  grab.w *= 0.30f;
+  grabActive.w *= 0.45f;
+  ImGui::PushStyleColor(ImGuiCol_SliderGrab, grab);
+  ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, grabActive);
   ImGui::SliderInt("Computer level", &level, 1, 5, kNames[level - 1]);
+  ImGui::PopStyleColor(2);
   return ImGui::IsItemDeactivatedAfterEdit();
 }
 

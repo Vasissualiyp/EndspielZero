@@ -105,6 +105,7 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
   if (cmd == "help" || cmd == "?") return DebugConsole::help();
 
   if (cmd == "dev" || cmd == "post" || cmd == "lab" || cmd == "projector" ||
+      cmd == "glass" ||
       cmd == "implant" || cmd == "heartbeat" || cmd == "living" || cmd == "tremor" ||
       cmd == "wander") {
     if (w.size() > 2 || (w.size() == 2 && w[1] != "on" && w[1] != "off"))
@@ -115,6 +116,7 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
                     : cmd == "implant"   ? shell.settings().implantFx
                     : cmd == "heartbeat" ? shell.settings().heartbeat
                     : cmd == "projector" ? shell.settings().projector
+                    : cmd == "glass"     ? shell.settings().labGlass
                     : cmd == "lab"       ? shell.settings().labScene
                     : cmd == "dev"       ? shell.settings().devOverlay
                                          : shell.settings().postProcess;
@@ -124,6 +126,7 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
                               : cmd == "implant"   ? "implant "
                               : cmd == "heartbeat" ? "heartbeat "
                               : cmd == "projector" ? "projector "
+                              : cmd == "glass"     ? "lab glass "
                               : cmd == "lab"       ? "lab "
                               : cmd == "dev"       ? "dev overlay: "
                                                    : "post processing: ";
@@ -278,6 +281,7 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
     if (key == "implantFx") key = "implant_fx";
     if (key == "wakeOnLaunch") key = "wake_on_launch";
     if (key == "labScene") key = "lab_scene";
+    if (key == "labGlass") key = "lab_glass";
     if (key == "hudFraming") key = "hud_framing";
     if (key == "guiScale") key = "gui_scale";
     if (key == "devOverlay") key = "dev_overlay";
@@ -582,6 +586,7 @@ std::string DebugConsole::help() {
          "salience <focus>|off  pin a lab object salience glow\n"
          "lights       list the active lab lights (no game needed)\n"
          "projector [on|off] toggle the bench/wall hologram (also get/set projector)\n"
+         "glass [on|off] lab glass see-through or opaque (also get/set lab_glass)\n"
          "implant [on|off] toggle neural perception on all lab screens (also get/set "
          "implantFx)\n"
          "heartbeat [on|off] toggle the glow-only implant double pulse (60-110 BPM, game "

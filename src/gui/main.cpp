@@ -74,6 +74,7 @@ bool gUiAuto = false;
 int gHudFraming = -1;
 int gLab = -1;
 int gProjector = -1;
+int gGlass = -1;  ///< M27 item 2: --glass 0 (opaque) | 1 (see-through) | 2 (hide)
 int gImplant = -1;
 int gHeartbeat = -1;
 /// M24.4c: run-only living-vision switches (-1 = use the setting / capture default).
@@ -1121,7 +1122,7 @@ render::GpuLightBlock drawLabGame(const RigFrame& rig, const app::Shell& shell,
         at.centre = centre;
         at.radius = b.radius();
         at.alpha = rig.parked;
-        instances.holoBeam.push_back(render::projectorBeam(*lens, at, renderer.theme()));
+        instances.holoBeam.push_back(render::projectorBeam(*lens, at, renderer.theme(), render::kStackedBeamGain));
       }
     }
   }
@@ -2099,6 +2100,7 @@ render::BoardOptions optionsFrom(const app::Settings& s) {
 render::BoardOptions optionsFor(const app::Shell& shell, int seamHighlight = -1) {
   render::BoardOptions o = optionsFrom(shell.settings());
   o.seamHighlightAxis = seamHighlight;
+  o.labGlass = gGlass >= 0 ? gGlass : (shell.settings().labGlass ? 1 : 0);
   o.labMode = labBackdrop(shell, false);
   // The trailer clips further in (see `Settings::trailerNearClip`).
   if (shell.attracting())
@@ -3482,6 +3484,7 @@ int main(int argc, char** argv) {
           "SECONDS pins panel "
           "age.\n"
           "--heartbeat 0|1 toggles the implant double pulse (captures default off).\n"
+          "--glass 0|1|hide lab glass opaque, see-through (default) or not drawn.\n"
           "--living 0|1 toggles living vision (lens warp, gaze, focus; M24.4c);\n"
           "--tremor 0|1 and --gaze-wander 0|1 (captures default off); --gaze X,Y pins "
           "the\n"
@@ -3722,6 +3725,14 @@ int main(int argc, char** argv) {
         return 1;
       }
       gProjector = std::string_view(argv[++i]) == "1" ? 1 : 0;
+    } else if (arg == "--glass") {
+      const std::string_view v = i + 1 < argc ? std::string_view(argv[i + 1]) : "";
+      if (v != "0" && v != "1" && v != "hide") {
+        std::fprintf(stderr, "--glass requires 0, 1 or hide\n");
+        return 1;
+      }
+      ++i;
+      gGlass = v == "0" ? 0 : v == "1" ? 1 : 2;
     } else if (arg == "--overture-t") {
       char* end = nullptr;
       if (i + 1 >= argc) {

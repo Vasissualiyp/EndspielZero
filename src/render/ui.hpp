@@ -162,6 +162,11 @@ struct MainMenuEntry {
 };
 [[nodiscard]] std::vector<MainMenuEntry> mainMenuEntries(bool devOverlay);
 
+/// One row of the move ledger (M27 item 5): the move number, a dot for White's half-move
+/// and two for Black's, then the move. Both halves of a pair are the same width up to the
+/// move text, so the moves stand in one column in the mono face. `ply` counts from 0.
+[[nodiscard]] std::string ledgerRowText(std::size_t ply, const std::string& move);
+
 /// The game's interface: rails, ledger, status, promotion, library.
 ///
 /// Drawn with Dear ImGui, restyled until it stops looking like Dear ImGui - the

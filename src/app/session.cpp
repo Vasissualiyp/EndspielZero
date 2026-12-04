@@ -298,7 +298,7 @@ bool Session::atInitialView() const noexcept {
       if (a[i] != b[i]) return false;
     return true;
   };
-  return same(chosenCfg_.screenAxes, initialCfg_.screenAxes) &&
+  return flat_ == initialFlat_ && same(chosenCfg_.screenAxes, initialCfg_.screenAxes) &&
          same(chosenCfg_.gridAxes, initialCfg_.gridAxes) &&
          chosenCfg_.gridVertical == initialCfg_.gridVertical &&
          chosenCfg_.gridGap == initialCfg_.gridGap &&
@@ -1276,6 +1276,7 @@ Result<void> Session::apply(const Action& a) {
       if (a.text == "initial") {
         // The arrangement the session started in, whatever it was (M25.2).
         cfg = initialCfg_;
+        flat_ = initialFlat_;  // the 2D/3D view too (M27 item 1); refreshView re-lays it
       } else if (a.text == "default") {
         // The board's own view: every axis it can draw, with the rest as a grid.
         cfg = view::ViewConfig::forBoard(variant_->dims);

@@ -31,6 +31,7 @@ walk the command history. `help` (or `?`) prints the command list from
 | `salience <focus>\|off` | Pin one lab object focus at full glow: `projector`, `magazine`, `bench`, `door`, or an authored focus name; `off` restores screen-driven easing |
 | `lights` | List the loaded lab lights with kind, position in metres, radius, authored intensity and group; prints `lab is off` when disabled; needs no game |
 | `get`/`set roomLight` | Practical room-light gain (`room_light`, persisted, finite 0..2, default 1); machine lights keep their authored intensity |
+| `glass [on\|off]` | The lab's glass parts (projector lenses, 5D cables) draw see-through (default, M27 item 2) or opaque as before. Also `get`/`set lab_glass` (persisted). CLI `--glass 0\|1\|hide` overrides it for one run; `hide` draws no glass, for an A/B capture |
 | `projector [on\|off]` | Toggle the bench hologram; works without a game. Also `get`/`set projector` (persisted, default on) |
 | `implant [on\|off]` | Toggle neural formation, dissolve, persistence and saccadic dimming on every lab screen, including the HUD, pause and Editor. Also `get`/`set implantFx` (`implant_fx`, persisted, default on). Violet-white text stays when effects are off |
 | `heartbeat [on\|off]` | Toggle the implant's visible halo and peripheral double pulse (60–110 BPM, rising with player check, capture and game end) (`heartbeat`, persisted, default on interactively). Calm intensity always suppresses it |

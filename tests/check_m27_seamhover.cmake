@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# M27 item 4: hovering the seam legend's `file` swatch lights the cylinder's rails: the two
+# rail strips of an 800x450 flat capture are at least 1.25 times as bright as with no hover
+# (the colour gain alone saturates in the tone curve, so the rails are also wider), and
+# without a hover nothing changes (two captures agree byte for byte).
+include("${CMAKE_CURRENT_LIST_DIR}/ppm_region.cmake")
+file(MAKE_DIRECTORY "${OUT_DIR}/m27-seamhover")
+function(shot name)
+  execute_process(COMMAND "${GUI}" cylinder --theme manifold --flat --width 800 --height 450
+    ${ARGN} --shot "${OUT_DIR}/m27-seamhover/${name}.ppm"
+    WORKING_DIRECTORY "${WORKDIR}" RESULT_VARIABLE rc OUTPUT_QUIET ERROR_VARIABLE err)
+  if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "${name} capture failed: ${err}")
+  endif()
+  ppm_load(${name} "${OUT_DIR}/m27-seamhover/${name}.ppm")
+  set(HEX_${name} "${HEX_${name}}" PARENT_SCOPE)
+  set(W_${name} ${W_${name}} PARENT_SCOPE)
+  file(SHA256 "${OUT_DIR}/m27-seamhover/${name}.ppm" h)
+  set(hash_${name} ${h} PARENT_SCOPE)
+endfunction()
+shot(none)
+shot(none2)
+shot(file --seam-hover file)
+if(NOT hash_none STREQUAL hash_none2)
+  message(FATAL_ERROR "the capture without a hover is not reproducible")
+endif()
+foreach(strip "316 150 336 300" "466 150 486 300")
+  separate_arguments(box UNIX_COMMAND "${strip}")
+  list(GET box 0 x0)
+  list(GET box 1 y0)
+  list(GET box 2 x1)
+  list(GET box 3 y1)
+  ppm_luma(none ${x0} ${y0} ${x1} ${y1} 1 plain)
+  ppm_luma(file ${x0} ${y0} ${x1} ${y1} 1 lit)
+  math(EXPR scaled "${lit} * 100 / ${plain}")
+  message(STATUS "rail strip ${strip}: ${plain} -> ${lit} (${scaled}%)")
+  if(scaled LESS 125)
+    message(FATAL_ERROR "the hovered rails are not brighter (${scaled}%)")
+  endif()
+endforeach()

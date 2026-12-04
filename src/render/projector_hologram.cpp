@@ -302,12 +302,12 @@ Hologram tesseractHologram(float seconds, const view::Theme& theme,
   return out;
 }
 Instance projectorBeam(view::Vec3 lens, const HologramPlacement& at,
-                       const view::Theme& theme) {
+                       const view::Theme& theme, float gain) {
   const auto axis = view::normalize(at.centre - lens);
   const auto base = lens + axis *
                                std::max(0.f, view::length(at.centre - lens) - at.radius) *
                                at.squashZ;
-  return line(lens, base, .10f * kCellsPerMetre, theme.ember, .12f * at.alpha);
+  return line(lens, base, .10f * kCellsPerMetre, theme.ember, std::min(1.0f, .12f * gain) * at.alpha);
 }
 
 std::optional<Instance> projectorFlare(view::Vec3 lens, view::Vec3 toward,

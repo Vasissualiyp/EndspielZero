@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Check ripple (M23.10 section 4): the pure wavefront model.
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "support/variants.hpp"
+#include "view/adjacent.hpp"
 #include "view/check_ripple.hpp"
+#include "view/layout.hpp"
 
 using namespace cb::view;
 using Catch::Approx;
@@ -55,4 +60,76 @@ TEST_CASE("checkRipple: calm has none, and the same inputs give the same answer"
   const RippleCell b = checkRipple(3, 0.2f, 1.0f);
   CHECK(a.amp == b.amp);
   CHECK(a.phase == b.phase);
+}
+
+// M27 item 8: the wave runs on outward across the tiled copies.
+namespace {
+
+cb::view::Placement placementOf(const std::vector<cb::view::Placement>& all, cb::CellId c) {
+  for (const auto& p : all)
+    if (p.cell == c) return p;
+  return {};
+}
+
+}  // namespace
+
+TEST_CASE("planeSteps: king steps on the tiled plane", "[unit][view]") {
+  CHECK(planeSteps(0.0f, 0.0f, 0.0f, 0.0f) == 0);
+  CHECK(planeSteps(0.0f, 0.0f, 3.0f, 1.0f) == 3);
+  CHECK(planeSteps(2.0f, 2.0f, -1.0f, 4.0f) == 3);
+  CHECK(planeSteps(0.0f, 0.0f, 7.9999f, 0.0f) == 8);  // placements carry float noise
+}
+
+TEST_CASE("a copy cell's wave distance is its tiled-plane distance and starts after the "
+          "front has left the central board",
+          "[unit][view]") {
+  const cb::VariantSpec v = cb::test::loadAny("torus");
+  const ViewConfig cfg = ViewConfig::forBoard(v.dims);
+  const auto central = layout(v.dims, cfg);
+  const cb::CellId king = 0;  // a1: a corner of the central board
+  const Placement k = placementOf(central, king);
+  const auto copies = adjacentCopies(v, cfg, kAdjacentRings);
+  const int n = v.dims.extent(0);
+  REQUIRE(n == 8);
+
+  for (const AdjacentCopy& copy : copies) {
+    if (copy.order == 0) continue;
+    for (const Placement& c : central) {
+      const Placement home = copyPlacement(copy, c, v, cfg);
+      const int d = planeSteps(k.x, k.y, home.x, home.y);
+      CHECK(d == std::max(static_cast<int>(std::lround(std::abs(home.x - k.x))),
+                          static_cast<int>(std::lround(std::abs(home.y - k.y)))));
+      // The copy cell abutting the central board's edge on the side it is on is farther
+      // from the king than the central cell it abuts.
+      // (Rows farther from the king than the board is wide are ruled by the rank
+      // distance, which the copy shares with the cell it abuts.)
+      if (copy.stepU == 1 && copy.stepV == 0 && home.x - k.x > static_cast<float>(n) - 0.5f &&
+          std::abs(home.y - k.y) < static_cast<float>(n) - 0.5f) {
+        const Placement edge = [&] {
+          for (const Placement& e : central)
+            if (std::abs(e.y - home.y) < 0.01f && e.x > k.x + static_cast<float>(n) - 1.5f)
+              return e;
+          return Placement{};
+        }();
+        CHECK(d > planeSteps(k.x, k.y, edge.x, edge.y));
+      }
+    }
+  }
+
+  // The cell one board-width to the right of a1's row: distance n, so the front has not
+  // reached it while it is still inside the central board (0.3 s = 4.2 cells), and it
+  // does arrive later with the same speed and amplitude law.
+  const AdjacentCopy* right = nullptr;
+  for (const AdjacentCopy& c : copies)
+    if (c.stepU == 1 && c.stepV == 0) right = &c;
+  REQUIRE(right != nullptr);
+  const Placement home = copyPlacement(*right, placementOf(central, king), v, cfg);
+  const int d = planeSteps(k.x, k.y, home.x, home.y);
+  CHECK(d == n);
+  CHECK(checkRipple(d, 0.3f, 1.0f).amp == 0.0f);
+  CHECK(checkRipple(d, static_cast<float>(d) / kRippleCellsPerSecond, 1.0f).amp ==
+        Approx(1.0f / (1.0f + kRippleFalloff * static_cast<float>(d))));
+  // A central cell at the far edge peaks earlier than that copy cell does.
+  CHECK(static_cast<float>(n - 1) / kRippleCellsPerSecond <
+        static_cast<float>(d) / kRippleCellsPerSecond);
 }
