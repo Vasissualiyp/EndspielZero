@@ -2542,7 +2542,11 @@ int captureFrame(const std::string& variantName, const std::string& path,
   shell->settings().shapePieceCylinders = pieceCylinders;
   if (flatCapture) {
     shell->settings().flatView = true;
-    if (shell->session() != nullptr) shell->session()->setFlatView(true);
+    if (shell->session() != nullptr) {
+      shell->session()->setFlatView(true);
+      // A flat capture starts in the flat view: that is the view INITIAL returns to.
+      shell->session()->markInitialFlatView(true);
+    }
   }
   if (gIntensity >= 0.0f) shell->settings().presentationIntensity = gIntensity;
   // M22.2 the tiled view, for review the way every other state is reviewable.

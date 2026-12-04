@@ -625,7 +625,9 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
       at(colReach, px(14.0f));
       const std::size_t boardAxes = editor->axes().size();
       const int orient = editor->orientationAxis();
-      ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
+      // The ordinary text colour, not the faint one: this column sits where the lab's lamp
+      // arm stands behind the panel, and a faint word is lost behind it (M27 review).
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.bone));
       const std::size_t needed = a.mags.size() + a.pins.size();
       if (needed > boardAxes) {
         ImGui::Text("needs %zu axes", needed);

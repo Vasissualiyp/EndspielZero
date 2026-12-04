@@ -33,7 +33,7 @@ void fillCopyFx(InstanceSet& set, const app::Session& session, const BoardFxStat
   std::uint32_t records = 0;
   for (const auto& e : set.adjacentFx) records = std::max(records, e.record + 1);
   set.cellFx.resize(records + 1);  // record r is cell id r, stored at r + 1
-  const bool rippling = state.rippleAge && state.rippleOrigin != kInvalidCell && !state.bootAge;
+  const bool rippling = state.rippleAge && state.rippleOrigin != kInvalidCell;
   float kingX = 0.0f, kingY = 0.0f;
   if (rippling) {
     const auto central = view::layout(session.variant().dims, session.viewConfig());

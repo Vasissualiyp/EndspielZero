@@ -3193,22 +3193,24 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         }
         (void)session.apply(a);
       }
-      // One action back to the view the game started in (M25.2). The AXES cycle is
-      // 1 + 2D steps long - 13 on T6 - so the way home is its own button, shown only
-      // while the board is somewhere else.
-      if (offInitialView) {
-        ImGui::SameLine();
-        if (dockButton("INITIAL", t, px(96), false, true, true, actionFont())) {
-          app::Action a;
-          a.kind = app::ActionKind::SetScreenAxes;
-          a.text = "initial";
-          axisRotation_ = 0;
-          (void)session.apply(a);
-          // The 2D/3D choice is part of the initial view (M27 item 1); the setting follows
-          // it, as it does when the 2D/3D button itself is pressed.
-          shell.settings().flatView = session.flatView();
-          request.settingsChanged = true;
-        }
+    }
+    // One action back to the view the game started in (M25.2). The AXES cycle is
+    // 1 + 2D steps long - 13 on T6 - so the way home is its own button, shown only
+    // while the board is somewhere else. Drawn here, outside the 3-D+ block, under the
+    // same condition the layout above reserved its slot with: a 2-D board's 2D/3D toggle
+    // is part of the view it can return to (M27 item 1).
+    if (offInitialView) {
+      ImGui::SameLine();
+      if (dockButton("INITIAL", t, px(96), false, true, true, actionFont())) {
+        app::Action a;
+        a.kind = app::ActionKind::SetScreenAxes;
+        a.text = "initial";
+        axisRotation_ = 0;
+        (void)session.apply(a);
+        // The 2D/3D choice is part of the initial view (M27 item 1); the setting follows
+        // it, as it does when the 2D/3D button itself is pressed.
+        shell.settings().flatView = session.flatView();
+        request.settingsChanged = true;
       }
     }
     ImGui::SameLine();

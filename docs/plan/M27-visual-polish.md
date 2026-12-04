@@ -99,8 +99,8 @@ new pixel tests. Sheets are in `out/m27/` (`sheet-*.png`, 1600 px or wider; the 
    (`kLabGlassMaterial`); `board.frag` turns it into alpha (0.16 + 0.5 fresnel + bevel); `BoardRenderer::draw`
    draws a batch as runs around them and the glass afterwards, blended, far to near, depth-tested without
    writing, before the beam. `Settings::labGlass` (`lab_glass`), console `glass`, CLI `--glass 0|1|hide`.
-   Pixel test `gui-m27-glass`: over the lens (looking straight down) clear-vs-hidden 8.2 levels, opaque-vs-hidden
-   20.5, clear-vs-opaque 12.4; lab-off frames are byte-identical in all three modes. Sheet `sheet-glass-2.png`
+   Pixel test `gui-m27-glass`: over the lens (looking straight down) clear-vs-hidden 4.6 levels, opaque-vs-hidden
+   11.65, clear-vs-opaque 7.1 (as the test prints now; the first entry's 8.2 / 20.5 / 12.4 were from an earlier box); lab-off frames are byte-identical in all three modes. Sheet `sheet-glass-2.png`
    (clear / opaque / hidden): the clear lens shows the hologram through it with a faint rim; the opaque one is a
    dark disc.
 3. **Stacked holograms.** A stacked shape's tiles are lifted with `vrLightColor` (kept at their own opacity) and
@@ -148,3 +148,65 @@ six `gui-m27-*` pixel tests. Re-looked at `sheet-checkwave-1.png` (the wave leav
 the copies later, and is gone in the last frame) and `sheet-glass-2.png` (clear / opaque / hidden; the clear lens
 shows the hologram through it). Both match what the entry above says. No code changes were needed. Performance was
 not re-measured (see above). Deviations: item 3 compares against fixed before-numbers, not the single hologram.
+
+### 2026-12-04 - review fixes (round 1)
+
+Each point of `m27.r1.review.md`, in its order:
+
+1. **INITIAL dock slot (fixed).** Right: the layout reserved the INITIAL slot whenever the view was off the initial
+   one, but only the `dims() > 2` block drew the button, so a 2-D board got a 96 px hole and `SHAPE` wrapped; and
+   `--flat` called `setFlatView(true)` after `startGame` had recorded the initial view, so every `--flat` game
+   capture began "off the initial view". The button is now drawn outside the 3-D+ block (same condition as the
+   layout, so 2-D boards have INITIAL, as the first Status said), and `--flat` also calls `markInitialFlatView(true)`.
+   Test `gui-m27-dock` (new): `standard` and `standard --flat` at 1600x900 have the same dock pixels apart from the
+   toggle's label (before the fix it failed; now 0 / 0). Cylinder `--flat` dock no longer wraps SHAPE
+   (`sheet-fix1-games-manifold.png`, row 2 right shows the 2-D dock; `fix1/dock-sheet.png` for `standard`).
+2. **Performance (measured).** M24.8 method (`--bench-frame 30`, lavapipe, 1280x720, manifold, three samples each,
+   alternating, against a build of the parent commit 160db3f; `out/m27/perf/perf.txt`), medians in ms/frame:
+   menu lab off 23.8 -> 23.7 (1.00x); lab menu 89.6 -> 89.0 (0.99x); standard lab off 29.5 -> 28.9 (0.98x); standard lab
+   on 86.9 -> 93.8 (1.08x, the samples overlap: 84.9-90.0 against 90.0-94.6); ADJ lab off 87.8 -> 86.3 (0.98x); ADJ lab on
+   143.1 -> 143.5 (1.00x). Only the lab game is measurably slower (~8%, the per-instance glass check and the extra
+   draw runs); no case is outside the sample noise otherwise.
+3. **Audit.** Sheets (bright, 1600 px wide, both themes, lab on for manifold): `out/m27/sheet-fix1-screens-manifold-a.png`
+   (menu, library, settings, editor, designer, pause), `sheet-fix1-games-manifold.png` (2D, ADJ 3D/2D, cube5, hyper4 - these
+   are 6 s into the deploy, so the robot is still carrying the board), `sheet-fix1-end-manifold.png` (a real mate: the
+   result panel, a review frame, the VR stand-in and 5D), `sheet-fix1-vr-manifold.png`, `sheet-fix1-screens-console.png`
+   (console theme incl. result, review, watch and ADJ 2-D). Raw captures in `out/m27/audit2/`.
+   - Result screen: now a real mate (`click f2 f3 e7 e5 g2 g4 d8 h4`); manifold shows CHECKMATE / BLACK WINS with REMATCH,
+     REVIEW, MENU readable and a pink frame; the review frame shows the position after ply 2.
+   - VR: T6 and 5D with `--vr 1`. At `--vr-t 8` the slab shows the neural-code dither (grey cells with teal dots, two
+     mount plates in gold) - that is the deliberate stand-in handoff (M25.5), not a camouflage bug; at 14 s the boards
+     are floating hologram tiles on the violet lucid floor (T6 a strip of tiny boards, 5D a readable board with its time
+     arrow). Judged readable; nothing changed.
+   - Designer MOVES table under the lamp arm: **a real defect, fixed.** The REACH words ("1 dirs") were drawn in the faint ink
+     (brightest pixel 108/255) and the arm's pole, brighter, hid their ends. They are now the ordinary text colour
+     (211). Test `gui-m27-designer` (new, with `ppm_max_luma` in `ppm_region.cmake`): the four rows peak >= 160.
+   - Dock text over ADJ copies: looked at at 1:1 (`fix1/adj-dock-before.png`). The copies are dark under the dock (mean luma 24
+     against 35 for the board behind it) and the labels read; what crosses them is the board's seam line, which is drawn on
+     purpose. I tried a dark wash behind the dock in the frameless theme; it made it lighter, not clearer, so I took it out.
+     Not a defect I can fix without a plate design; left.
+   - Seen and left: the Library's rack slabs sit behind the description text on the right and the Settings LOOKS rows pass
+     in front of the lamp and monitor (see-through panels by design, text legible); in the console theme the pieces are gone from
+     the board nine seconds after a mate (the M23.12 shutdown runs in every theme; for a wooden set that reads as an empty
+     board - a decision for the user, not changed here).
+4. **Glass ordering (fixed).** The glass pass used to be drawn before the beam, the scaffold and the copies. It is now interleaved
+   by distance from the eye (`flushGlass` in `BoardRenderer::draw`): panes farther than the beam / the copies are drawn under
+   them, nearer panes over them, the rest after the copies. The lab's glass (projector lenses, 5D cables) can sit on either side
+   of a beam, so this is not only theoretical. `gui-m27-glass` still passes; the lab-off frames are untouched.
+5. **Stacked test (fixed), contrast (tried, left).** `gui-m27-stacked` now compares the stacked torus3d hologram with a single
+   torus hologram in the same lab and light (60 against 55: at least 0.9x), plus the beam lift. About the cells' colours washing
+   to one blue: I tried scaling the stacked tiles without VR's constant ember term and the capture did not change, so the blue is
+   not that term (it is the hologram light model over the three levels); left, no redesign.
+6. **Lab-off identity.** Frames compared byte for byte with the parent commit (800x450, both themes, lab off): standard, torus, cube5,
+   menu, settings and an ADJ torus are identical; the Library (`newgame`) differs, which is the slider fix. Lab on: a standard game is identical; the menu
+   (projector lenses are glass) and torus3d (stacked light) differ, as intended. What deliberately changes lab-off, as the Rules ask:
+   the ledger's numerals (`%2zu` -> `%3zu`, every game with a move), the dock (INITIAL on 2-D boards, once an AXES/2D change is made), the
+   hovered axis's rail width, the Library slider, and in an ADJ game with a check the copies' check colour (scaled by the copy's own
+   strength) and their own effect records. No other lab-off frame in that set changed.
+7. **Minor.** `test_check_ripple.cpp` now compares a copy cell's distance with the central board's real adjacency distance
+   (`view::cellDistances`, which is what `Session::distancesFrom` returns), including the farthest cell of the board's edge column and the
+   farthest of the whole board; the glass numbers above are updated; `fillCopyFx` no longer suppresses the copy wave during the boot
+   (the main board's ripple does not), so the two agree.
+
+Gates: `precommit: OK`; `[render],[app],[view]` 889 cases / 21200745 assertions; `ctest -L gui` serially 72/72 passed (70 + the two new tests).
+New tests: `gui-m27-dock`, `gui-m27-designer`; changed: `gui-m27-stacked`, `test_check_ripple.cpp`.

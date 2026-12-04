@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <unordered_map>
@@ -3722,13 +3723,20 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
         }
       }
     }
-    // M27 item 2: the lab's glass, blended over the opaque room and its holograms, far to
-    // near so one pane shows through another; depth-tested, writing none.
-    if (!glassDraws.empty()) {
-      std::stable_sort(glassDraws.begin(), glassDraws.end(),
-                       [](const GlassDraw& a, const GlassDraw& b) {
-                         return a.distanceSquared > b.distanceSquared;
-                       });
+    // M27 item 2: the lab's glass, blended over the opaque room, far to near so one pane
+    // shows through another; depth-tested, writing none. The other blended layers (the
+    // beam, the tiled copies) write no depth either, so the glass is interleaved with them
+    // by distance from the eye (review fix 4): a pane farther than a layer is drawn under
+    // it, a nearer one over it. A layer's distance is that of its nearest instance.
+    std::stable_sort(glassDraws.begin(), glassDraws.end(),
+                     [](const GlassDraw& a, const GlassDraw& b) {
+                       return a.distanceSquared > b.distanceSquared;
+                     });
+    std::size_t glassNext = 0;
+    const auto flushGlass = [&](float limitSquared) {
+      if (glassNext >= glassDraws.size() ||
+          glassDraws[glassNext].distanceSquared <= limitSquared)
+        return;
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, blendPipeline);
       vkCmdPushConstants(cmd, layout_,
                          VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
@@ -3737,10 +3745,24 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
       vkCmdBindVertexBuffers(cmd, 0, 1, &vertexBuffer_, &zero);
       vkCmdBindVertexBuffers(cmd, 1, 1, &instanceBuffer_[frame], &zero);
       vkCmdBindIndexBuffer(cmd, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
-      for (const GlassDraw& g : glassDraws)
+      for (; glassNext < glassDraws.size() &&
+             glassDraws[glassNext].distanceSquared > limitSquared;
+           ++glassNext) {
+        const GlassDraw& g = glassDraws[glassNext];
         vkCmdDrawIndexed(cmd, g.range.indexCount, 1, g.range.firstIndex,
                          g.range.vertexOffset, g.instance);
-    }
+      }
+    };
+    const auto nearestSquared = [&](const std::vector<Instance>& layer) {
+      float best = std::numeric_limits<float>::max();
+      for (const Instance& inst : layer) {
+        const view::Vec3 d{inst.center[0] - eye.x, inst.center[1] - eye.y,
+                           inst.center[2] - eye.z};
+        best = std::min(best, view::dot(d, d));
+      }
+      return best;
+    };
+    if (!glassDraws.empty() && !set.holoBeam.empty()) flushGlass(nearestSquared(set.holoBeam));
     // The projector beam is translucent, depth-tested against the opaque room.
     if (!set.holoBeam.empty()) {
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, blendPipeline);
@@ -3781,6 +3803,7 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
     // depth-tested against the opaque centre and writing none, so a far ring never hides
     // a nearer one. The same meshes as the opaque board (a VR cell is the light sheet).
     if (!set.adjacent.empty()) {
+      if (!glassDraws.empty()) flushGlass(nearestSquared(set.adjacent));
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, adjacentPipeline);
       vkCmdPushConstants(cmd, layout_,
                          VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
@@ -3798,6 +3821,7 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
                          range.vertexOffset, base + batch.first);
       }
     }
+    flushGlass(-1.0f);  // the panes nearer than every other blended layer
     // The contact shadows (M18.2), blended like the flourish: a soft decal under each
     // occupied cell. Depth writes are off but the test stays on, so a piece in front of a
     // shadow still hides it. Drawn before the flourish, which belongs on top.

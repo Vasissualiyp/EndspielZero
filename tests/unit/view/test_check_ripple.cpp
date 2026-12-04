@@ -10,6 +10,7 @@
 
 #include "support/variants.hpp"
 #include "view/adjacent.hpp"
+#include "view/cell_distances.hpp"
 #include "view/check_ripple.hpp"
 #include "view/layout.hpp"
 
@@ -89,6 +90,8 @@ TEST_CASE("a copy cell's wave distance is its tiled-plane distance and starts af
   const cb::CellId king = 0;  // a1: a corner of the central board
   const Placement k = placementOf(central, king);
   const auto copies = adjacentCopies(v, cfg, kAdjacentRings);
+  const cb::CellId source[] = {king};
+  const std::vector<int> boardDist = cellDistances(v, source);
   const int n = v.dims.extent(0);
   REQUIRE(n == 8);
 
@@ -105,13 +108,16 @@ TEST_CASE("a copy cell's wave distance is its tiled-plane distance and starts af
       // distance, which the copy shares with the cell it abuts.)
       if (copy.stepU == 1 && copy.stepV == 0 && home.x - k.x > static_cast<float>(n) - 0.5f &&
           std::abs(home.y - k.y) < static_cast<float>(n) - 0.5f) {
-        const Placement edge = [&] {
-          for (const Placement& e : central)
-            if (std::abs(e.y - home.y) < 0.01f && e.x > k.x + static_cast<float>(n) - 1.5f)
-              return e;
-          return Placement{};
-        }();
-        CHECK(d > planeSteps(k.x, k.y, edge.x, edge.y));
+        // The central board's own adjacency distance (what `Session::distancesFrom` hands
+        // the main board's wave, wrapping through the seams): the farthest cell of the
+        // board's right edge column is nearer than this copy cell, so the front reaches
+        // it only after it has crossed the border.
+        int edgeFarthest = 0;
+        for (const Placement& e : central)
+          if (e.x > static_cast<float>(n) - 1.5f)
+            edgeFarthest = std::max(edgeFarthest, boardDist[e.cell]);
+        CHECK(d > edgeFarthest);
+        CHECK(d > *std::max_element(boardDist.begin(), boardDist.end()));
       }
     }
   }
