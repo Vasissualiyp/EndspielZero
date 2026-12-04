@@ -59,6 +59,11 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/variants/
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/lab/
         DESTINATION share/endspielzero/assets/lab
         FILES_MATCHING PATTERN "*.toml" PATTERN "*.obj")
+# The generated piece bodies (M28) are content the renderer reads at start-up; without
+# them the pieces fall back to the primitive archetypes, which is a different game.
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/pieces/
+        DESTINATION share/endspielzero/assets/pieces
+        FILES_MATCHING PATTERN "*.toml")
 # The bundled showcase games for the "Watch a game" action (M12.8) are content too: the
 # menu reads them at startup, so an install that left them behind would ship a dead row.
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/games/

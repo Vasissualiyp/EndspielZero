@@ -449,6 +449,12 @@ class BoardRenderer {
   /// `buildInstances`; pieces whose bodies are not synced are drawn from their
   /// archetype, so skipping it is safe, just plain.
   Result<void> syncBodies(const VariantSpec& v);
+  /// The shipped figurines (M28): the archetypes are rebuilt from them at once, and every
+  /// later `syncBodies` keeps them. `setFigurinesEnabled(false)` returns to the primitive
+  /// bodies (the A/B); both are cheap no-ops when nothing changes.
+  Result<void> setFigurines(Figurines figurines);
+  Result<void> setFigurinesEnabled(bool enabled);
+  [[nodiscard]] bool figurinesEnabled() const noexcept { return useFigurines_; }
   std::vector<std::uint32_t> addLabMeshes(const std::vector<io::ObjMesh>& meshes);
   /// Royal cell to mark as under attack, or kInvalidCell.
   void setCheckCell(CellId c) noexcept { checkCell_ = c; }
@@ -538,6 +544,12 @@ class BoardRenderer {
   /// and the signature of the bodies that built them.
   std::vector<int> customSlot_;
   std::uint64_t bodiesSig_{0};
+  /// The loaded figurines and whether the archetypes are drawn from them (M28).
+  Figurines figurines_;
+  bool useFigurines_{true};
+  /// Rebuild the mesh library from the archetypes (figurines or primitives), the given
+  /// custom bodies and the lab meshes, and upload it.
+  Result<void> rebuildMeshes(const std::vector<CustomBody>& custom);
   CellId lastFrom_{kInvalidCell};
   CellId lastTo_{kInvalidCell};
   CellId checkCell_{kInvalidCell};

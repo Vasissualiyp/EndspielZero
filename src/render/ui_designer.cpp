@@ -1181,6 +1181,16 @@ void Ui::drawBodyTab(app::Shell& shell) {
   ImGui::TextUnformatted("segments");
   ImGui::PopStyleColor();
   ImGui::PopFont();
+  // M28: smooth shading across the sweep's curves, and the box's size in thousandths of
+  // a cell, so a king can stand taller than its 1000 box.
+  ImGui::Checkbox("smooth shading (creases stay crisp)", &designModel_.smooth);
+  int boxScale = designModel_.scale;
+  ImGui::PushItemWidth(px(190.0f));
+  if (ImGui::SliderInt("box height, thousandths of a cell", &boxScale,
+                       assets::kMinModelScale, assets::kMaxModelScale)) {
+    designModel_.scale = static_cast<std::int16_t>(boxScale);
+  }
+  ImGui::PopItemWidth();
 
   const assets::SymmetryKind kind = designModel_.symmetry.kind;
   const char* kindName = kind == assets::SymmetryKind::Full     ? "full"
@@ -1326,6 +1336,11 @@ void Ui::drawBodyTab(app::Shell& shell) {
       }
       if (ImGui::SliderInt("thickness", &thick, 20, 600)) {
         e.thickness = static_cast<std::int16_t>(thick);
+      }
+      // M28: how far the part rounds off toward its faces - 0 a slab, 1000 a ball.
+      int rounding = e.round;
+      if (ImGui::SliderInt("rounded", &rounding, 0, 1000)) {
+        e.round = static_cast<std::int16_t>(rounding);
       }
       ImGui::PopItemWidth();
       ImGui::Checkbox("broad round the rim (not outward)", &e.tangent);

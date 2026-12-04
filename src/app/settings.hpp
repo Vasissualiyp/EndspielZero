@@ -30,6 +30,9 @@ struct Settings {
   /// Frame within HUD clearance; debug A/B for material and camera captures.
   bool hudFraming{true};
   bool labScene{true};
+  /// The generated piece bodies of `assets/pieces` (M28). Off draws the primitive
+  /// archetypes: the A/B for a capture or a frame-time comparison, never the default.
+  bool figurines{true};
   bool projector{true};
   bool implantFx{true};
   bool heartbeat{true};

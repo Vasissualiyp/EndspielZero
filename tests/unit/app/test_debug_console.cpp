@@ -285,6 +285,25 @@ TEST_CASE("transition console previews a screen move from another screen",
   CHECK(has(DebugConsole::help(), "transition <from> <to>"));
 }
 
+TEST_CASE("the figurines setting and command work without a game",
+          "[unit][app][figurines]") {
+  auto shell = makeShell();
+  DebugConsole console;
+  // The generated bodies are the default look (M28); off is the A/B against the old
+  // primitives, for a capture or a frame-time comparison.
+  CHECK(app::Settings{}.figurines);
+  shell->settings().figurines = true;
+  CHECK(console.run(*shell, "figurines") == "figurines off");
+  CHECK_FALSE(shell->settings().figurines);
+  CHECK(console.run(*shell, "get figurines") == "figurines = false");
+  CHECK(console.run(*shell, "figurines on") == "figurines on");
+  CHECK(shell->settings().figurines);
+  CHECK(console.run(*shell, "figurines bad") == "usage: figurines [on|off]");
+  CHECK(console.run(*shell, "set figurines false") == "figurines is now false");
+  CHECK_FALSE(shell->settings().figurines);
+  CHECK(console.help().find("figurines [on|off]") != std::string::npos);
+}
+
 TEST_CASE("lab setting and command work without a game", "[unit][app][lab]") {
   auto shell = makeShell();
   DebugConsole console;

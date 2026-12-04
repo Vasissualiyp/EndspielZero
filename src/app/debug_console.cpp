@@ -106,7 +106,7 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
 
   if (cmd == "dev" || cmd == "post" || cmd == "lab" || cmd == "projector" ||
       cmd == "implant" || cmd == "heartbeat" || cmd == "living" || cmd == "tremor" ||
-      cmd == "wander") {
+      cmd == "wander" || cmd == "figurines") {
     if (w.size() > 2 || (w.size() == 2 && w[1] != "on" && w[1] != "off"))
       return "usage: " + cmd + " [on|off]";
     bool& enabled = cmd == "living"      ? shell.settings().livingVision
@@ -116,10 +116,12 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
                     : cmd == "heartbeat" ? shell.settings().heartbeat
                     : cmd == "projector" ? shell.settings().projector
                     : cmd == "lab"       ? shell.settings().labScene
+                    : cmd == "figurines" ? shell.settings().figurines
                     : cmd == "dev"       ? shell.settings().devOverlay
                                          : shell.settings().postProcess;
     enabled = w.size() == 1 ? !enabled : w[1] == "on";
-    const std::string label = cmd == "living" || cmd == "tremor" || cmd == "wander"
+    const std::string label = cmd == "living" || cmd == "tremor" || cmd == "wander" ||
+                                      cmd == "figurines"
                                   ? cmd + " "
                               : cmd == "implant"   ? "implant "
                               : cmd == "heartbeat" ? "heartbeat "
@@ -598,6 +600,8 @@ std::string DebugConsole::help() {
          "lab [on|off]  toggle the lab room (also get/set labScene); default on, "
          "captures "
          "off; off brings back the flat menu backdrop (field, decoration, overture)\n"
+         "figurines [on|off]  the generated piece bodies of assets/pieces (M28); off "
+         "draws the old primitive archetypes (also get/set figurines)\n"
          "deploy | stow  replay the current game's slab deploy / stow in the lab\n"
          "focus <0..1>|auto  pin the room-light focus level during a lab game\n"
          "rig          lab scale, carriage groups and racks, slab poses, light bridges\n"

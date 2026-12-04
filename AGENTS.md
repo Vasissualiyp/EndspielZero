@@ -230,6 +230,11 @@ tools/steam_upload.sh            # SteamPipe upload of that prefix (needs AppID 
                                  --cam-eye 1.4,-0.3,1.6 --cam-aim 1.0,1.0,0.7 --cam-fov 70 --shot r.ppm
                                  # M26.8 capture cameras (lab metres): --cam-eye/--cam-aim, or --cam-follow x,y,z /
                                  # --cam-tool x,y,z (an offset from the robot's grip, in the lab or in the gripper's frame)
+./build/dev/src/gui/endspielzero_gui standard --lab 0 --board-eye 4,-1.5,1.3 --board-aim 4,0,0.5 --cinema --shot k.ppm
+                                 # M28 a piece close-up: the camera in board cells (a1 at the origin, z up);
+                                 # --figurines 0|1 the generated bodies (default on) or the old primitives
+tools/figurines.py               # M28 regenerate assets/pieces/*.toml (deterministic; --check for staleness)
+tools/figurine_sheet.py --gui build/dev/src/gui/endspielzero_gui --out out/m28/after   # the contact sheets
 ```
 
 **A build directory remembers which shell configured it.** One configured under
@@ -342,6 +347,7 @@ point, the layers below may not - that boundary is the whole point of where `vie
 | A sound effect | `src/audio/audio.hpp` - add a `Sound` and its synthesis, then one `audio::play` at the event site | |
 | A flat piece icon | `src/render/piece_icon.cpp` - polygon tables, two styles | |
 | An authored piece body or icon | `src/assets/piece_model.cpp`; the designers are `src/render/ui_designer.cpp` | |
+| The shipped figurines (M28): how a pawn, knight, bishop, rook, queen, king, unicorn or backward pawn looks | `tools/figurines.py` writes `assets/pieces/<archetype>.toml` (a `PieceModel` in the `[piece.body]` form, `scale`/`smooth`/`round` are the M28 fields); `io::loadFigurines`, `render::Figurines`, `MeshLibrary::build(custom, figurines)`, `assembleModel` (`smoothShade`, lofted `prism`); `BoardRenderer::setFigurines`; four levels of detail per `PieceModel` shape (`lodModel`, `lodFor`, `kLodPixels`, `MeshLibrary::lodRange`, the per-batch partition in `BoardRenderer::record`); setting/console `figurines`, CLI `--figurines`, `--board-eye`/`--board-aim`; `tests/render/test_figurines.cpp` (watertight, budget, footprint, fused, silhouettes). See `docs/plan/M28-figurines.md` | |
 | HUD scaling, panel anchors and camera safe area | `render::autoUiFactor`, `stageRect`, `dockLayout` in `src/render/hud_layout.*`; `Session::setFramingArea` feeds `frameOn` and `easeFrameOn`; the full render/picking viewport stays unchanged. See `docs/plan/M23.11-ui-finish.md` section 1 | |
 | Seam-legend hover | `view::SeamLegendEntry::screenAxis` identifies the drawn axis; `Ui::seamHover` feeds `BoardOptions::seamHighlightAxis` for flat and surface rails. `Session::seamHoverPin` is the console/CLI presentation pin. See `docs/plan/M23.12-seam-hover-and-hologram-shutdown.md` section 1 | |
 | Game-end projector shutdown and undo restore | `view::shutdownStarts`, `hologramShutdown` and `hologramUnshutdown` in `src/view/game_end_fx.*`; `render::applyBoardFx` composes them and `BoardRenderer::buildStandbyLed` places the flat slab's standby light. `endfx` / `--end-t 20` reaches the shutdown; review masks it. See `docs/plan/M23.12-seam-hover-and-hologram-shutdown.md` section 2 | |
@@ -452,10 +458,14 @@ These are the ones that have actually cost time here, not hypotheticals.
   scaling is applied once, where the direction table is built, so nothing below the
   variant layer ever sees anything but lattice cells. The oracle applies the same rule
   from its own code, deliberately.
-- **Pieces have no model files.** A shape is assembled from primitives against an
-  archetype (`src/render/piece_mesh.cpp`); a variant may name one, and anything it
-  leaves out is derived from how the piece moves. An unknown name falls back rather
-  than failing - a variant is never unplayable for want of a model.
+- **Pieces have no imported model files.** A shape is assembled against an archetype
+  (`src/render/piece_mesh.cpp`): since M28 from the generated `PieceModel` data in
+  `assets/pieces/` (a lathe profile plus placed elements, integer permille, written by
+  `tools/figurines.py` - edit the generator, never the files), and from primitives when
+  no figurine is loaded; a variant may name an archetype, and anything it leaves out is
+  derived from how the piece moves. An unknown name falls back rather than failing - a
+  variant is never unplayable for want of a model. The lattice `layout` puts a1 at the
+  origin, one cell per unit; `--board-eye`/`--board-aim` speak those cells.
 - The palette is `view::Theme`, one struct, and there are two of them: `console()` is
   the shipped candlelit wooden set and `manifold()` the dark LED/hologram alternative.
   Colours live in the theme; shader material branches live in the renderer.

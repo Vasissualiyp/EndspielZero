@@ -120,6 +120,12 @@ Result<void> validate(const PieceModel& m) {
   if (m.symmetry.kind == SymmetryKind::KFold && m.symmetry.k < 2) {
     return fail(ErrorCode::ValidationError, "a k-fold symmetry needs k of 2 or more");
   }
+  if (m.scale < kMinModelScale || m.scale > kMaxModelScale) {
+    return fail(ErrorCode::ValidationError,
+                "a model's scale must be between " + std::to_string(kMinModelScale) +
+                    " and " + std::to_string(kMaxModelScale) + " permille, not " +
+                    std::to_string(m.scale));
+  }
   // The foot has to touch the board, or the piece hovers over its square.
   std::int16_t lowest = kBox;
   for (const ModelPoint& p : m.profile.points) lowest = std::min(lowest, p.y);
@@ -151,6 +157,11 @@ Result<void> validate(const PieceModel& m) {
       return fail(ErrorCode::ValidationError,
                   what + " must be between 20 and 1000 thick, not " +
                       std::to_string(e.thickness));
+    }
+    if (e.round < 0 || e.round > kBox) {
+      return fail(ErrorCode::ValidationError,
+                  what + " rounds by a permille in 0..1000, not " +
+                      std::to_string(e.round));
     }
   }
   return {};

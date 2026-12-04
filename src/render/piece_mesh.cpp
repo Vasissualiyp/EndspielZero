@@ -5,6 +5,8 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "render/piece_icon.hpp"
@@ -742,53 +744,230 @@ void revolve(ModelBuilder& b, const assets::PieceModel& model) {
   }
 }
 
-/// One copy of an element: the outline extruded about its plane. `frame` gives the
-/// plane's two directions (`u` along the outline's x, up for its y) and the way it is
-/// extruded.
+/// The area centroid of an outline, in its own permille plane. A rounded element (M28)
+/// shrinks its cross-sections about this point, so a lopsided outline - a horse's head -
+/// rounds off evenly all round rather than toward one corner.
+std::pair<float, float> centroidOf(const std::vector<assets::ModelPoint>& pts) {
+  float a2 = 0.0f, cx = 0.0f, cy = 0.0f;
+  for (std::size_t i = 0; i < pts.size(); ++i) {
+    const auto& p = pts[i];
+    const auto& q = pts[(i + 1) % pts.size()];
+    const float c = static_cast<float>(p.x) * static_cast<float>(q.y) -
+                    static_cast<float>(q.x) * static_cast<float>(p.y);
+    a2 += c;
+    cx += (static_cast<float>(p.x) + static_cast<float>(q.x)) * c;
+    cy += (static_cast<float>(p.y) + static_cast<float>(q.y)) * c;
+  }
+  if (std::abs(a2) < 1e-6f) {  // a line; validate refuses it, but never divide by it
+    float mx = 0.0f, my = 0.0f;
+    for (const auto& p : pts) {
+      mx += static_cast<float>(p.x);
+      my += static_cast<float>(p.y);
+    }
+    const float n = static_cast<float>(std::max<std::size_t>(1, pts.size()));
+    return {mx / n, my / n};
+  }
+  return {cx / (3.0f * a2), cy / (3.0f * a2)};
+}
+
+/// One copy of an element: the outline extruded about its plane. `u` is the direction of
+/// the outline's x, `extrude` the way it is extruded (its y is always up).
+///
+/// M28: with `round` the extrusion is lofted. The cross-section at a signed depth `w`
+/// (`t = w / half`, 0 at the mid-plane, +-1 at a face) is the outline scaled about its
+/// centroid by `1 - round/1000 * (1 - sqrt(1 - t^2))` - a quarter-ellipse rounding, so a
+/// circular outline at 1000 becomes a ball and a slab at 400 a carved head with soft
+/// edges and a flat plateau. The slices sit at the latitudes of a quarter circle so the
+/// steep part near a face is sampled as finely as a sphere's pole. Every wall quad takes
+/// its geometric normal, so an unsmoothed model still shades the taper correctly.
 void prism(ModelBuilder& b, const assets::Element& e, V3 origin, V3 u, V3 extrude,
-           float thickness) {
+           float thickness, int roundSlices) {
   const auto& pts = e.outline.points;
   if (pts.size() < 3) return;
   const V3 up{0, 0, 1};
-  const auto at = [&](const assets::ModelPoint& p, float w) {
-    return origin + u * (static_cast<float>(p.x) / 1000.0f) +
-           up * (static_cast<float>(p.y) / 1000.0f) + extrude * w;
+  const auto [cx, cy] = centroidOf(pts);
+  const auto at = [&](const assets::ModelPoint& p, float w, float s) {
+    const float x = (cx + (static_cast<float>(p.x) - cx) * s) / 1000.0f;
+    const float y = (cy + (static_cast<float>(p.y) - cy) * s) / 1000.0f;
+    return origin + u * x + up * y + extrude * w;
   };
   const float half = thickness * 0.5f;
+  const float rounding = std::clamp(static_cast<float>(e.round) / 1000.0f, 0.0f, 1.0f);
+  // The slices: depth fractions from -1 to +1 and the cross-section scale at each.
+  std::vector<std::pair<float, float>> slices;  // (t, s)
+  if (rounding <= 0.0f) {
+    slices = {{-1.0f, 1.0f}, {1.0f, 1.0f}};
+  } else {
+    const float quarter = 0.5f * std::numbers::pi_v<float>;
+    const int m = std::max(1, roundSlices);
+    for (int j = -m; j <= m; ++j) {
+      const float t = std::sin(quarter * static_cast<float>(j) / static_cast<float>(m));
+      const float s = 1.0f - rounding * (1.0f - std::sqrt(std::max(0.0f, 1.0f - t * t)));
+      slices.emplace_back(t, std::max(0.0f, s));
+    }
+  }
   std::vector<IconPoint> flat;
   flat.reserve(pts.size());
   for (const auto& p : pts) {
     flat.push_back(IconPoint{static_cast<float>(p.x), static_cast<float>(p.y)});
   }
   const std::vector<int> tris = earClipIcon(flat);
-  for (const float w : {half, -half}) {
-    const V3 n = extrude * (w > 0 ? 1.0f : -1.0f);
+  // The two faces. Uniform scaling keeps the outline's triangulation valid, and a face
+  // scaled to nothing is a ring of coincident points whose triangles `tri` drops.
+  for (const auto& [t, s] : {slices.back(), slices.front()}) {
+    const V3 n = extrude * (t > 0 ? 1.0f : -1.0f);
     std::vector<std::uint32_t> ring;
     ring.reserve(pts.size());
-    for (const auto& p : pts) ring.push_back(b.vertex(at(p, w), n));
-    for (std::size_t t = 0; t + 2 < tris.size(); t += 3) {
-      b.tri(ring[static_cast<std::size_t>(tris[t])],
-            ring[static_cast<std::size_t>(tris[t + 1])],
-            ring[static_cast<std::size_t>(tris[t + 2])]);
+    for (const auto& p : pts) ring.push_back(b.vertex(at(p, t * half, s), n));
+    for (std::size_t k = 0; k + 2 < tris.size(); k += 3) {
+      b.tri(ring[static_cast<std::size_t>(tris[k])],
+            ring[static_cast<std::size_t>(tris[k + 1])],
+            ring[static_cast<std::size_t>(tris[k + 2])]);
     }
   }
+  // The wall, slice by slice: each quad its own vertices with the quad's own normal.
   const float orient = signedArea2(pts) >= 0.0f ? 1.0f : -1.0f;
-  for (std::size_t i = 0; i < pts.size(); ++i) {
-    const auto& pa = pts[i];
-    const auto& pb = pts[(i + 1) % pts.size()];
-    const float du = static_cast<float>(pb.x - pa.x);
-    const float dv = static_cast<float>(pb.y - pa.y);
-    const V3 n = u * (orient * dv) + up * (-orient * du);
-    const std::uint32_t q0 = b.vertex(at(pa, half), n);
-    const std::uint32_t q1 = b.vertex(at(pb, half), n);
-    const std::uint32_t q2 = b.vertex(at(pb, -half), n);
-    const std::uint32_t q3 = b.vertex(at(pa, -half), n);
-    b.tri(q0, q1, q2);
-    b.tri(q0, q2, q3);
+  for (std::size_t j = 0; j + 1 < slices.size(); ++j) {
+    const auto [t0, s0] = slices[j];
+    const auto [t1, s1] = slices[j + 1];
+    for (std::size_t i = 0; i < pts.size(); ++i) {
+      const auto& pa = pts[i];
+      const auto& pb = pts[(i + 1) % pts.size()];
+      const float du = static_cast<float>(pb.x - pa.x);
+      const float dv = static_cast<float>(pb.y - pa.y);
+      // Outward in the outline's plane; the taper adds a component along the extrusion,
+      // which the quad's geometry supplies.
+      const V3 outward = u * (orient * dv) + up * (-orient * du);
+      const V3 p0 = at(pa, t0 * half, s0);
+      const V3 p1 = at(pb, t0 * half, s0);
+      const V3 p2 = at(pb, t1 * half, s1);
+      const V3 p3 = at(pa, t1 * half, s1);
+      V3 n = cross3(p2 - p0, p3 - p1);
+      if (dot3(n, n) < 1e-18f) n = outward;
+      if (dot3(n, outward) < 0.0f) n = n * -1.0f;
+      const std::uint32_t q0 = b.vertex(p0, n);
+      const std::uint32_t q1 = b.vertex(p1, n);
+      const std::uint32_t q2 = b.vertex(p2, n);
+      const std::uint32_t q3 = b.vertex(p3, n);
+      b.tri(q0, q1, q2);
+      b.tri(q0, q2, q3);
+    }
   }
 }
 
-void place(ModelBuilder& b, const assets::PieceModel& model, const assets::Element& e) {
+/// Smooth shading with creases (M28). Vertices are welded by position - which closes the
+/// sweep's 0/360 seam and every slice ring - and each triangle corner takes the
+/// angle-weighted mean of the normals of the faces round its vertex that meet this face
+/// at less than the crease angle. A bead shades as a curve; a collar keeps its step; the
+/// winding (and so the outward side) is exactly what the builder decided. The result is
+/// re-indexed with one vertex per distinct (position, normal).
+void smoothShade(ModelMesh& mesh, float creaseDegrees) {
+  const std::size_t nv = mesh.vertices.size();
+  if (nv == 0 || mesh.indices.size() < 3) return;
+  // Weld.
+  struct Key {
+    std::int64_t x, y, z;
+    bool operator==(const Key&) const = default;
+  };
+  struct KeyHash {
+    std::size_t operator()(const Key& k) const noexcept {
+      std::size_t h = static_cast<std::size_t>(k.x) * 73856093u;
+      h ^= static_cast<std::size_t>(k.y) * 19349663u;
+      h ^= static_cast<std::size_t>(k.z) * 83492791u;
+      return h;
+    }
+  };
+  const auto quant = [](float v) {
+    return static_cast<std::int64_t>(std::llround(static_cast<double>(v) * 1e5));
+  };
+  std::unordered_map<Key, std::uint32_t, KeyHash> welded;
+  std::vector<std::uint32_t> wid(nv);
+  std::vector<V3> wpos;
+  for (std::size_t i = 0; i < nv; ++i) {
+    const auto& v = mesh.vertices[i];
+    const Key k{quant(v.pos[0]), quant(v.pos[1]), quant(v.pos[2])};
+    auto it = welded.find(k);
+    if (it == welded.end()) {
+      it = welded.emplace(k, static_cast<std::uint32_t>(wpos.size())).first;
+      wpos.push_back({v.pos[0], v.pos[1], v.pos[2]});
+    }
+    wid[i] = it->second;
+  }
+  // Faces.
+  const std::size_t nf = mesh.indices.size() / 3;
+  std::vector<V3> faceN(nf);
+  std::vector<std::array<std::uint32_t, 3>> faceW(nf);
+  std::vector<std::vector<std::pair<std::uint32_t, float>>> around(wpos.size());
+  for (std::size_t f = 0; f < nf; ++f) {
+    std::array<std::uint32_t, 3> w{};
+    for (int c = 0; c < 3; ++c) w[static_cast<std::size_t>(c)] = wid[mesh.indices[3 * f + static_cast<std::size_t>(c)]];
+    faceW[f] = w;
+    const V3 a = wpos[w[0]], bb = wpos[w[1]], cc = wpos[w[2]];
+    V3 n = cross3(bb - a, cc - a);
+    const float len = std::sqrt(dot3(n, n));
+    if (len > 1e-20f) n = n * (1.0f / len);
+    faceN[f] = n;
+    const auto angleAt = [&](V3 o, V3 p, V3 q) {
+      const V3 e1 = p - o, e2 = q - o;
+      const float d = std::sqrt(dot3(e1, e1) * dot3(e2, e2));
+      if (d < 1e-20f) return 0.0f;
+      return std::acos(std::clamp(dot3(e1, e2) / d, -1.0f, 1.0f));
+    };
+    around[w[0]].emplace_back(static_cast<std::uint32_t>(f), angleAt(a, bb, cc));
+    around[w[1]].emplace_back(static_cast<std::uint32_t>(f), angleAt(bb, cc, a));
+    around[w[2]].emplace_back(static_cast<std::uint32_t>(f), angleAt(cc, a, bb));
+  }
+  // Corners.
+  const float cosCrease = std::cos(creaseDegrees * std::numbers::pi_v<float> / 180.0f);
+  struct OutKey {
+    std::uint32_t w;
+    std::int64_t nx, ny, nz;
+    bool operator==(const OutKey&) const = default;
+  };
+  struct OutHash {
+    std::size_t operator()(const OutKey& k) const noexcept {
+      std::size_t h = k.w * 2654435761u;
+      h ^= static_cast<std::size_t>(k.nx) * 73856093u;
+      h ^= static_cast<std::size_t>(k.ny) * 19349663u;
+      h ^= static_cast<std::size_t>(k.nz) * 83492791u;
+      return h;
+    }
+  };
+  std::unordered_map<OutKey, std::uint32_t, OutHash> emitted;
+  ModelMesh out;
+  out.height = mesh.height;
+  out.indices.reserve(mesh.indices.size());
+  for (std::size_t f = 0; f < nf; ++f) {
+    for (int c = 0; c < 3; ++c) {
+      const std::uint32_t w = faceW[f][static_cast<std::size_t>(c)];
+      V3 n{};
+      for (const auto& [g, ang] : around[w]) {
+        if (dot3(faceN[f], faceN[g]) >= cosCrease) n = n + faceN[g] * ang;
+      }
+      const float len = std::sqrt(dot3(n, n));
+      n = len > 1e-20f ? n * (1.0f / len) : faceN[f];
+      const OutKey key{w, quant(n.x), quant(n.y), quant(n.z)};
+      auto it = emitted.find(key);
+      if (it == emitted.end()) {
+        const MeshVertex& src = mesh.vertices[mesh.indices[3 * f + static_cast<std::size_t>(c)]];
+        MeshVertex v = src;
+        v.pos[0] = wpos[w].x;
+        v.pos[1] = wpos[w].y;
+        v.pos[2] = wpos[w].z;
+        v.normal[0] = n.x;
+        v.normal[1] = n.y;
+        v.normal[2] = n.z;
+        it = emitted.emplace(key, static_cast<std::uint32_t>(out.vertices.size())).first;
+        out.vertices.push_back(v);
+      }
+      out.indices.push_back(static_cast<std::uint16_t>(it->second));
+    }
+  }
+  mesh = std::move(out);
+}
+
+void place(ModelBuilder& b, const assets::PieceModel& model, const assets::Element& e,
+           int roundSlices) {
   const float tau = 2.0f * std::numbers::pi_v<float>;
   const float radius = static_cast<float>(e.radius) / 1000.0f;
   const float lateral = static_cast<float>(e.lateral) / 1000.0f;
@@ -801,9 +980,9 @@ void place(ModelBuilder& b, const assets::PieceModel& model, const assets::Eleme
         V3{-std::sin(theta), std::cos(theta), 0.0f} * (mirrored ? -1.0f : 1.0f);
     const V3 origin = radial * radius + tangent * lateral + V3{0, 0, height};
     if (e.tangent) {
-      prism(b, e, origin, tangent, radial, thick);
+      prism(b, e, origin, tangent, radial, thick, roundSlices);
     } else {
-      prism(b, e, origin, radial, tangent, thick);
+      prism(b, e, origin, radial, tangent, thick, roundSlices);
     }
   };
   switch (model.symmetry.kind) {
@@ -824,7 +1003,80 @@ void place(ModelBuilder& b, const assets::PieceModel& model, const assets::Eleme
 
 }  // namespace
 
-ModelMesh assembleModel(const assets::PieceModel& model) {
+namespace {
+
+/// Distance from `p` to the segment `a`-`b`, in the outline's permille plane.
+float chordDistance(const assets::ModelPoint& a, const assets::ModelPoint& b,
+                    const assets::ModelPoint& p) {
+  const float ax = static_cast<float>(a.x), ay = static_cast<float>(a.y);
+  const float dx = static_cast<float>(b.x) - ax, dy = static_cast<float>(b.y) - ay;
+  const float px = static_cast<float>(p.x) - ax, py = static_cast<float>(p.y) - ay;
+  const float len2 = dx * dx + dy * dy;
+  const float t = len2 > 0.0f ? std::clamp((px * dx + py * dy) / len2, 0.0f, 1.0f) : 0.0f;
+  const float ex = px - t * dx, ey = py - t * dy;
+  return std::sqrt(ex * ex + ey * ey);
+}
+
+/// Drop, one at a time and nearest first, every point within `tol` of the chord between
+/// its neighbours. The lowest and highest points and the points on the axis stay, so the
+/// foot, the top and the closure of a revolved profile are untouched; so does any outline
+/// already down to four points.
+std::vector<assets::ModelPoint> decimateOutline(std::vector<assets::ModelPoint> pts,
+                                                float tol) {
+  if (tol <= 0.0f || pts.size() <= 4) return pts;
+  std::int16_t lo = pts.front().y, hi = pts.front().y;
+  for (const auto& p : pts) {
+    lo = std::min(lo, p.y);
+    hi = std::max(hi, p.y);
+  }
+  const auto keep = [&](const assets::ModelPoint& p) {
+    return p.y == lo || p.y == hi || p.x == 0;
+  };
+  for (;;) {
+    if (pts.size() <= 4) break;
+    std::size_t best = pts.size();
+    float bestD = tol;
+    for (std::size_t i = 0; i < pts.size(); ++i) {
+      if (keep(pts[i])) continue;
+      const auto& a = pts[(i + pts.size() - 1) % pts.size()];
+      const auto& c = pts[(i + 1) % pts.size()];
+      const float d = chordDistance(a, c, pts[i]);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (best == pts.size()) break;
+    pts.erase(pts.begin() + static_cast<std::ptrdiff_t>(best));
+  }
+  return pts;
+}
+
+}  // namespace
+
+int lodFor(float pixelHeight) noexcept {
+  for (int lod = 0; lod < kPieceLods - 1; ++lod) {
+    if (pixelHeight >= kLodPixels[lod]) return lod;
+  }
+  return kPieceLods - 1;
+}
+
+assets::PieceModel lodModel(const assets::PieceModel& model, int lod) {
+  assets::PieceModel out = model;
+  if (lod <= 0) return out;
+  lod = std::min(lod, kPieceLods - 1);
+  out.segments = static_cast<std::uint8_t>(std::max(8, static_cast<int>(model.segments) >> lod));
+  const float tol = kLodChordTolerance[lod];
+  out.profile.points = decimateOutline(out.profile.points, tol);
+  for (assets::Element& e : out.elements) {
+    e.outline.points = decimateOutline(e.outline.points, tol);
+  }
+  return out;
+}
+
+ModelMesh assembleModel(const assets::PieceModel& authored, int lod) {
+  const assets::PieceModel model = lodModel(authored, lod);
+  const int roundSlices = std::max(1, kRoundSlices >> std::max(0, lod));
   ModelBuilder b;
   float top = 0.1f;
   for (const auto& p : model.profile.points)
@@ -837,8 +1089,51 @@ ModelMesh assembleModel(const assets::PieceModel& model) {
   b.totalHeight = top;
   b.mesh.height = top;
   revolve(b, model);
-  for (const assets::Element& e : model.elements) place(b, model, e);
+  for (const assets::Element& e : model.elements) place(b, model, e, roundSlices);
+  if (model.smooth) smoothShade(b.mesh, kFigurineCreaseDegrees);
+  // M28: the box is `scale` thousandths of a cell tall. 1000 is the old meaning exactly.
+  const float unit = static_cast<float>(model.scale) / 1000.0f;
+  if (unit != 1.0f) {
+    for (MeshVertex& v : b.mesh.vertices) {
+      v.pos[0] *= unit;
+      v.pos[1] *= unit;
+      v.pos[2] *= unit;
+    }
+    b.mesh.height *= unit;
+  }
   return std::move(b.mesh);
+}
+
+bool Figurines::set(std::string_view archetype, assets::PieceModel model) {
+  const Archetype a = archetypeFromName(archetype);
+  // `archetypeFromName` answers Tower for any unknown name; only the real one takes it.
+  if (archetypeName(a) != archetype) return false;
+  switch (a) {
+    case Archetype::Dome:
+    case Archetype::Tower:
+    case Archetype::Wedge:
+    case Archetype::Spire:
+    case Archetype::Crown:
+    case Archetype::Monolith:
+    case Archetype::Horn:
+    case Archetype::Chevron:
+      body[static_cast<std::size_t>(a)] = std::move(model);
+      return true;
+    default:
+      return false;
+  }
+}
+
+const assets::PieceModel* Figurines::at(Archetype a) const noexcept {
+  const auto i = static_cast<std::size_t>(a);
+  if (i >= static_cast<std::size_t>(Archetype::Count)) return nullptr;
+  return body[i].has_value() ? &*body[i] : nullptr;
+}
+
+bool Figurines::any() const noexcept {
+  for (const auto& b : body)
+    if (b.has_value()) return true;
+  return false;
 }
 
 Archetype archetypeFromName(std::string_view name) {
@@ -1062,16 +1357,47 @@ void buildLab(MeshLibrary& m, LabShape shape, std::int32_t base) {
 }
 }  // namespace
 
-MeshLibrary MeshLibrary::build(const std::vector<CustomBody>& custom) {
+namespace {
+/// The reduced bodies of a shape drawn from a `PieceModel` (M28), appended after its
+/// full mesh so every earlier range is exactly what it was.
+void appendLods(MeshLibrary& m, std::size_t slot, const assets::PieceModel& model) {
+  for (int lod = 1; lod < kPieceLods; ++lod) {
+    const ModelMesh mesh = assembleModel(model, lod);
+    MeshRange range;
+    range.firstIndex = static_cast<std::uint32_t>(m.indices.size());
+    range.vertexOffset = static_cast<std::int32_t>(m.vertices.size());
+    m.vertices.insert(m.vertices.end(), mesh.vertices.begin(), mesh.vertices.end());
+    m.indices.insert(m.indices.end(), mesh.indices.begin(), mesh.indices.end());
+    range.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
+    m.lodRanges[lod - 1][slot] = range;
+  }
+  m.hasLods[slot] = true;
+}
+}  // namespace
+
+MeshLibrary MeshLibrary::build(const std::vector<CustomBody>& custom,
+                               const Figurines* figurines) {
   MeshLibrary m;
   for (std::size_t i = 0; i < static_cast<std::size_t>(Archetype::Count); ++i) {
     const auto base = static_cast<std::int32_t>(m.vertices.size());
     MeshRange range;
     range.firstIndex = static_cast<std::uint32_t>(m.indices.size());
     range.vertexOffset = base;
-    buildArchetype(m, static_cast<Archetype>(i), base);
+    // M28: an archetype with a figurine is drawn from it; the rest keep their primitives.
+    const assets::PieceModel* figurine =
+        figurines != nullptr ? figurines->at(static_cast<Archetype>(i)) : nullptr;
+    m.heights[i] = 1.0f;
+    if (figurine != nullptr) {
+      const ModelMesh mesh = assembleModel(*figurine);
+      m.vertices.insert(m.vertices.end(), mesh.vertices.begin(), mesh.vertices.end());
+      m.indices.insert(m.indices.end(), mesh.indices.begin(), mesh.indices.end());
+      m.heights[i] = mesh.height;
+    } else {
+      buildArchetype(m, static_cast<Archetype>(i), base);
+    }
     range.indexCount = static_cast<std::uint32_t>(m.indices.size()) - range.firstIndex;
     m.ranges[i] = range;
+    if (figurine != nullptr) appendLods(m, i, *figurine);
   }
   // addBox emits +Z first: retain the exact top position and all existing offsets.
   m.lightCellRange = m.ranges[static_cast<std::size_t>(Archetype::Cell)];
@@ -1116,7 +1442,9 @@ MeshLibrary MeshLibrary::build(const std::vector<CustomBody>& custom) {
       m.indices.insert(m.indices.end(), mesh.indices.begin(), mesh.indices.end());
       range.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
       m.ranges[at] = range;
+      m.heights[at] = mesh.height;
     }
+    appendLods(m, at, c.body);
     // Its puck and token take the authored icon, or the silhouette the body would draw.
     const std::optional<OwnedIcon> own =
         c.icon.has_value() ? std::optional<OwnedIcon>(std::in_place, *c.icon)

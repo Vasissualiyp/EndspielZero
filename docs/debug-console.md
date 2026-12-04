@@ -156,6 +156,12 @@ groups:
       reaches the saved preference. Room parts, anchors and stations live in
       `assets/lab/lab.toml`. OBJ parts use metres, Z up and an authored origin;
       their size is a multiplier, while procedural parts use full extents.
+  - `figurines [on|off]` (M28) switches between the generated piece bodies of
+    `assets/pieces/*.toml` (the default; `tools/figurines.py` writes them) and the old
+    primitive archetypes; `get`/`set figurines` reaches the saved preference and
+    `--figurines 0|1` pins it for a capture. `--board-eye x,y,z --board-aim x,y,z`
+    place a capture's camera in board cells (z up, a1 at the origin, one cell per unit)
+    for piece close-ups; `tools/figurine_sheet.py` builds the contact sheets with them.
   - `--seam-hover <axis>` pins the seam-legend highlight by axis name for this run (e.g.
     `klein --seam-hover file`). An unknown or unglued axis exits with an error.
   - `--dev` forces developer presentation on for this run without saving it.

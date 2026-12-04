@@ -128,16 +128,58 @@ Archetype archetypeFor(const PieceTypeDef& piece);
 
 /// A piece body built from an authored model: the profile swept about the axis, plus the
 /// elements the symmetry places. Local units as the archetypes use them - the foot's
-/// radius a third of a cell, z up, the model's permille divided by a thousand - and the
-/// same `MeshVertex` the shared buffers take, with indices relative to the first vertex.
-/// Deterministic: one model, one mesh.
+/// radius a third of a cell, z up, the model's permille divided by a thousand and then
+/// by `PieceModel::scale` (M28) - and the same `MeshVertex` the shared buffers take, with
+/// indices relative to the first vertex. Deterministic: one model, one mesh.
+///
+/// M28: a `smooth` model is shaded with one normal per vertex wherever its faces meet at
+/// less than `kFigurineCreaseDegrees`, and with a hard edge where they meet at more; the
+/// sweep's vertices are shared round the axis, so its 0/360 seam has no shading step. An
+/// element with `round` is lofted through `2 * kRoundSlices` cross-sections toward its
+/// faces instead of extruded flat.
 struct ModelMesh {
   std::vector<MeshVertex> vertices;
   std::vector<std::uint16_t> indices;
   /// The highest point of the body, in local units.
   float height{0.0f};
 };
-ModelMesh assembleModel(const assets::PieceModel& model);
+/// `lod` 0 is the model as authored; 1..`kPieceLods - 1` are `lodModel` reductions of it.
+ModelMesh assembleModel(const assets::PieceModel& model, int lod = 0);
+
+/// Faces meeting at less than this share a normal (a turned bead), at more they keep a
+/// crease (a collar's step). 45 degrees: a 48-segment sweep turns 7.5 degrees per facet and
+/// the generator samples no curve coarser than 25, while a step is 90.
+inline constexpr float kFigurineCreaseDegrees = 45.0f;
+/// Cross-sections per side of a rounded element, spaced as a quarter circle's latitudes.
+inline constexpr int kRoundSlices = 6;
+
+/// Levels of detail (M28). A figurine is a few thousand triangles, and on a software
+/// rasteriser thirty-two of them cost six times the old primitives, so a piece is drawn
+/// at a detail its size on screen can use: level 0 as authored (a close-up), then the
+/// sweep halved to 24, 12 and 8 segments, the rounded elements' slices halved, and the
+/// profile and outlines thinned by dropping any point within `kLodChordTolerance`
+/// permille of the chord between its neighbours - never the foot, the top or an axis
+/// point, so the footprint and the height stay the contract they are. The level is chosen
+/// per instance from its projected height in pixels: `lodFor`.
+inline constexpr int kPieceLods = 4;
+inline constexpr float kLodPixels[kPieceLods - 1] = {150.0f, 60.0f, 28.0f};
+inline constexpr float kLodChordTolerance[kPieceLods] = {0.0f, 4.0f, 12.0f, 24.0f};
+[[nodiscard]] int lodFor(float pixelHeight) noexcept;
+/// The model reduced for `lod` (0 is a copy). Pure; the generator's data stays what it is.
+[[nodiscard]] assets::PieceModel lodModel(const assets::PieceModel& model, int lod);
+
+/// The shipped figurines (M28): an authored body per sculptural archetype, loaded from
+/// `assets/pieces` by the front end. `MeshLibrary::build` draws an archetype from its
+/// figurine when one is set and from the primitive body otherwise, so a missing file is
+/// the old look rather than a hole.
+struct Figurines {
+  std::optional<assets::PieceModel> body[static_cast<std::size_t>(Archetype::Count)];
+  /// Dress the archetype of that name. False for a name that is not a sculptural
+  /// archetype (the cell, the portal and the other accessories keep their meshes).
+  bool set(std::string_view archetype, assets::PieceModel model);
+  [[nodiscard]] const assets::PieceModel* at(Archetype a) const noexcept;
+  [[nodiscard]] bool any() const noexcept;
+};
 
 /// Relative height, with a pawn at 1.0. Encodes value, so the tallest piece on the
 /// board is the one that matters most even in an army you have never seen.
@@ -178,8 +220,20 @@ struct MeshLibrary {
   /// - read live off `theme_.pieceToken` every build - never baked here, exactly like the
   /// icon mesh. Empty for the archetypes that are not pieces.
   MeshRange discRanges[kShapeSlots];
+  /// M28: the reduced bodies, `lodRanges[lod - 1][shape]`, for every shape drawn from a
+  /// `PieceModel` (a figurine or a variant's own body); a primitive archetype has
+  /// `hasLods` false and `lodRange` answers its one mesh. `heights` is each shape's mesh
+  /// height in local units (1 where unknown), for the projected-size estimate.
+  MeshRange lodRanges[kPieceLods - 1][kShapeSlots];
+  bool hasLods[kShapeSlots]{};
+  float heights[kShapeSlots]{};
+  [[nodiscard]] const MeshRange& lodRange(std::size_t shape, int lod) const noexcept {
+    if (lod <= 0 || lod >= kPieceLods || !hasLods[shape]) return ranges[shape];
+    return lodRanges[lod - 1][shape];
+  }
 
-  static MeshLibrary build(const std::vector<CustomBody>& custom = {});
+  static MeshLibrary build(const std::vector<CustomBody>& custom = {},
+                           const Figurines* figurines = nullptr);
 };
 
 }  // namespace cb::render
