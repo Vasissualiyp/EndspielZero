@@ -9,6 +9,9 @@ inline constexpr float kImplantDissolveSeconds = .22f;
 inline constexpr float kImplantAfterimageSeconds = .35f;
 inline constexpr float kImplantAfterimageLevel = .06f;
 inline constexpr float kHeartbeatAmplitude = .20f;
+// M34: the panel halo's colour gain at each beat (was 7.0 in the shader, far too strong); the
+// halo's alpha gain is 3/7 of it. Passed to implant.frag in Params.hand.w.
+inline constexpr float kHeartbeatHaloGain = 1.75f;
 inline constexpr float kHeartbeatBpm = 60.f;
 inline constexpr float kHeartbeatSecond = .25f;
 inline constexpr float kSaccadeMaxDip = .40f;

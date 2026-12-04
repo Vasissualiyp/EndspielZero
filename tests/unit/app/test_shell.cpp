@@ -835,3 +835,27 @@ TEST_CASE("watching an unknown bundled game is refused", "[unit][app][watch]") {
   CHECK_FALSE(shell->startWatching("no-such-game").has_value());
   CHECK_FALSE(shell->watching());
 }
+
+// M34: a settings file written before the figurines were the default can carry
+// `figurines = false` (saved by a build that had them off). One versioned reset turns them
+// on; once the file carries the version, the player's own choice is kept.
+TEST_CASE("a settings file from before settings_version resets figurines on once",
+          "[unit][app][settings]") {
+  const auto path = tempSettings("figurines-migration.conf");
+  {
+    std::ofstream out(path);
+    out << "figurines = false\nlab_scene = false\n";
+  }
+  Settings old = Settings::load(path);
+  CHECK(old.figurines);
+  CHECK_FALSE(old.labScene);  // nothing else is touched
+  old.figurines = false;      // the player turns them off afterwards
+  REQUIRE(old.save(path).has_value());
+  const Settings kept = Settings::load(path);
+  CHECK_FALSE(kept.figurines);
+  {
+    std::ofstream out(path);
+    out << "settings_version = 1\nfigurines = false\n";
+  }
+  CHECK(Settings::load(path).figurines);  // the version is older than the reset's
+}

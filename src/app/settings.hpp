@@ -15,6 +15,9 @@ namespace cb::app {
 /// default of the notation runner, so the two cannot drift.
 inline constexpr float kDefaultDwellSeconds = 0.6f;
 
+/// Bumped when a stored value must be reset once (M34: `figurines` back on).
+inline constexpr int kSettingsVersion = 2;
+
 /// Everything the player can change, and where it is kept between sessions.
 ///
 /// Deliberately a plain struct of values with sane defaults: a settings file that fails

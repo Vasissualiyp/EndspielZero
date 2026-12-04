@@ -1038,3 +1038,17 @@ TEST_CASE("figurine triangle counts", "[.][figcount]") {
   }
 }
 #endif
+
+// M34: at the default play camera of a 1280x720 standard game a piece stands 30-65 px tall
+// (M28 Status). A GPU must draw those at the full model; the software rasteriser keeps its
+// coarse levels. A threshold change that hides the figurines on a real GPU fails here.
+TEST_CASE("the default camera draws the full figurine on a GPU and the coarse one in software",
+          "[render][figurines][lod]") {
+  for (const float px : {30.0f, 40.0f, 50.0f, 65.0f}) {
+    CHECK(lodFor(px, lodProfileFor(VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)) == 0);
+    CHECK(lodFor(px, lodProfileFor(VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)) == 0);
+    CHECK(lodFor(px, lodProfileFor(VK_PHYSICAL_DEVICE_TYPE_CPU)) >= (px < 60.0f ? 2 : 1));
+  }
+  CHECK(lodFor(30.0f, LodProfile::Gpu) == 0);
+  CHECK(kLodPixelsGpu[0] <= 30.0f);
+}

@@ -62,6 +62,7 @@ Settings Settings::load(const std::filesystem::path& path) {
   std::ifstream in(path);
   if (!in) return s;  // no file yet: defaults, not an error
 
+  int version = 0;
   std::string line;
   while (std::getline(in, line)) {
     const auto hash = line.find('#');
@@ -72,7 +73,9 @@ Settings Settings::load(const std::filesystem::path& path) {
     const std::string value = trim(std::string_view(line).substr(eq + 1));
     if (key.empty()) continue;
 
-    if (key == "gui_scale")
+    if (key == "settings_version")
+      version = static_cast<int>(asFloat(value, 0.f));
+    else if (key == "gui_scale")
       s.guiScale = asFloat(value, s.guiScale);
     else if (key == "lab_scene")
       s.labScene = asBool(value);
@@ -233,6 +236,9 @@ Settings Settings::load(const std::filesystem::path& path) {
     // An unrecognised key is ignored: a file written by a newer build must still load.
   }
   s.sanitize();
+  // M34: a file saved before the figurines were the default may hold `figurines = false`
+  // from a build that had them off; reset it on once. A file at this version keeps its choice.
+  if (version < kSettingsVersion) s.figurines = true;
   return s;
 }
 
@@ -244,6 +250,7 @@ Result<void> Settings::save(const std::filesystem::path& path) const {
     return fail(ErrorCode::Internal, "cannot write settings to '" + path.string() + "'");
   }
   out << "# EndspielZero settings. Edited by the game; safe to edit by hand.\n";
+  out << "settings_version = " << kSettingsVersion << '\n';
   out << "gui_scale = " << guiScale << '\n';
   out << "gui_scale_auto = " << boolText(guiScaleAuto) << '\n';
   out << "lab_scene = " << boolText(labScene) << '\n';

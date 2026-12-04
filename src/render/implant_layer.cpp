@@ -22,7 +22,7 @@ struct GpuParams {
   float warm[4];
   float body[4];
   float living[4], gazeTremor[4], periphery[4], optics[4], deep[4];
-  float hand[4];  // handshake age, menu fade
+  float hand[4];  // handshake age, menu fade, daydream, heartbeat halo gain
 };
 static_assert(sizeof(ImplantParams::Panel) == 48);
 static_assert(offsetof(GpuParams, timing) == 832);
@@ -448,7 +448,7 @@ void ImplantLayer::composite(VkCommandBuffer cmd, const OffscreenTarget& target,
                     {view::kPeripheryStart,view::kPeripheryFull,view::kPeripheryDesaturate,view::kPeripheryFringePixels},
                     {view::kUiAwayAlpha,view::kUiDefocusPixels,view::kPeripheryBlurPixels,0},
                     {.2086f,.159f,.6724f,1},
-                    {params.handshake,params.menuFade,params.daydream,0}};
+                    {params.handshake,params.menuFade,params.daydream,view::kHeartbeatHaloGain}};
   std::memcpy(s.mapped, &p, sizeof(p));
   // Two separable Gaussian copies: half-size sigma 4 and quarter-size sigma 14,
   // both sigmas measured in full-resolution 1080p pixels. No per-pixel Poisson taps.

@@ -232,7 +232,7 @@ tools/steam_upload.sh            # SteamPipe upload of that prefix (needs AppID 
                                  # --cam-tool x,y,z (an offset from the robot's grip, in the lab or in the gripper's frame)
 ./build/dev/src/gui/endspielzero_gui standard --lab 0 --board-eye 4,-1.5,1.3 --board-aim 4,0,0.5 --cinema --shot k.ppm
                                  # M28 a piece close-up: the camera in board cells (a1 at the origin, z up);
-                                 # --figurines 0|1 the generated bodies (default on) or the old primitives
+                                 # --figurines 0|1 the generated bodies (default on) or the old primitives; --pieces-dir DIR
                                  # --lod auto|software|gpu|full the level-of-detail profile (M28b; auto = by
                                  # device type); --bench-frame N prints the device and profile it measured,
                                  # and how the frame divides between the renderer and the capture readback

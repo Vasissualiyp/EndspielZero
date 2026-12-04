@@ -660,6 +660,8 @@ std::optional<std::array<float, 3>> gBoardEye, gBoardAim;
 /// `--figurines 0|1` pins the generated piece bodies on or off for this run (M28);
 /// negative follows the saved setting.
 int gFigurines = -1;
+/// `--pieces-dir DIR` reads the figurines from DIR instead of the shipped assets/pieces (M34).
+std::filesystem::path gPiecesDir;
 bool figurinesEnabled(const app::Shell& shell) {
   return gFigurines >= 0 ? gFigurines == 1 : shell.settings().figurines;
 }
@@ -1888,6 +1890,23 @@ std::filesystem::path variantDir() {
   return "variants";
 }
 
+/// Where `assets/pieces` is (M34): beside the variants as before, else relative to the
+/// executable (a build tree or an installed prefix run from any directory).
+std::filesystem::path piecesDir() {
+  std::error_code ec;
+  const auto beside = variantDir().parent_path() / "assets/pieces";
+  if (std::filesystem::is_directory(beside, ec)) return beside;
+  if (const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec); !ec) {
+    auto dir = exe.parent_path();
+    for (int up = 0; up < 5 && dir.has_parent_path(); ++up, dir = dir.parent_path()) {
+      for (const char* rel : {"assets/pieces", "share/endspielzero/assets/pieces"}) {
+        if (std::filesystem::is_directory(dir / rel, ec)) return dir / rel;
+      }
+    }
+  }
+  return beside;
+}
+
 bool loadLab(render::BoardRenderer& renderer) {
   const auto file = variantDir().parent_path() / "assets/lab/lab.toml";
   auto doc = io::loadLabDoc(file);
@@ -1921,7 +1940,7 @@ bool loadLab(render::BoardRenderer& renderer) {
 /// old primitive look, not an error; a file that is there and wrong is reported and the
 /// run goes on without it, because a capture must never fail for a cosmetic asset.
 void loadFigurines(render::BoardRenderer& renderer, const app::Shell& shell) {
-  const auto dir = variantDir().parent_path() / "assets/pieces";
+  const auto dir = !gPiecesDir.empty() ? gPiecesDir : piecesDir();
   auto loaded = io::loadFigurines(dir);
   if (!loaded) {
     std::fprintf(stderr, "figurines disabled: %s\n", loaded.error().format().c_str());
@@ -1933,7 +1952,12 @@ void loadFigurines(render::BoardRenderer& renderer, const app::Shell& shell) {
       std::fprintf(stderr, "figurines: '%s' is not a sculptural archetype; ignored\n",
                    f.name.c_str());
   }
-  if (!figurines.any()) return;
+  if (!figurines.any()) {
+    // Never silent (M34): the primitive pieces are drawn, and the player is told why.
+    std::fprintf(stderr, "figurines: no pieces found in '%s'; drawing the primitive pieces\n",
+                 std::filesystem::absolute(dir).string().c_str());
+    return;
+  }
   if (auto ok = renderer.setFigurines(std::move(figurines)); !ok.has_value())
     std::fprintf(stderr, "figurines disabled: %s\n", ok.error().format().c_str());
   syncFigurines(renderer, shell);
@@ -3621,6 +3645,7 @@ int main(int argc, char** argv) {
           "and\n"
           "drags (pixels; button 0 left, 1 right, 2 middle) before the capture.\n"
           "--variants-dir DIR reads and saves the player's own variants there.\n"
+          "--pieces-dir DIR reads the figurines from DIR, not assets/pieces (M34).\n"
           "--figurines 0|1 draws the generated piece bodies of assets/pieces (default "
           "on) or the\n"
           "old primitive archetypes; --board-eye x,y,z --board-aim x,y,z place the "
@@ -3798,6 +3823,12 @@ int main(int argc, char** argv) {
         return 1;
       }
       gFigurines = value == "1" ? 1 : 0;
+    } else if (arg == "--pieces-dir") {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "--pieces-dir requires a directory\n");
+        return 1;
+      }
+      gPiecesDir = argv[++i];
     } else if (arg == "--lod") {
       const std::string value = i + 1 < argc ? argv[++i] : "";
       if (value != "auto" && !render::lodProfileFromName(value).has_value()) {

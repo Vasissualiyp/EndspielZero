@@ -9,7 +9,7 @@ struct Panel { vec4 rect; vec4 state; vec4 originAge; };
 layout(std140,set=0,binding=1) uniform Params {
   Panel panels[16]; vec4 tools[4]; vec4 timing; vec4 screen; vec4 counts;
   vec4 warm; vec4 body; vec4 living; vec4 gazeTremor; vec4 periphery; vec4 optics; vec4 deep;
-  vec4 hand;  // M24.7: handshake age (-1 none), menu fade; M24.4d: daydream amount, 0
+  vec4 hand;  // M24.7: handshake age (-1 none), menu fade; M24.4d: daydream amount; M34: heartbeat halo gain
 } p;
 float hash12(vec2 v) {
   vec3 q=fract(vec3(v.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z);
@@ -154,8 +154,8 @@ vec4 shade() {
     float pulse=(p.timing.w-1)*smoothstep(.04,.06,min(min(fragUv.x,1-fragUv.x),min(fragUv.y,1-fragUv.y)));
     vec4 tightP=safeSample(uiSoft,uv), broadP=safeSample(uiHalo,uv);
     float outside=1-smoothstep(.8,.9,sharp.a);
-    c.rgb+=p.deep.rgb*(tightP.a*.9+broadP.a*.6)*pulse*7.0*outside;
-    c.a=max(c.a,(tightP.a*.9+broadP.a*.6)*pulse*3.0*outside);
+    c.rgb+=p.deep.rgb*(tightP.a*.9+broadP.a*.6)*pulse*p.hand.w*outside;
+    c.a=max(c.a,(tightP.a*.9+broadP.a*.6)*pulse*p.hand.w*(3.0/7.0)*outside);
   }
   if(handshake) {
     // The launch handshake (brief 3.6): the main menu locks in behind the front, slowly,
