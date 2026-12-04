@@ -289,6 +289,7 @@ Result<BoardRenderer> BoardRenderer::create(const VulkanContext& ctx,
   BoardRenderer r;
   r.ctx_ = &ctx;
   r.colorFormat_ = colorFormat;
+  r.deviceLod_ = lodProfileFor(ctx.deviceType());
   r.meshes_ = MeshLibrary::build();
   auto implant = ImplantLayer::create(ctx, colorFormat);
   if (!implant) return fail(implant.error().code, implant.error().message);
@@ -1210,7 +1211,10 @@ std::uint64_t bodiesSignature(const VariantSpec& v) {
             static_cast<std::uint64_t>(static_cast<std::uint16_t>(e.height)) << 16 |
             static_cast<std::uint16_t>(e.lateral));
         mix(static_cast<std::uint64_t>(e.thickness) << 1 | (e.tangent ? 1u : 0u));
+        mix(static_cast<std::uint64_t>(static_cast<std::uint16_t>(e.round)));
       }
+      mix(static_cast<std::uint64_t>(static_cast<std::uint16_t>(p.body->scale)) << 1 |
+          (p.body->smooth ? 1u : 0u));
     }
     if (p.icon.has_value()) {
       mix(2);
@@ -1261,6 +1265,44 @@ std::vector<std::uint32_t> BoardRenderer::addLabMeshes(
   return ranges;
 }
 
+Result<void> BoardRenderer::rebuildMeshes(const std::vector<CustomBody>& custom) {
+  meshes_ = MeshLibrary::build(custom, useFigurines_ ? &figurines_ : nullptr);
+  for (const auto& mesh : labMeshes_) appendLabFile(meshes_, mesh);
+  return uploadGeometry();
+}
+
+Result<void> BoardRenderer::setFigurines(Figurines figurines) {
+  figurines_ = std::move(figurines);
+  // The next `syncBodies` rebuilds with the variant's own bodies; until then the
+  // archetypes alone are what a frame without a session draws.
+  bodiesSig_ = 0;
+  customSlot_.clear();
+  return rebuildMeshes({});
+}
+
+LodProfile lodProfileFor(VkPhysicalDeviceType type) noexcept {
+  switch (type) {
+    case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+    case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+    case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+      return LodProfile::Gpu;
+    case VK_PHYSICAL_DEVICE_TYPE_CPU:
+    case VK_PHYSICAL_DEVICE_TYPE_OTHER:
+    default:
+      // A CPU implementation pays per triangle (M28's measurements); a type the driver
+      // does not name is treated the same, which is the choice that cannot cost a frame.
+      return LodProfile::Software;
+  }
+}
+
+Result<void> BoardRenderer::setFigurinesEnabled(bool enabled) {
+  if (enabled == useFigurines_) return {};
+  useFigurines_ = enabled;
+  bodiesSig_ = 0;
+  customSlot_.clear();
+  return rebuildMeshes({});
+}
+
 Result<void> BoardRenderer::syncBodies(const VariantSpec& v) {
   const std::uint64_t sig = bodiesSignature(v);
   if (sig == bodiesSig_) return {};
@@ -1276,9 +1318,7 @@ Result<void> BoardRenderer::syncBodies(const VariantSpec& v) {
     customSlot_[i] = static_cast<int>(slot);
     ++slot;
   }
-  meshes_ = MeshLibrary::build(custom);
-  for (const auto& mesh : labMeshes_) appendLabFile(meshes_, mesh);
-  if (auto r = uploadGeometry(); !r.has_value()) return r;
+  if (auto r = rebuildMeshes(custom); !r.has_value()) return r;
   bodiesSig_ = sig;
   return {};
 }
@@ -3295,11 +3335,89 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
   const std::size_t adjacentBase = holoBeamBase + set.holoBeam.size();
   const std::size_t instanceCount = adjacentBase + set.adjacent.size();
   if (auto r = ensureInstanceCapacity(frame, instanceCount); !r.has_value()) return r;
+  // M28: within each shape's batch the pieces are ordered by level of detail - coarsest
+  // first, which for the blended copies is also farthest first - so one batch becomes at
+  // most `kPieceLods` draws from the reduced meshes. The shape view's icon pucks keep
+  // their disc-then-icon order and a single level. Each instance's level is computed once
+  // into a byte, and the batch is laid out by a counting sort straight into the mapped
+  // buffer - no copy of the instance list and no comparator re-projecting it (review
+  // round 1); the order within one level is the set's own, as a stable sort would give.
+  const bool cylinderPiecesForLod = options_.shapePieceCylinders && options_.surface &&
+                                    !options_.flat && !set.surfaceIndices.empty();
+  using LodCounts = std::array<std::array<std::uint32_t, kPieceLods>, kShapeSlots>;
+  LodCounts opaqueLods{};
+  LodCounts adjacentLods{};
+  lodKeys_.assign(set.instances.size() + set.adjacent.size(), 0);
+  std::uint8_t* const opaqueKeys = lodKeys_.data();
+  std::uint8_t* const adjacentKeys = lodKeys_.data() + set.instances.size();
+  {
+    view::Vec3 fwd, rgt, upv;
+    camera.basis(fwd, rgt, upv);
+    const view::Vec3 eye = camera.eye();
+    // M28b: the thresholds of the device drawing this frame, or the run's pin.
+    const LodProfile profile = lodProfile();
+    const float viewportH = std::max(1.0f, boardRect.height > 0 ? boardRect.height
+                                                                 : static_cast<float>(target.height()));
+    const float halfTan = std::tan(0.5f * camera.fovY);
+    const auto lodOf = [&](const Instance& inst, std::size_t shape) {
+      const view::Vec3 centre{inst.center[0], inst.center[1], inst.center[2]};
+      const float depth = camera.orthographic
+                              ? camera.distance
+                              : std::max(camera.nearZ, view::dot(centre - eye, fwd));
+      const float height = std::abs(inst.scale[2]) * std::max(0.3f, meshes_.heights[shape]);
+      const float pixels = viewportH * height / std::max(1e-4f, 2.0f * depth * halfTan);
+      return lodFor(pixels, profile);
+    };
+    // Every batch that is not partitioned keeps level 0 for all its instances (key 0).
+    const auto classify = [&](const std::vector<Instance>& items, std::uint8_t* keys,
+                              const std::array<InstanceSet::Batch, kShapeSlots>& batches,
+                              LodCounts& counts) {
+      for (std::size_t s = 0; s < batches.size(); ++s) {
+        const auto& batch = batches[s];
+        if (batch.count == 0) continue;
+        if (cylinderPiecesForLod || !meshes_.hasLods[s] ||
+            batch.first + batch.count > items.size()) {
+          counts[s][0] = batch.count;
+          continue;
+        }
+        for (std::size_t i = batch.first; i < batch.first + batch.count; ++i) {
+          const int lod = lodOf(items[i], s);
+          keys[i] = static_cast<std::uint8_t>(lod);
+          ++counts[s][static_cast<std::size_t>(lod)];
+        }
+      }
+    };
+    classify(set.instances, opaqueKeys, set.batches, opaqueLods);
+    classify(set.adjacent, adjacentKeys, set.adjacentBatches, adjacentLods);
+  }
+  // Writes `items` to `dst` in the set's order, then lays each batch with more than one
+  // level out again coarsest level first: a counting sort over the keys, in the set's
+  // order within a level. A batch that was not partitioned is left as copied.
+  const auto layOut = [&](const std::vector<Instance>& items, const std::uint8_t* keys,
+                          const std::array<InstanceSet::Batch, kShapeSlots>& batches,
+                          const LodCounts& counts, Instance* dst) {
+    if (items.empty()) return;
+    std::memcpy(dst, items.data(), items.size() * sizeof(Instance));
+    for (std::size_t s = 0; s < batches.size(); ++s) {
+      const auto& batch = batches[s];
+      if (batch.count == 0 || batch.first + batch.count > items.size()) continue;
+      if (counts[s][0] == batch.count) continue;  // one level: the copy is the layout
+      std::array<std::uint32_t, kPieceLods> next{};
+      std::uint32_t at = 0;
+      for (int lod = kPieceLods - 1; lod >= 0; --lod) {
+        next[static_cast<std::size_t>(lod)] = at;
+        at += counts[s][static_cast<std::size_t>(lod)];
+      }
+      for (std::size_t i = batch.first; i < batch.first + batch.count; ++i) {
+        dst[batch.first + next[keys[i]]++] = items[i];
+      }
+    }
+  };
   if (instanceCount > 0) {
     void* mapped = nullptr;
     vkMapMemory(ctx_->device(), instanceMem_[frame], 0, instanceCount * sizeof(Instance),
                 0, &mapped);
-    std::memcpy(mapped, set.instances.data(), set.instances.size() * sizeof(Instance));
+    layOut(set.instances, opaqueKeys, set.batches, opaqueLods, static_cast<Instance*>(mapped));
     std::memcpy(static_cast<char*>(mapped) + flourishBase * sizeof(Instance),
                 set.flourish.data(), set.flourish.size() * sizeof(Instance));
     std::memcpy(static_cast<char*>(mapped) + scaffoldBase * sizeof(Instance),
@@ -3320,7 +3438,8 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
     copyHolo(set.holo, holoBase);
     copyHolo(set.holoTokens, holoTokenBase);
     copyHolo(set.holoBeam, holoBeamBase);
-    copyHolo(set.adjacent, adjacentBase);
+    layOut(set.adjacent, adjacentKeys, set.adjacentBatches, adjacentLods,
+           static_cast<Instance*>(mapped) + adjacentBase);
     vkUnmapMemory(ctx_->device(), instanceMem_[frame]);
   }
 
@@ -3686,12 +3805,23 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
           }
         }
         const std::uint32_t icons = batch.count - discs;
-        if (icons > 0) {
-          const MeshRange& ir = discs > 0 ? meshes_.cylinderRanges[s]
-                                          : opaqueBoardRange(meshes_, s, options_, set);
+        if (icons > 0 && discs > 0) {
+          const MeshRange& ir = meshes_.cylinderRanges[s];
           if (ir.indexCount > 0) {
             vkCmdDrawIndexed(cmd, ir.indexCount, icons, ir.firstIndex, ir.vertexOffset,
                              batch.first + discs);
+          }
+        } else if (icons > 0) {
+          // M28: coarsest level first, in the order the partition laid them out.
+          std::uint32_t first = batch.first;
+          for (int lod = kPieceLods - 1; lod >= 0; --lod) {
+            const std::uint32_t n = opaqueLods[s][static_cast<std::size_t>(lod)];
+            if (n == 0) continue;
+            const MeshRange& ir = lod == 0 ? opaqueBoardRange(meshes_, s, options_, set)
+                                           : meshes_.lodRange(s, lod);
+            if (ir.indexCount > 0)
+              vkCmdDrawIndexed(cmd, ir.indexCount, n, ir.firstIndex, ir.vertexOffset, first);
+            first += n;
           }
         }
       }
@@ -3816,9 +3946,16 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
       for (std::size_t s = 0; s < set.adjacentBatches.size(); ++s) {
         const auto& batch = set.adjacentBatches[s];
         if (batch.count == 0) continue;
-        const MeshRange& range = opaqueBoardRange(meshes_, s, options_, set);
-        vkCmdDrawIndexed(cmd, range.indexCount, batch.count, range.firstIndex,
-                         range.vertexOffset, base + batch.first);
+        std::uint32_t first = base + batch.first;
+        for (int lod = kPieceLods - 1; lod >= 0; --lod) {
+          const std::uint32_t n = adjacentLods[s][static_cast<std::size_t>(lod)];
+          if (n == 0) continue;
+          const MeshRange& range = lod == 0 ? opaqueBoardRange(meshes_, s, options_, set)
+                                            : meshes_.lodRange(s, lod);
+          vkCmdDrawIndexed(cmd, range.indexCount, n, range.firstIndex, range.vertexOffset,
+                           first);
+          first += n;
+        }
       }
     }
     flushGlass(-1.0f);  // the panes nearer than every other blended layer
@@ -4103,8 +4240,19 @@ BoardRenderer& BoardRenderer::operator=(BoardRenderer&& o) noexcept {
   std::swap(ctx_, o.ctx_);
   std::swap(colorFormat_, o.colorFormat_);
   std::swap(theme_, o.theme_);
+  std::swap(options_, o.options_);
   std::swap(visualTime_, o.visualTime_);
   std::swap(meshes_, o.meshes_);
+  std::swap(customSlot_, o.customSlot_);
+  std::swap(bodiesSig_, o.bodiesSig_);
+  std::swap(figurines_, o.figurines_);
+  std::swap(useFigurines_, o.useFigurines_);
+  std::swap(lodKeys_, o.lodKeys_);
+  // M28b review round 1: `create` decides the device's profile before the renderer is
+  // moved out of it, and this hand-written move left it behind - every GPU drew the
+  // software profile and said so in `--bench-frame`'s "lod software".
+  std::swap(deviceLod_, o.deviceLod_);
+  std::swap(lodPin_, o.lodPin_);
   std::swap(lastFrom_, o.lastFrom_);
   std::swap(lastTo_, o.lastTo_);
   std::swap(checkCell_, o.checkCell_);

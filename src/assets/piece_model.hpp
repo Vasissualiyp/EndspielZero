@@ -81,6 +81,13 @@ struct Element {
   /// The outline spans the tangent direction instead of the radial one: a crown's
   /// points are broad round the rim, a knight's head is long outward.
   bool tangent{false};
+  /// How much the extrusion rounds off toward its two faces, in permille (M28). 0 is the
+  /// plain prism: the same outline at every depth, a crisp edge against each face. At
+  /// `round`, the cross-section at depth `t` (0 at the mid-plane, 1 at a face) is the
+  /// outline scaled about its own centroid by `1 - round/1000 * (1 - sqrt(1 - t^2))`: a
+  /// quarter-ellipse rounding, so 1000 brings each face to a point and a circular
+  /// outline becomes a ball. A knight's head is a slab at 0 and a carved head at 400.
+  std::int16_t round{0};
 
   friend bool operator==(const Element&, const Element&) = default;
 };
@@ -93,9 +100,25 @@ struct PieceModel {
   std::uint8_t segments{16};
   Symmetry symmetry{};
   std::vector<Element> elements;
+  /// The size of the authoring box in permille of a cell-sized unit (M28). The box stays
+  /// 0..1000 for the designer; the assembled piece is `scale / 1000` of it, so a king
+  /// authored in the box at `scale = 1180` stands 1.18 units tall and the shipped
+  /// archetype heights (0.62 pawn .. 1.18 king) remain expressible. 1000 is the old
+  /// meaning exactly.
+  std::int16_t scale{1000};
+  /// Smooth shading (M28): the sweep and the elements share a normal at every profile
+  /// or outline vertex whose two edges turn by less than the crease angle, and keep a
+  /// hard edge where they turn by more - a turned piece's beads and fillets shade as
+  /// curves while its collars keep their crisp steps. Off is the flat per-face shading
+  /// every pre-M28 body was drawn with.
+  bool smooth{false};
 
   friend bool operator==(const PieceModel&, const PieceModel&) = default;
 };
+
+/// The bounds `validate` holds `PieceModel::scale` to.
+inline constexpr std::int16_t kMinModelScale = 250;
+inline constexpr std::int16_t kMaxModelScale = 4000;
 
 /// The 2-D model: what the flat board draws. Straight segments only, which is both the
 /// visual language and exactly what an ImGui draw list fills without tessellation.

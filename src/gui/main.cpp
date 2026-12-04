@@ -31,6 +31,7 @@
 #include "app/neural_heartbeat.hpp"
 #include "app/shell.hpp"
 #include "audio/audio.hpp"
+#include "io/figurines.hpp"
 #include "io/game_file.hpp"
 #include "io/moveset_library.hpp"
 #include "io/variant_toml.hpp"
@@ -652,6 +653,45 @@ std::optional<std::array<float, 3>> gCamFollow;
 /// eye turns with the slab it holds (x along the tab, y toward the back edge, z up).
 std::optional<std::array<float, 3>> gCamTool;
 float gCamFov = 0;
+/// `--board-eye "x y z"`, `--board-aim "x y z"`: a capture camera in board cells (z up,
+/// a1 at the origin, one cell per unit), applied after the board is framed, so a piece
+/// can be looked at from a stated point (M28). Needs no lab.
+std::optional<std::array<float, 3>> gBoardEye, gBoardAim;
+/// `--figurines 0|1` pins the generated piece bodies on or off for this run (M28);
+/// negative follows the saved setting.
+int gFigurines = -1;
+bool figurinesEnabled(const app::Shell& shell) {
+  return gFigurines >= 0 ? gFigurines == 1 : shell.settings().figurines;
+}
+void syncFigurines(render::BoardRenderer& renderer, const app::Shell& shell) {
+  if (auto ok = renderer.setFigurinesEnabled(figurinesEnabled(shell)); !ok.has_value())
+    std::fprintf(stderr, "figurines: %s\n", ok.error().format().c_str());
+}
+/// `--lod auto|software|gpu|full` pins the piece level-of-detail profile for this run
+/// (M28b); empty lets the renderer's device decide. The console's `lod` command owns the
+/// pin from the first frame on, so the flag seeds it and the frame loop reads it back.
+std::string gLod;
+#ifdef CB_HAVE_IMGUI
+void syncLod(render::BoardRenderer& renderer, const render::Ui& ui) {
+  renderer.setLodProfile(render::lodProfileFromName(ui.lodPin()));
+}
+std::string lodReport(const render::BoardRenderer& renderer,
+                      const render::VulkanContext& ctx) {
+  std::string out = "lod " + std::string(render::lodProfileName(renderer.lodProfile()));
+  out += renderer.lodPin().has_value() ? " (pinned)" : " (the device's)";
+  out += " on " + ctx.deviceName();
+  if (renderer.lodProfile() != render::LodProfile::Full) {
+    const bool gpu = renderer.lodProfile() == render::LodProfile::Gpu;
+    char px[96];
+    std::snprintf(px, sizeof px, "; level 0 from %.0f px, 1 from %.0f, 2 from %.0f, else 3",
+                  static_cast<double>(gpu ? render::kLodPixelsGpu[0] : render::kLodPixels[0]),
+                  static_cast<double>(gpu ? render::kLodPixelsGpu[1] : render::kLodPixels[1]),
+                  static_cast<double>(gpu ? render::kLodPixelsGpu[2] : render::kLodPixels[2]));
+    out += px;
+  }
+  return out;
+}
+#endif
 float gStowT = -1.0f;
 float gFocus = -1.0f;
 /// --skin 0|1: the lab game's slab skin (M24.5b; default on, the console's `skin`
@@ -1877,6 +1917,28 @@ bool loadLab(render::BoardRenderer& renderer) {
   return true;
 }
 
+/// The generated piece bodies (M28), beside the variants like the lab. None found is the
+/// old primitive look, not an error; a file that is there and wrong is reported and the
+/// run goes on without it, because a capture must never fail for a cosmetic asset.
+void loadFigurines(render::BoardRenderer& renderer, const app::Shell& shell) {
+  const auto dir = variantDir().parent_path() / "assets/pieces";
+  auto loaded = io::loadFigurines(dir);
+  if (!loaded) {
+    std::fprintf(stderr, "figurines disabled: %s\n", loaded.error().format().c_str());
+    return;
+  }
+  render::Figurines figurines;
+  for (auto& f : *loaded) {
+    if (!figurines.set(f.name, std::move(f.body)))
+      std::fprintf(stderr, "figurines: '%s' is not a sculptural archetype; ignored\n",
+                   f.name.c_str());
+  }
+  if (!figurines.any()) return;
+  if (auto ok = renderer.setFigurines(std::move(figurines)); !ok.has_value())
+    std::fprintf(stderr, "figurines disabled: %s\n", ok.error().format().c_str());
+  syncFigurines(renderer, shell);
+}
+
 /// Where the player's own variants live, or empty when only the shipped ones are in use
 /// (a capture without the user's settings must not depend on what is in their home). The
 /// piece designer saves here, never over a shipped file, and a variant saved under a
@@ -2241,6 +2303,20 @@ view::OrbitCamera boardCamera(const app::Shell& shell,
   if (optionsFor(shell).showAdjacent && shell.settings().adjacentFormed > 0.0f)
     cam.farZ = view::adjacentFarZ(cam, session->placements(), session->variant(),
                                   session->viewConfig(), view::kAdjacentRings);
+  // M28: a stated eye and aim in board cells, for looking at one piece.
+  if (gBoardEye && gBoardAim) {
+    const view::Vec3 eye{(*gBoardEye)[0], (*gBoardEye)[1], (*gBoardEye)[2]};
+    const view::Vec3 aim{(*gBoardAim)[0], (*gBoardAim)[1], (*gBoardAim)[2]};
+    const auto back = eye - aim;
+    cam.target = aim;
+    cam.distance = std::max(1e-3f, view::length(back));
+    cam.pitch = std::asin(std::clamp(back.z / cam.distance, -1.f, 1.f));
+    cam.yaw = std::atan2(back.x, -back.y);
+    cam.roll = 0;
+    cam.orthographic = false;
+    cam.nearZ = std::min(cam.nearZ, 0.05f);
+    if (gCamFov > 0) cam.fovY = gCamFov * std::numbers::pi_v<float> / 180;
+  }
   return cam;
 }
 
@@ -2717,6 +2793,7 @@ int captureFrame(const std::string& variantName, const std::string& path,
     return 1;
   }
   if (!loadLab(*renderer)) return 1;
+  loadFigurines(*renderer, *shell);
   renderer->setOptions(optionsFor(*shell));
 
 #ifdef CB_HAVE_IMGUI
@@ -2727,6 +2804,10 @@ int captureFrame(const std::string& variantName, const std::string& path,
   }
   if (gSkin >= 0) (*ui)->setSkin(gSkin == 1);
   gSkinOn = (*ui)->skin();
+  // M28b: the level-of-detail pin and its report, before the first frame.
+  if (!gLod.empty()) (*ui)->setLodPin(gLod);
+  (*ui)->setLodReport([&] { return lodReport(*renderer, *ctx); });
+  syncLod(*renderer, **ui);
   // The capture has to show the interface at the scale the player set, or it is not a
   // picture of what they would see.
   (*ui)->forceDevOverlay(gDevOverlay);
@@ -2767,6 +2848,13 @@ int captureFrame(const std::string& variantName, const std::string& path,
   struct VisualSample {
     double seconds;
   };
+  // M28b (review round 1): how much of a captured frame is the renderer and how much the
+  // readback - a staging copy and a host read of the whole image - so `--bench-frame`
+  // can say which of the two a number is made of. The readback is a capture cost a
+  // player never pays; it was 14-20 ms of a 20 ms "frame" at 720p before the staging
+  // memory was host-cached, and it still swamps a piece set's cost.
+  double benchRenderMs = 0.0, benchReadbackMs = 0.0;
+  int benchPhaseFrames = 0;
   const auto renderFrame = [&](float dt, VisualSample sample = {0},
                                const render::ShapeMoveSequence* playSeq =
                                    nullptr) -> std::optional<render::Image> {
@@ -2923,6 +3011,8 @@ int captureFrame(const std::string& variantName, const std::string& path,
     auto labOptions = renderer->options();
     labOptions.labMode = room || inLab;
     renderer->setOptions(labOptions);
+    syncFigurines(*renderer, *shell);
+    syncLod(*renderer, **ui);
     std::array<float, 2> projected{};
     std::optional<render::GpuLightBlock> gameLights;
     if (inLab) {
@@ -3007,13 +3097,19 @@ int captureFrame(const std::string& variantName, const std::string& path,
     applyPost(*renderer, shell->settings());
     // The interface pass is always recorded now: in cinema it holds only the grade and
     // vignette, and outside cinema it is exactly the frame it always was.
+    const auto renderAt = std::chrono::steady_clock::now();
     if (auto ok =
             renderer->render(*target, instances, camera, drawUi, drawBackground, frame);
         !ok.has_value()) {
       std::fprintf(stderr, "%s\n", ok.error().format().c_str());
       return std::nullopt;
     }
+    const auto readAt = std::chrono::steady_clock::now();
     auto pixels = target->readPixels();
+    const auto doneAt = std::chrono::steady_clock::now();
+    benchRenderMs += std::chrono::duration<double, std::milli>(readAt - renderAt).count();
+    benchReadbackMs += std::chrono::duration<double, std::milli>(doneAt - readAt).count();
+    ++benchPhaseFrames;
     if (!pixels.has_value()) {
       std::fprintf(stderr, "%s\n", pixels.error().format().c_str());
       return std::nullopt;
@@ -3262,8 +3358,18 @@ int captureFrame(const std::string& variantName, const std::string& path,
         std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0)
             .count();
     const double ms = us / 1000.0 / static_cast<double>(benchFrames);
-    std::printf("frame time: %.3f ms  (%.1f fps)  over %d frames\n", ms, 1000.0 / ms,
-                benchFrames);
+    // M28b: which device and which level-of-detail thresholds the number belongs to.
+    std::printf("frame time: %.3f ms  (%.1f fps)  over %d frames  on %s, lod %s\n", ms,
+                1000.0 / ms, benchFrames, ctx->deviceName().c_str(),
+                std::string(render::lodProfileName(renderer->lodProfile())).c_str());
+    // And how it divides between the renderer (recording plus the GPU wait: what a
+    // player's frame is made of) and the capture's readback (what a player never pays);
+    // the thrown-away settling frames before the loop are in these means too.
+    if (benchPhaseFrames > 0) {
+      std::printf(
+          "  of which the renderer %.3f ms and the capture readback %.3f ms a frame\n",
+          benchRenderMs / benchPhaseFrames, benchReadbackMs / benchPhaseFrames);
+    }
     return 0;
   }
 
@@ -3515,6 +3621,17 @@ int main(int argc, char** argv) {
           "and\n"
           "drags (pixels; button 0 left, 1 right, 2 middle) before the capture.\n"
           "--variants-dir DIR reads and saves the player's own variants there.\n"
+          "--figurines 0|1 draws the generated piece bodies of assets/pieces (default "
+          "on) or the\n"
+          "old primitive archetypes; --board-eye x,y,z --board-aim x,y,z place the "
+          "capture\n"
+          "camera in board cells (z up, a1 at the origin, one cell per unit) for a piece "
+          "close-up.\n"
+          "--lod auto|software|gpu|full pins the piece level-of-detail profile (M28b): "
+          "software is\n"
+          "lavapipe's thresholds, gpu a GPU's, full every piece as authored; auto (the "
+          "default) lets\n"
+          "the device decide. --bench-frame names the device and the profile it measured.\n"
           "--piece NAME opens the designer captures on that piece.\n"
           "--result shows a decided result panel; --end-t pins its event age.\n"
           "--review PLY browses the scripted game to that ply (0 = the start).\n"
@@ -3666,6 +3783,28 @@ int main(int argc, char** argv) {
        : arg == "--cam-follow" ? gCamFollow
                                : gCamTool) =
           std::array<float, 3>{x, y, z};
+    } else if (arg == "--board-eye" || arg == "--board-aim") {
+      float x = 0, y = 0, z = 0;
+      const char* value = i + 1 < argc ? argv[++i] : "";
+      if (std::sscanf(value, "%f%*[ ,]%f%*[ ,]%f", &x, &y, &z) != 3) {
+        std::fprintf(stderr, "%s requires \"x y z\" in board cells\n", arg.c_str());
+        return 1;
+      }
+      (arg == "--board-eye" ? gBoardEye : gBoardAim) = std::array<float, 3>{x, y, z};
+    } else if (arg == "--figurines") {
+      const std::string value = i + 1 < argc ? argv[++i] : "";
+      if (value != "0" && value != "1") {
+        std::fprintf(stderr, "--figurines requires 0 or 1\n");
+        return 1;
+      }
+      gFigurines = value == "1" ? 1 : 0;
+    } else if (arg == "--lod") {
+      const std::string value = i + 1 < argc ? argv[++i] : "";
+      if (value != "auto" && !render::lodProfileFromName(value).has_value()) {
+        std::fprintf(stderr, "--lod requires auto, software, gpu or full\n");
+        return 1;
+      }
+      gLod = value == "auto" ? std::string{} : value;
     } else if (arg == "--cam-fov") {
       const char* value = i + 1 < argc ? argv[++i] : "";
       char* end = nullptr;
@@ -4020,6 +4159,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (!loadLab(*renderer)) return 1;
+  loadFigurines(*renderer, *shell);
   renderer->setOptions(optionsFor(*shell));
 
 #ifdef CB_HAVE_IMGUI
@@ -4031,6 +4171,10 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (gSkin >= 0) (*ui)->setSkin(gSkin == 1);
+  // M28b: the level-of-detail pin and its report, before the first frame.
+  if (!gLod.empty()) (*ui)->setLodPin(gLod);
+  (*ui)->setLodReport([&] { return lodReport(*renderer, window->context()); });
+  syncLod(*renderer, **ui);
   (*ui)->forceDevOverlay(gDevOverlay);
   bool lastLabTheme = false;
   (void)(*ui)->setScale(
@@ -5041,6 +5185,8 @@ int main(int argc, char** argv) {
     auto labOptions = renderer->options();
     labOptions.labMode = room || inLab;
     renderer->setOptions(labOptions);
+    syncFigurines(*renderer, *shell);
+    syncLod(*renderer, **ui);
     std::array<float, 2> projected{};
     std::optional<render::GpuLightBlock> gameLights;
     if (inLab) {

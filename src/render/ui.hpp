@@ -300,6 +300,12 @@ class Ui {
   /// M25.5: the console's `vr on|off|auto` pin and `vr status` report.
   [[nodiscard]] std::optional<bool> vrPin() const { return console_.vrPin(); }
   void clearVrPin() { console_.clearVrPin(); }
+  /// M28b: the console's `lod` pin and report (see `app::DebugConsole::lodPin`).
+  [[nodiscard]] std::string_view lodPin() const { return console_.lodPin(); }
+  void setLodPin(std::string pin) { console_.setLodPin(std::move(pin)); }
+  void setLodReport(std::function<std::string()> report) {
+    console_.setLodReport(std::move(report));
+  }
   void setVrReport(std::function<std::string()> report) {
     console_.setVrReport(std::move(report));
   }

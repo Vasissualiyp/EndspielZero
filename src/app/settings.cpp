@@ -76,6 +76,8 @@ Settings Settings::load(const std::filesystem::path& path) {
       s.guiScale = asFloat(value, s.guiScale);
     else if (key == "lab_scene")
       s.labScene = asBool(value);
+    else if (key == "figurines")
+      s.figurines = asBool(value);
     else if (key == "living_vision")
       s.livingVision = asBool(value);
     else if (key == "wake_on_launch")
@@ -245,6 +247,7 @@ Result<void> Settings::save(const std::filesystem::path& path) const {
   out << "gui_scale = " << guiScale << '\n';
   out << "gui_scale_auto = " << boolText(guiScaleAuto) << '\n';
   out << "lab_scene = " << boolText(labScene) << '\n';
+  out << "figurines = " << boolText(figurines) << '\n';
   out << "living_vision = " << boolText(livingVision) << '\n';
   out << "wake_on_launch = " << boolText(wakeOnLaunch) << '\n';
   out << "implant_fx = " << boolText(implantFx) << '\n';

@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# figurines - TEST FIXTURE (M28): every piece archetype standing alone, for the figurine
+# contact sheets and the capture tests. Not shipped.
+#
+# A 16x16 board with the eight sculptural archetypes on two diagonals, two cells apart, so a
+# camera panned onto any one of them sees it with nothing standing behind it: white along
+# the main diagonal (a1 pawn, c3 knight, e5 bishop, g7 rook, i9 queen, k11 king, m13
+# unicorn, o15 backward pawn), black on the same files eight ranks away. Each piece names
+# its `shape` explicitly, so the sheet shows the archetype and not what its moves infer.
+# The moves are trivial single steps: the fixture is for looking at, not for playing.
+
+name = "figurines"
+description = "Test fixture: the eight piece archetypes standing apart on a 16x16 board."
+difficulty = "easy"
+side_to_move = "white"
+en_passant = false
+stalemate = "draw"
+halfmove_draw_limit = 100
+orientation_axis = "rank"
+
+[[axis]]
+name = "file"
+extent = 16
+
+[[axis]]
+name = "rank"
+extent = 16
+
+[[piece]]
+name = "pawn"
+symbol = "P"
+shape = "dome"
+
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+  forward = true
+
+[[piece]]
+name = "knight"
+symbol = "N"
+shape = "wedge"
+
+  [[piece.move]]
+  vector = [1, 2]
+  max = 1
+  mode = "leap"
+
+[[piece]]
+name = "bishop"
+symbol = "B"
+shape = "spire"
+
+  [[piece.move]]
+  vector = [1, 1]
+  max = 1
+  mode = "leap"
+
+[[piece]]
+name = "rook"
+symbol = "R"
+shape = "tower"
+
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+
+[[piece]]
+name = "queen"
+symbol = "Q"
+shape = "crown"
+
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+
+[[piece]]
+name = "king"
+symbol = "K"
+shape = "monolith"
+royal = true
+
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+
+[[piece]]
+name = "unicorn"
+symbol = "U"
+shape = "horn"
+
+  [[piece.move]]
+  vector = [1, 1]
+  max = 1
+  mode = "leap"
+
+[[piece]]
+name = "backward pawn"
+symbol = "W"
+shape = "chevron"
+backward = true
+
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+  forward = true
+
+[start]
+board = "16/6r7W1/16/4b7U3/16/2n7K5/16/p7Q7/16/6R7w1/16/4B7u3/16/2N7k5/16/P7q7"

@@ -129,3 +129,41 @@ TEST_CASE("an icon with no outline is refused", "[unit]") {
   const IconModel icon;
   CHECK_FALSE(validate(icon).has_value());
 }
+
+// ---------------------------------------------------------------------------
+// M28: the figurine extensions - a model scale, smooth shading and rounded elements.
+// Every one defaults to the pre-M28 meaning, so an older file reads as it always did.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("the figurine fields default to the old meaning", "[unit][figurines]") {
+  const PieceModel m;
+  CHECK(m.scale == 1000);
+  CHECK_FALSE(m.smooth);
+  const Element e;
+  CHECK(e.round == 0);
+}
+
+TEST_CASE("a model scale outside the drawable range is refused", "[unit][figurines]") {
+  PieceModel m = goodModel();
+  m.scale = 1180;  // the king: a 1000 box drawn 1.18 units tall
+  CHECK(validate(m).has_value());
+  m.scale = 200;
+  CHECK_FALSE(validate(m).has_value());
+  m.scale = 5000;
+  CHECK_FALSE(validate(m).has_value());
+  m.scale = 250;
+  CHECK(validate(m).has_value());
+  m.scale = 4000;
+  CHECK(validate(m).has_value());
+}
+
+TEST_CASE("an element's rounding is a permille in 0..1000", "[unit][figurines]") {
+  PieceModel m = archetypeModel("wedge");
+  REQUIRE(m.elements.size() == 1);
+  m.elements[0].round = 1000;
+  CHECK(validate(m).has_value());
+  m.elements[0].round = 1001;
+  CHECK_FALSE(validate(m).has_value());
+  m.elements[0].round = -1;
+  CHECK_FALSE(validate(m).has_value());
+}

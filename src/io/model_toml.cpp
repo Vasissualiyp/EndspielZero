@@ -60,6 +60,10 @@ toml::table bodyToToml(const assets::PieceModel& body) {
                                                                           : "full";
   t.insert("symmetry", std::string(kind));
   t.insert("k", static_cast<std::int64_t>(body.symmetry.k));
+  // The M28 figurine fields are written only when they differ from the old meaning, so a
+  // body authored before them serialises exactly as it always did.
+  if (body.scale != 1000) t.insert("scale", static_cast<std::int64_t>(body.scale));
+  if (body.smooth) t.insert("smooth", true);
   t.insert("profile", pointsToToml(body.profile.points));
   if (!body.elements.empty()) {
     toml::array elems;
@@ -71,6 +75,7 @@ toml::table bodyToToml(const assets::PieceModel& body) {
       if (e.lateral != 0) et.insert("lateral", static_cast<std::int64_t>(e.lateral));
       et.insert("thickness", static_cast<std::int64_t>(e.thickness));
       if (e.tangent) et.insert("tangent", true);
+      if (e.round != 0) et.insert("round", static_cast<std::int64_t>(e.round));
       elems.push_back(std::move(et));
     }
     t.insert("element", std::move(elems));
@@ -86,6 +91,8 @@ std::optional<assets::PieceModel> bodyFromToml(const toml::table& body) {
                     : kind == "mirror" ? assets::SymmetryKind::Mirror
                                        : assets::SymmetryKind::Full;
   m.symmetry.k = static_cast<std::uint8_t>(body["k"].value_or<std::int64_t>(4));
+  m.scale = static_cast<std::int16_t>(body["scale"].value_or<std::int64_t>(1000));
+  m.smooth = body["smooth"].value_or(false);
   m.profile.points = pointsFromToml(body["profile"].as_array());
   if (const auto* elems = body["element"].as_array()) {
     for (const auto& node : *elems) {
@@ -99,6 +106,7 @@ std::optional<assets::PieceModel> bodyFromToml(const toml::table& body) {
       e.thickness =
           static_cast<std::int16_t>((*t)["thickness"].value_or<std::int64_t>(120));
       e.tangent = (*t)["tangent"].value_or(false);
+      e.round = static_cast<std::int16_t>((*t)["round"].value_or<std::int64_t>(0));
       m.elements.push_back(std::move(e));
     }
   }

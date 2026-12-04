@@ -107,7 +107,7 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
   if (cmd == "dev" || cmd == "post" || cmd == "lab" || cmd == "projector" ||
       cmd == "glass" ||
       cmd == "implant" || cmd == "heartbeat" || cmd == "living" || cmd == "tremor" ||
-      cmd == "wander") {
+      cmd == "wander" || cmd == "figurines") {
     if (w.size() > 2 || (w.size() == 2 && w[1] != "on" && w[1] != "off"))
       return "usage: " + cmd + " [on|off]";
     bool& enabled = cmd == "living"      ? shell.settings().livingVision
@@ -118,10 +118,12 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
                     : cmd == "projector" ? shell.settings().projector
                     : cmd == "glass"     ? shell.settings().labGlass
                     : cmd == "lab"       ? shell.settings().labScene
+                    : cmd == "figurines" ? shell.settings().figurines
                     : cmd == "dev"       ? shell.settings().devOverlay
                                          : shell.settings().postProcess;
     enabled = w.size() == 1 ? !enabled : w[1] == "on";
-    const std::string label = cmd == "living" || cmd == "tremor" || cmd == "wander"
+    const std::string label = cmd == "living" || cmd == "tremor" || cmd == "wander" ||
+                                      cmd == "figurines"
                                   ? cmd + " "
                               : cmd == "implant"   ? "implant "
                               : cmd == "heartbeat" ? "heartbeat "
@@ -603,6 +605,11 @@ std::string DebugConsole::help() {
          "lab [on|off]  toggle the lab room (also get/set labScene); default on, "
          "captures "
          "off; off brings back the flat menu backdrop (field, decoration, overture)\n"
+         "figurines [on|off]  the generated piece bodies of assets/pieces (M28); off "
+         "draws the old primitive archetypes (also get/set figurines)\n"
+         "lod [auto|software|gpu|full|status]  pin the piece level-of-detail profile "
+         "(M28b; run-only): software is lavapipe's thresholds, gpu a GPU's, full every "
+         "piece as authored; auto lets the device decide; status reports\n"
          "deploy | stow  replay the current game's slab deploy / stow in the lab\n"
          "focus <0..1>|auto  pin the room-light focus level during a lab game\n"
          "rig          lab scale, carriage groups and racks, slab poses, light bridges\n"
@@ -663,7 +670,7 @@ std::string DebugConsole::run(Shell& shell, std::string_view line) {
   if (args[0] == "deploy" || args[0] == "stow" || args[0] == "focus" ||
       args[0] == "rig" || args[0] == "wallfade" || args[0] == "skin" ||
       args[0] == "stretch" || args[0] == "latch" || args[0] == "relayout" ||
-      args[0] == "bridges" || args[0] == "vr") {
+      args[0] == "bridges" || args[0] == "vr" || args[0] == "lod") {
     std::string result;
     const auto& cmd = args[0];
     if (cmd == "deploy" || cmd == "stow") {
@@ -742,6 +749,21 @@ std::string DebugConsole::run(Shell& shell, std::string_view line) {
         result = "vr auto";
       } else {
         result = "usage: vr on|off|auto|status";
+      }
+    } else if (cmd == "lod") {
+      // M28b: the piece level-of-detail profile, run-only like `vr`.
+      if (args.size() == 1 || (args.size() == 2 && args[1] == "status")) {
+        const std::string report = lodReport_ ? lodReport_() : std::string{};
+        result = report.empty() ? "no renderer" : report;
+      } else if (args.size() == 2 && args[1] == "auto") {
+        lodPin_.clear();
+        result = "lod auto";
+      } else if (args.size() == 2 &&
+                 (args[1] == "software" || args[1] == "gpu" || args[1] == "full")) {
+        lodPin_ = args[1];
+        result = "lod " + args[1];
+      } else {
+        result = "usage: lod [auto|software|gpu|full|status]";
       }
     } else if (cmd == "wallfade") {
       if (args.size() != 2 || (args[1] != "on" && args[1] != "off"))
