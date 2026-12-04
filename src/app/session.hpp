@@ -454,6 +454,15 @@ class Session {
   /// study or a test position, and by the front end's position entry.
   Result<void> loadFen(std::string_view fen);
 
+  /// Like `loadFen`, but the position becomes the game's *start* (M31.1): Reset returns to
+  /// it, review works and a saved game replays from it. A lesson begins this way.
+  Result<void> startFrom(std::string_view fen);
+
+  /// `Undo` does nothing at or below this ply (a lesson's prelude is not the player's to
+  /// take back). 0 by default; a new position clears it.
+  void setUndoFloor(std::size_t ply) noexcept { undoFloor_ = ply; }
+  [[nodiscard]] std::size_t undoFloor() const noexcept { return undoFloor_; }
+
   /// Write this game (variant, start position, move history) to a game file (M12.7).
   Result<void> saveGame(const std::filesystem::path& path) const;
   /// Replay a parsed game file into this session. Fails if the file names a different
@@ -535,6 +544,8 @@ class Session {
   std::uint64_t presentationEpoch_{0};
   std::uint64_t id_{0};
   std::uint64_t bootSerial_{1};
+  std::size_t undoFloor_{0};
+  void positionReplaced(const char* message);
   std::uint64_t captureSerial_{0};
   std::optional<std::size_t> capturePly_;
   mutable std::vector<float> bootOrder_;

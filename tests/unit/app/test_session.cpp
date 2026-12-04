@@ -17,6 +17,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "io/game_file.hpp"
 #include "io/fen.hpp"
 #include "io/notation.hpp"
 #include "support/variants.hpp"
@@ -760,4 +761,41 @@ TEST_CASE("INITIAL also returns the 2D/3D view the game started in (M27 item 1)"
       CHECK(c.gridVertical == start.gridVertical);
     }
   }
+}
+
+TEST_CASE("startFrom keeps the lesson position as the start (M31.1)", "[unit][app][tutorial]") {
+  auto s = open("standard");
+  const std::string fen = "4k3/8/8/8/3n4/8/8/3RK3 w - - 0 1";
+  const auto want = toFen(*fromFen(s->variant(), fen));
+  REQUIRE(s->startFrom(fen).has_value());
+  CHECK(toFen(s->game().position()) == want);
+  CHECK(s->game().plyCount() == 0);
+  REQUIRE(s->applyScript("click d1\nclick d4").has_value());
+  CHECK(s->game().plyCount() == 1);
+  CHECK(s->canReview());
+  const auto saved = parseGameFile(toGameFileText(s->variant(), s->game()));
+  REQUIRE(saved.has_value());
+  CHECK(saved->startFen == want);
+  Action reset;
+  reset.kind = ActionKind::Reset;
+  REQUIRE(s->apply(reset).has_value());
+  CHECK(s->game().plyCount() == 0);
+  CHECK(toFen(s->game().position()) == want);
+  CHECK_FALSE(s->startFrom("not a fen").has_value());
+}
+
+TEST_CASE("the undo floor stops undo at the lesson's prelude (M31.1)", "[unit][app][tutorial]") {
+  auto s = open("standard");
+  REQUIRE(s->applyScript("click e2\nclick e4\nclick e7\nclick e5").has_value());
+  s->setUndoFloor(2);
+  Action undo;
+  undo.kind = ActionKind::Undo;
+  REQUIRE(s->applyScript("click g1\nclick f3").has_value());
+  REQUIRE(s->apply(undo).has_value());
+  CHECK(s->game().plyCount() == 2);
+  REQUIRE(s->apply(undo).has_value());  // a no-op at the floor
+  CHECK(s->game().plyCount() == 2);
+  s->setUndoFloor(0);
+  REQUIRE(s->apply(undo).has_value());
+  CHECK(s->game().plyCount() == 1);
 }

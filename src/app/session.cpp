@@ -1212,14 +1212,14 @@ Result<void> Session::apply(const Action& a) {
       pending_ = PendingPromotion{};
       pendingMove_ = PendingMove{};
       stopEngine();
-      if (!game_->undo()) {
+      if (game_->plyCount() <= undoFloor_ || !game_->undo()) {
         message_ = "nothing to undo";
         return {};
       }
       // Against the computer, undo goes back to the player's own turn: taking back only
       // the computer's reply would just have it play the same reply again.
       while (engineSide_ && game_->position().sideToMove() == *engineSide_ &&
-             game_->undo()) {
+             game_->plyCount() > undoFloor_ && game_->undo()) {
       }
       selected_ = kInvalidCell;
       message_ = "undone";
@@ -1322,6 +1322,22 @@ Result<void> Session::loadFen(std::string_view fen) {
   if (!p.has_value()) return fail(p.error().code, p.error().message);
   game_ = std::make_unique<Game>(*variant_);
   game_->position() = std::move(*p);
+  positionReplaced("position set");
+  return {};
+}
+
+Result<void> Session::startFrom(std::string_view fen) {
+  auto p = fromFen(*variant_, fen);
+  if (!p.has_value()) return fail(p.error().code, p.error().message);
+  game_ = std::make_unique<Game>(*variant_);
+  game_->setStartPosition(std::move(*p));  // Reset, review and save all start here
+  ++bootSerial_;                           // the board powers on
+  positionReplaced("position set");
+  return {};
+}
+
+void Session::positionReplaced(const char* message) {
+  undoFloor_ = 0;
   ++presentationEpoch_;
   reviewPly_.reset();
   reviewPos_.reset();
@@ -1337,9 +1353,8 @@ Result<void> Session::loadFen(std::string_view fen) {
   lastRoute_.clear();
   tiledLanding_ = view::CopyHighlight{};
   pathValid_ = false;
-  message_ = "position set";
+  message_ = message;
   refreshSnapshot();
-  return {};
 }
 
 Result<void> Session::saveGame(const std::filesystem::path& path) const {

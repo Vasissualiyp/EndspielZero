@@ -927,3 +927,23 @@ positions (1-10) into the CLI again and found every solution in the legal move l
 `(1,1,0,0)-(1,1,0,3)`), confirmed the `Slices: 7` line and the seven `### M31.k` headers, and ran
 the gates on the unchanged code: `precommit: OK`, `[render]`/`[app]`/`[view]` green,
 `ctest -L gui` green. Design unchanged.
+
+**M31.1 built 2026-12-04 (Claude Sonnet 5.5).** The level format, loader and engine
+validator, headless. `src/io/tutorial_doc.{hpp,cpp}` (`TutorialLevelDoc`, `TutorialStep`,
+`LoadedLevel`, `parseTutorialLevel`, `loadTutorialLevels`; shape rules of 2.3, unknown keys
+refused, errors name the file and the field); `src/app/tutorial.{hpp,cpp}` with the pure part
+(`goalSatisfied`, `goalMoves`, `validateLevel`, `pressSatisfied`); `Session::startFrom` and
+`Session::setUndoFloor` (`loadFen` is unchanged in behaviour; both now share
+`positionReplaced`, which also clears the floor); lessons `01-pick-up.toml` and
+`02-mate.toml` under `assets/tutorial/levels/` exactly as section 1. Tests: `[io][tutorial]`
+(parse, each refusal, shipped lessons load, a broken file stays listed with its error),
+`[app][tutorial]` (lessons 1-2 validate with goal moves `{d1d4}` and `{a1a8}`, every goal
+kind including en-passant capture, mate vs plain check and the lesson 11 time-travel line,
+each validator refusal, press predicates) and two `[app]` session tests (`startFrom`
+then Reset/review/save; the undo floor). Decisions: `goalMoves` replays the game's history on
+a scratch `Game` rather than copying it (no copy-constructibility assumed, works for temporal
+variants); the "press predicate already holds" check in `validateLevel` reads the lesson's
+`[view]` (there is no session there) and is skipped for `INITIAL`; `validateLevel` also checks
+the lesson's `variant` equals the spec and that a `piece` names a piece of the variant;
+royal/check checks are skipped on temporal variants (their positions are multi-board).
+No sheets (headless).
