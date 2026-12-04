@@ -169,13 +169,27 @@ inline constexpr int kRoundSlices = 6;
 /// the top or an axis point, so the footprint and the height stay the contract they are.
 /// The level is chosen per instance from its projected height in pixels: `lodFor`.
 inline constexpr int kPieceLods = 4;
+/// M28b: the thresholds depend on what draws the frame. A software rasteriser (lavapipe,
+/// where M28 measured) pays close to linearly per triangle, so it keeps M28's thresholds
+/// (`Software`): level 0 from 150 px, 1 from 60, 2 from 28, else 3. On a GPU the whole
+/// army at level 0 is within the frame's noise (measured on an RTX 3090, see the M28b
+/// Status), so `Gpu` draws the full model down to a piece a few dozen pixels tall and
+/// reduces only what is too small to show the difference. `Full` is every piece as
+/// authored, the A/B for a measurement. `lodProfileFor` picks by device type.
+enum class LodProfile : std::uint8_t { Software, Gpu, Full };
 inline constexpr float kLodPixels[kPieceLods - 1] = {150.0f, 60.0f, 28.0f};
+inline constexpr float kLodPixelsGpu[kPieceLods - 1] = {24.0f, 12.0f, 6.0f};
 inline constexpr float kLodChordTolerance[kPieceLods] = {0.0f, 4.0f, 12.0f, 24.0f};
 /// The sweep count the levels reduce toward, and the authored count from which reducing
 /// is worth a mesh (`lodsPayFor`).
 inline constexpr int kLodMinSegments = 8;
 inline constexpr int kLodWorthSegments = 24;
-[[nodiscard]] int lodFor(float pixelHeight) noexcept;
+[[nodiscard]] int lodFor(float pixelHeight,
+                         LodProfile profile = LodProfile::Software) noexcept;
+/// The profile's name as the console and `--lod` spell it (`software`, `gpu`, `full`),
+/// and back; `auto` and anything else is no profile (the device decides).
+[[nodiscard]] std::string_view lodProfileName(LodProfile profile) noexcept;
+[[nodiscard]] std::optional<LodProfile> lodProfileFromName(std::string_view name) noexcept;
 /// The model reduced for `lod` (0 is a copy). Pure; the generator's data stays what it is.
 [[nodiscard]] assets::PieceModel lodModel(const assets::PieceModel& model, int lod);
 /// Does a body get reduced levels at all? A smooth (M28-format) body, or one swept at

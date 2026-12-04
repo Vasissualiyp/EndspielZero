@@ -51,6 +51,7 @@ walk the command history. `help` (or `?`) prints the command list from
 | `skin on\|off` | The flexible skin of a lab game on a shape (M25.4; default on): smooth stretching squares joined by material seams, held at one point by the yoke. The slab backing fades out as the shape forms; flat remains the slab. Seam latches and the Klein pass-through light band remain. `--skin 0\|1` sets it for a capture (default 1); `off` is the plain bent board |
 | `stretch` | The current skinned shape's stretch range against the flat board (`u` along the files, `v` along the ranks; 1 = flat), how many cells are drawn as light, and the flexible-skin blend (0 = slab, 1 = skin) |
 | `latch <axis>` | Flash the seam latch on axis 0 (files) or 1 (ranks): the rail boosted ×2.5, ×1.6, ×1.2 in hard steps over 0.25 s (none at calm intensity). The live morph fires it when an axis closes; `--latch-t <s>` pins its age for a capture, on `--latch-axis 0\|1` (default 1) |
+| `lod [auto\|software\|gpu\|full\|status]` | M28b, run-only: pin the piece level-of-detail profile. `software` is lavapipe's thresholds (150 / 60 / 28 px), `gpu` a GPU's (24 / 12 / 6 px), `full` every piece as authored; `auto` lets the device type decide; `status` or bare `lod` reports the device, the profile and its thresholds. `--lod` seeds it for a capture |
 | `dev [on\|off]` | Show or hide developer presentation (fps and unfinished main-menu entries); no argument toggles it. Default off. Also reachable through `get`/`set devOverlay` or `dev_overlay` |
 | `boot` | Replay the board's power-on sequence (M23.10 section 3) from now; needs a loaded game. The front end stamps it on its next game-screen frame. The first click or key completes it |
 | `ripple [<cell>]` | Play the check ripple (M23.10 section 4) from `<cell>` (default: the royal of the side to move) without touching the game. It wraps through glued seams. Calm intensity and non-LED themes have none |
@@ -162,6 +163,13 @@ groups:
     `--figurines 0|1` pins it for a capture. `--board-eye x,y,z --board-aim x,y,z`
     place a capture's camera in board cells (z up, a1 at the origin, one cell per unit)
     for piece close-ups; `tools/figurine_sheet.py` builds the contact sheets with them.
+  - `lod [auto|software|gpu|full|status]` (M28b, run-only) pins the piece level-of-detail
+    profile: `software` is lavapipe's thresholds (level 0 from 150 px, 1 from 60, 2 from
+    28), `gpu` a GPU's (24 / 12 / 6 px: the full model down to a small piece), `full`
+    every piece as authored; `auto` lets the renderer's device type decide
+    (`render::lodProfileFor`), `status` (or bare `lod`) reports the device, the profile and
+    its thresholds. `--lod <profile>` seeds the pin for a capture, and `--bench-frame`
+    prints the device and profile it measured.
   - `--seam-hover <axis>` pins the seam-legend highlight by axis name for this run (e.g.
     `klein --seam-hover file`). An unknown or unglued axis exits with an error.
   - `--dev` forces developer presentation on for this run without saving it.

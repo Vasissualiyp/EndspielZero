@@ -1087,11 +1087,29 @@ std::vector<assets::ModelPoint> decimateOutline(std::vector<assets::ModelPoint> 
 
 }  // namespace
 
-int lodFor(float pixelHeight) noexcept {
+int lodFor(float pixelHeight, LodProfile profile) noexcept {
+  if (profile == LodProfile::Full) return 0;
+  const float* thresholds = profile == LodProfile::Gpu ? kLodPixelsGpu : kLodPixels;
   for (int lod = 0; lod < kPieceLods - 1; ++lod) {
-    if (pixelHeight >= kLodPixels[lod]) return lod;
+    if (pixelHeight >= thresholds[lod]) return lod;
   }
   return kPieceLods - 1;
+}
+
+std::string_view lodProfileName(LodProfile profile) noexcept {
+  switch (profile) {
+    case LodProfile::Software: return "software";
+    case LodProfile::Gpu: return "gpu";
+    case LodProfile::Full: return "full";
+  }
+  return "software";
+}
+
+std::optional<LodProfile> lodProfileFromName(std::string_view name) noexcept {
+  if (name == "software") return LodProfile::Software;
+  if (name == "gpu") return LodProfile::Gpu;
+  if (name == "full") return LodProfile::Full;
+  return std::nullopt;
 }
 
 bool lodsPayFor(const assets::PieceModel& model) noexcept {

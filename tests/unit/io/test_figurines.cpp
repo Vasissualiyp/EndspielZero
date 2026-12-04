@@ -12,6 +12,7 @@
 
 #include "io/figurines.hpp"
 #include "io/model_toml.hpp"
+#include "io/variant_toml.hpp"
 
 using namespace cb;
 using namespace cb::io;
@@ -90,4 +91,29 @@ profile = [[0, 100], [300, 100], [0, 500]]
                                    "stem");
   REQUIRE(named.has_value());
   CHECK(named->name == "stem");
+}
+
+TEST_CASE("the designer fixture carries the shipped knight body, field for field (M28b)",
+          "[unit][io][figurines]") {
+  // `tests/data/variants/figurine_body.toml` is what `ctest gui-figurines` opens in the
+  // designer's BODY tab: a knight whose `[piece.body]` is the shipped wedge figurine. The
+  // designer opens a piece on its authored body, so the capture shows a figurine only if
+  // the fixture's body *is* the figurine - every M28 field (scale, smooth, round, the
+  // mirrored elements) included. A regenerated wedge makes this fail until the fixture
+  // is refreshed from assets/pieces/wedge.toml.
+  const auto loaded = loadFigurines(kPieces);
+  REQUIRE(loaded.has_value());
+  const auto wedge = std::find_if(loaded->begin(), loaded->end(),
+                                  [](const Figurine& f) { return f.name == "wedge"; });
+  REQUIRE(wedge != loaded->end());
+  const auto v = loadVariantFile(std::filesystem::path(CB_SOURCE_DIR) /
+                                 "tests/data/variants/figurine_body.toml");
+  REQUIRE(v.has_value());
+  const PieceTypeId knight = v->findPiece("knight");
+  REQUIRE(knight != kNoPiece);
+  REQUIRE(v->pieces[knight].body.has_value());
+  CHECK(*v->pieces[knight].body == wedge->body);
+  CHECK(v->pieces[knight].body->smooth);
+  CHECK(v->pieces[knight].body->scale == 880);
+  CHECK(v->pieces[knight].body->elements.size() == wedge->body.elements.size());
 }

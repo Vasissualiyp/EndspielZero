@@ -279,6 +279,7 @@ Result<BoardRenderer> BoardRenderer::create(const VulkanContext& ctx,
   BoardRenderer r;
   r.ctx_ = &ctx;
   r.colorFormat_ = colorFormat;
+  r.deviceLod_ = lodProfileFor(ctx.deviceType());
   r.meshes_ = MeshLibrary::build();
   auto implant = ImplantLayer::create(ctx, colorFormat);
   if (!implant) return fail(implant.error().code, implant.error().message);
@@ -1267,6 +1268,21 @@ Result<void> BoardRenderer::setFigurines(Figurines figurines) {
   bodiesSig_ = 0;
   customSlot_.clear();
   return rebuildMeshes({});
+}
+
+LodProfile lodProfileFor(VkPhysicalDeviceType type) noexcept {
+  switch (type) {
+    case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+    case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+    case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+      return LodProfile::Gpu;
+    case VK_PHYSICAL_DEVICE_TYPE_CPU:
+    case VK_PHYSICAL_DEVICE_TYPE_OTHER:
+    default:
+      // A CPU implementation pays per triangle (M28's measurements); a type the driver
+      // does not name is treated the same, which is the choice that cannot cost a frame.
+      return LodProfile::Software;
+  }
 }
 
 Result<void> BoardRenderer::setFigurinesEnabled(bool enabled) {
@@ -3304,6 +3320,8 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
     view::Vec3 fwd, rgt, upv;
     camera.basis(fwd, rgt, upv);
     const view::Vec3 eye = camera.eye();
+    // M28b: the thresholds of the device drawing this frame, or the run's pin.
+    const LodProfile profile = lodProfile();
     const float viewportH = std::max(1.0f, boardRect.height > 0 ? boardRect.height
                                                                  : static_cast<float>(target.height()));
     const float halfTan = std::tan(0.5f * camera.fovY);
@@ -3314,7 +3332,7 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
                               : std::max(camera.nearZ, view::dot(centre - eye, fwd));
       const float height = std::abs(inst.scale[2]) * std::max(0.3f, meshes_.heights[shape]);
       const float pixels = viewportH * height / std::max(1e-4f, 2.0f * depth * halfTan);
-      return lodFor(pixels);
+      return lodFor(pixels, profile);
     };
     // Every batch that is not partitioned keeps level 0 for all its instances (key 0).
     const auto classify = [&](const std::vector<Instance>& items, std::uint8_t* keys,

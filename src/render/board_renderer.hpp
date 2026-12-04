@@ -29,6 +29,12 @@
 
 namespace cb::render {
 
+/// M28b: the piece level-of-detail profile a device gets. A discrete, integrated or
+/// virtual GPU draws the full model down to a small piece (`LodProfile::Gpu`); a CPU
+/// implementation such as lavapipe, or a type the driver does not name, keeps M28's
+/// software thresholds, the choice that cannot cost a frame.
+[[nodiscard]] LodProfile lodProfileFor(VkPhysicalDeviceType type) noexcept;
+
 /// The colour parity of a square: the sum of its coordinates on `drawnAxes` (even =
 /// dark). With `swapLayers`, every axis beyond the first two that is not already one of
 /// the drawn axes also counts, so the second, fourth ... layer of a 3-D board is the
@@ -455,6 +461,15 @@ class BoardRenderer {
   Result<void> setFigurines(Figurines figurines);
   Result<void> setFigurinesEnabled(bool enabled);
   [[nodiscard]] bool figurinesEnabled() const noexcept { return useFigurines_; }
+  /// M28b: the level-of-detail thresholds in force. By default the device's
+  /// (`lodProfileFor(ctx.deviceType())`: lavapipe keeps M28's, a GPU draws the full model
+  /// down to a far smaller piece); a pin (console `lod`, CLI `--lod`) overrides it for the
+  /// run and `nullopt` releases it. Takes effect at the next `record`.
+  void setLodProfile(std::optional<LodProfile> pin) noexcept { lodPin_ = pin; }
+  [[nodiscard]] std::optional<LodProfile> lodPin() const noexcept { return lodPin_; }
+  [[nodiscard]] LodProfile lodProfile() const noexcept {
+    return lodPin_.value_or(deviceLod_);
+  }
   std::vector<std::uint32_t> addLabMeshes(const std::vector<io::ObjMesh>& meshes);
   /// Royal cell to mark as under attack, or kInvalidCell.
   void setCheckCell(CellId c) noexcept { checkCell_ = c; }
@@ -630,6 +645,9 @@ class BoardRenderer {
   /// M28: each opaque and tiled-copy instance's level of detail for the frame being
   /// recorded, one byte each, kept between frames for its capacity.
   std::vector<std::uint8_t> lodKeys_;
+  /// M28b: the device's level-of-detail profile, decided at `create`, and the run's pin.
+  LodProfile deviceLod_{LodProfile::Software};
+  std::optional<LodProfile> lodPin_;
 
   /// And so is the geometry view's board mesh, for the same reason: it is rebuilt every
   /// frame, because the shape can be slid or turned every frame.

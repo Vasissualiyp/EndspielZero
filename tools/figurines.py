@@ -26,7 +26,8 @@ are sampled as short straight runs - beads, coves, fillets and balls - finely en
 the smooth-shaded sweep reads as turned wood and no run is longer than a crease.
 
 Why these forms: a pawn is a ball on a collared stem; a knight a horse head in profile
-(muzzle, ears, mane, neck) carved from a rounded slab; a bishop a mitre, lens-shaped with
+(muzzle with its mouth and nostrils, two ears, a mane of strands down the crest, neck)
+carved from a rounded slab; a bishop a mitre, lens-shaped with
 its diagonal slit, which the format can state because an element may be rounded toward
 its faces (`round`); a rook a battlemented cup; a queen a coronet of points and balls
 round a domed crown; a king a cross on a knob. The chevron keeps the pawn's base, stem
@@ -139,29 +140,99 @@ def chevron():
     return dict(name="chevron", height=h, profile=p.pts, symmetry="full", elements=[])
 
 
+def centroid(pts):
+    """The area centroid of an outline - the point `render::prism` scales a rounded
+    element's cross-sections about, so a part placed on the lofted side must know it."""
+    a2 = cx = cy = 0.0
+    for (p, q) in zip(pts, pts[1:] + pts[:1]):
+        c = p[0] * q[1] - q[0] * p[1]
+        a2 += c
+        cx += (p[0] + q[0]) * c
+        cy += (p[1] + q[1]) * c
+    return cx / (3.0 * a2), cy / (3.0 * a2)
+
+
+def on_side(outline, q, lateral, thickness, rounding, sink=0.0):
+    """Where the lofted side wall of a rounded element passes at depth `lateral`: the
+    outline point `q` scaled about the centroid as `render::prism` scales the
+    cross-section there, `1 - round * (1 - sqrt(1 - t^2))`, moved `sink` toward the
+    centroid. A small part (an eye, a nostril) centred here sits in the surface, half
+    in and half out, which is what the fused/visible tests require of it."""
+    c = centroid(outline)
+    t = min(1.0, abs(lateral) / (0.5 * thickness))
+    s = 1.0 - rounding * (1.0 - math.sqrt(max(0.0, 1.0 - t * t)))
+    s = max(0.0, s - sink)
+    return c[0] + (q[0] - c[0]) * s, c[1] + (q[1] - c[1]) * s
+
+
+def dot_ball(cx, cy, r, n=7):
+    """A small ball's outline (a near-circle) with its box starting at y = 0, placed so
+    its centre lands at (cx, cy) once the element is anchored at height cy - r."""
+    pts = ell(0.0, 0.0, r, r, 0, 360 - 360 // (n + 1), n)
+    return [(x + cx, y + r) for (x, y) in pts]
+
+
 def knight():
+    """A horse's head in profile, carved from a rounded slab (M28), with the parts M28b
+    adds so it reads as a horse from every side: two ears (one element, mirrored), a mane
+    of six tapering strands along the crest of the neck, a mouth cut into the muzzle, and
+    a nostril on each side of the nose beside the two eyes."""
     h = 0.88
     p = Profile()
     base(p, waist=(0.14, 0.21))
     p.bead(0.14, 0.245, 0.035)
     p.to(0.155, 0.34).to(0.18, 0.39)
     collar(p, 0.21, 0.39, 0.045, 0.02, 0.0)
+    # The head, anticlockwise from the neck's base: up the throat and jaw, the chin, the
+    # mouth notch and the upper lip, the nose bridge and forehead, the rounded poll the
+    # ears stand on, then down the crest of the neck, where the mane roots.
+    head_x, head_z, head_thick, head_round = 0.0, 0.40, 0.26, 500
+    crest = [(-0.040, 0.425), (-0.072, 0.385), (-0.098, 0.330), (-0.126, 0.270),
+             (-0.150, 0.205), (-0.168, 0.135), (-0.180, 0.065)]
     head = [
-        (-0.170, 0.000), (0.140, 0.000), (0.180, 0.080), (0.200, 0.160), (0.260, 0.220),
-        (0.290, 0.280), (0.280, 0.330), (0.240, 0.355), (0.170, 0.390), (0.120, 0.430),
-        (0.095, 0.480), (0.050, 0.430), (0.000, 0.420), (-0.050, 0.380), (-0.040, 0.330),
-        (-0.100, 0.300), (-0.090, 0.250), (-0.150, 0.210), (-0.140, 0.150),
-        (-0.190, 0.090), (-0.185, 0.030),
-    ]
-    eye = ell(0.0, 0.0, 0.014, 0.014, 0, 315, 7)
-    eye = [(x, y + 0.014) for (x, y) in eye]  # the outline's box starts at y = 0
-    return dict(
-        name="wedge", height=h, profile=p.pts, symmetry="mirror", elements=[
-            dict(outline=head, radius=0.0, height=0.40, lateral=0.0, thickness=0.26,
-                 tangent=False, round=500),
-            dict(outline=eye, radius=0.19, height=0.725, lateral=0.10, thickness=0.028,
-                 tangent=False, round=1000),
-        ])
+        (-0.175, 0.000), (0.140, 0.000), (0.180, 0.080), (0.200, 0.160), (0.255, 0.215),
+        (0.285, 0.250), (0.262, 0.262), (0.290, 0.278), (0.282, 0.330), (0.240, 0.355),
+        (0.170, 0.390), (0.120, 0.425), (0.070, 0.445), (0.010, 0.445),
+    ] + crest
+    elements = [dict(outline=head, radius=head_x, height=head_z, lateral=0.0,
+                     thickness=head_thick, tangent=False, round=head_round)]
+    # The ears: a leaf in the profile plane, rooted 0.045 into the poll, mirrored to the
+    # two sides of the head. Their tips are the piece's top (0.88).
+    ear = [(-0.040, 0.000), (0.040, 0.000), (0.046, 0.040), (0.022, 0.095),
+           (-0.004, 0.100), (-0.040, 0.062)]
+    elements.append(dict(outline=ear, radius=0.045, height=0.78, lateral=0.06,
+                         thickness=0.045, tangent=False, round=400))
+    # The mane: one tapering strand per crest edge, rooted 0.03 into the neck, combed
+    # down the neck: the tip lies 0.6 of a strand's length along the crest for 0.8 out
+    # of it (v1 stood them straight out, which read as a dragon's spines rather than
+    # hair; v2 rakes them back so each overlaps the root of the next). Narrower than the
+    # head so it stands as a ridge along the mid-plane; each strand is its own element
+    # (mirror symmetry with no lateral offset places exactly one copy).
+    for (a, b) in zip(crest, crest[1:]):
+        mx, my = 0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        el = math.hypot(ex, ey)
+        ex, ey = ex / el, ey / el
+        nx, ny = ey, -ex  # outward: to the right of the anticlockwise travel
+        w, sink, length = 0.026, 0.03, 0.075
+
+        def at(along, out):
+            return (mx + ex * along + nx * out, my + ey * along + ny * out)
+
+        strand = [at(-w, -sink), at(w, -sink), at(0.7 * w + 0.30 * length, 0.50 * length),
+                  at(0.6 * length, 0.8 * length), at(-0.6 * w + 0.22 * length, 0.5 * length)]
+        elements.append(dict(outline=strand, radius=0.0, height=head_z, lateral=0.0,
+                             thickness=0.10, tangent=False, round=500))
+    # The eyes and nostrils: small balls set in the lofted cheek, mirrored. `on_side`
+    # puts each centre exactly where the head's side wall passes at that depth.
+    for (q, lateral, r) in (((0.205, 0.372), 0.10, 0.014),   # the eye, under the brow
+                            ((0.287, 0.302), 0.078, 0.011)):  # the nostril, above the lip
+        x, z = on_side(head, q, lateral, head_thick, head_round / 1000.0)
+        elements.append(dict(outline=dot_ball(0.0, 0.0, r), radius=head_x + x,
+                             height=head_z + z - r, lateral=lateral, thickness=2 * r,
+                             tangent=False, round=1000))
+    return dict(name="wedge", height=h, profile=p.pts, symmetry="mirror",
+                elements=elements)
 
 
 def bishop():

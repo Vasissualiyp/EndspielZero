@@ -56,6 +56,10 @@ class VulkanContext {
   [[nodiscard]] std::uint32_t queueFamily() const noexcept { return queueFamily_; }
   [[nodiscard]] VkCommandPool commandPool() const noexcept { return pool_; }
   [[nodiscard]] const std::string& deviceName() const noexcept { return deviceName_; }
+  /// What kind of device was chosen: a discrete or integrated GPU, or a CPU
+  /// implementation such as lavapipe. The renderer picks its piece level-of-detail
+  /// thresholds from this (M28b): a software rasteriser pays per triangle, a GPU barely.
+  [[nodiscard]] VkPhysicalDeviceType deviceType() const noexcept { return deviceType_; }
   /// Whether a 4x multisampled depth image can be read in a shader (M24.4c depth of field).
   [[nodiscard]] bool depthSampleable() const noexcept;
   [[nodiscard]] bool validationEnabled() const noexcept {
@@ -88,6 +92,7 @@ class VulkanContext {
   VkCommandPool pool_{VK_NULL_HANDLE};
   std::uint32_t queueFamily_{0};
   std::string deviceName_;
+  VkPhysicalDeviceType deviceType_{VK_PHYSICAL_DEVICE_TYPE_OTHER};
 };
 
 /// Turn a VkResult into a message worth reading.

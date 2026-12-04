@@ -43,3 +43,33 @@ file(MD5 "${OUT_DIR}/figurines-menu-1.ppm" menu1)
 if(NOT menu0 STREQUAL menu1)
   message(FATAL_ERROR "the lab-off menu draws no piece, yet it changed with --figurines")
 endif()
+
+# 3. M28b: the level-of-detail profile. From the game camera a 360-px-tall frame draws
+#    the army at reduced levels under the software profile and as authored under `full`,
+#    so the two frames differ; each renders clean under the validation layers.
+foreach(lod software full gpu)
+  set(out "${OUT_DIR}/figurines-lod-${lod}.ppm")
+  execute_process(COMMAND "${GUI}" standard --lab 0 --cinema --width 640 --height 360
+                          --figurines 1 --lod ${lod} --shot "${out}"
+                  WORKING_DIRECTORY "${WORKDIR}" RESULT_VARIABLE rc
+                  OUTPUT_QUIET ERROR_VARIABLE err)
+  if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "figurines --lod ${lod} capture failed: ${err}")
+  endif()
+endforeach()
+file(MD5 "${OUT_DIR}/figurines-lod-software.ppm" lodSoftware)
+file(MD5 "${OUT_DIR}/figurines-lod-full.ppm" lodFull)
+if(lodSoftware STREQUAL lodFull)
+  message(FATAL_ERROR "--lod software and --lod full drew the same 360-px frame")
+endif()
+
+# 4. M28b: the designer's BODY tab with a figurine open (the fixture variant carries the
+#    shipped knight's body inline), under the validation layers.
+execute_process(COMMAND "${GUI}" figurine_body --variants-dir tests/data/variants --lab 0
+                        --screen body --piece knight --width 1280 --height 720
+                        --shot "${OUT_DIR}/figurines-designer.ppm"
+                WORKING_DIRECTORY "${WORKDIR}" RESULT_VARIABLE rc
+                OUTPUT_QUIET ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "designer capture with a figurine body failed: ${err}")
+endif()

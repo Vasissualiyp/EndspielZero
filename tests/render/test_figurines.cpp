@@ -22,7 +22,9 @@
 
 #include "io/figurines.hpp"
 #include "io/variant_toml.hpp"
+#include "render/board_renderer.hpp"
 #include "render/piece_mesh.hpp"
+#include "render/vulkan_context.hpp"
 
 using namespace cb;
 using namespace cb::render;
@@ -747,6 +749,71 @@ TEST_CASE("the mesh library holds the reduced bodies beside the full ones",
 }
 
 #ifdef CB_HAVE_VULKAN
+TEST_CASE("the level-of-detail thresholds are chosen by the device (M28b)",
+          "[render][figurines]") {
+  // A software rasteriser (lavapipe) pays per triangle and keeps M28's thresholds; a GPU
+  // draws the full model down to a far smaller piece; `Full` is every piece as authored,
+  // the A/B for a frame-time measurement.
+  for (int i = 0; i < kPieceLods - 1; ++i) {
+    const auto k = static_cast<std::size_t>(i);
+    CHECK(kLodPixelsGpu[k] < kLodPixels[k]);
+    CHECK(kLodPixelsGpu[k] > 0.0f);
+    if (i > 0) CHECK(kLodPixelsGpu[k] < kLodPixelsGpu[k - 1]);
+  }
+  CHECK(lodFor(100.0f, LodProfile::Software) == 1);
+  CHECK(lodFor(100.0f, LodProfile::Gpu) == 0);
+  CHECK(lodFor(40.0f, LodProfile::Software) == 2);
+  CHECK(lodFor(kLodPixelsGpu[0], LodProfile::Gpu) == 0);
+  CHECK(lodFor(kLodPixelsGpu[0] - 0.5f, LodProfile::Gpu) == 1);
+  CHECK(lodFor(kLodPixelsGpu[2] - 0.5f, LodProfile::Gpu) == kPieceLods - 1);
+  CHECK(lodFor(0.0f, LodProfile::Gpu) == kPieceLods - 1);
+  for (const float px : {0.0f, 3.0f, 40.0f, 400.0f}) CHECK(lodFor(px, LodProfile::Full) == 0);
+  // The default argument is the software profile, which every M28 test above assumes.
+  for (const float px : {0.0f, 20.0f, 64.0f, 100.0f, 300.0f})
+    CHECK(lodFor(px) == lodFor(px, LodProfile::Software));
+  for (const LodProfile p : {LodProfile::Software, LodProfile::Gpu}) {
+    int last = 0;
+    for (float px = 1000.0f; px >= 0.0f; px -= 0.5f) {
+      const int lod = lodFor(px, p);
+      CHECK(lod >= last);
+      last = lod;
+    }
+    // A GPU never draws a piece coarser than the software profile does.
+    for (float px = 0.0f; px <= 400.0f; px += 0.5f)
+      CHECK(lodFor(px, LodProfile::Gpu) <= lodFor(px, LodProfile::Software));
+    CHECK(lodProfileFromName(lodProfileName(p)) == p);
+  }
+  CHECK(lodProfileFromName("full") == LodProfile::Full);
+  CHECK_FALSE(lodProfileFromName("auto").has_value());
+  CHECK_FALSE(lodProfileFromName("").has_value());
+  // The device type decides: a CPU device (lavapipe, llvmpipe) is the software profile,
+  // any kind of GPU the GPU one, and a type the driver does not name stays conservative.
+  CHECK(lodProfileFor(VK_PHYSICAL_DEVICE_TYPE_CPU) == LodProfile::Software);
+  CHECK(lodProfileFor(VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) == LodProfile::Gpu);
+  CHECK(lodProfileFor(VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) == LodProfile::Gpu);
+  CHECK(lodProfileFor(VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU) == LodProfile::Gpu);
+  CHECK(lodProfileFor(VK_PHYSICAL_DEVICE_TYPE_OTHER) == LodProfile::Software);
+}
+
+TEST_CASE("the renderer takes its level-of-detail profile from its device; a pin overrides",
+          "[render][figurines]") {
+  auto ctx = VulkanContext::create();
+  REQUIRE(ctx.has_value());
+  auto renderer = BoardRenderer::create(*ctx);
+  REQUIRE(renderer.has_value());
+  CHECK(renderer->lodProfile() == lodProfileFor(ctx->deviceType()));
+  CHECK_FALSE(renderer->lodPin().has_value());
+  renderer->setLodProfile(LodProfile::Full);
+  CHECK(renderer->lodProfile() == LodProfile::Full);
+  CHECK(renderer->lodPin() == LodProfile::Full);
+  renderer->setLodProfile(LodProfile::Gpu);
+  CHECK(renderer->lodProfile() == LodProfile::Gpu);
+  renderer->setLodProfile(std::nullopt);
+  CHECK(renderer->lodProfile() == lodProfileFor(ctx->deviceType()));
+  // The context names what it runs on, so a bench can say which device it measured.
+  CHECK_FALSE(ctx->deviceName().empty());
+}
+
 // Hidden: prints each figurine's triangle and vertex count, for the record in the plan.
 //   build/dev/tests/endspielzero_tests "[figcount]"
 TEST_CASE("figurine triangle counts", "[.][figcount]") {

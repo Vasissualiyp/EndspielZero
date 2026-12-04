@@ -666,6 +666,31 @@ void syncFigurines(render::BoardRenderer& renderer, const app::Shell& shell) {
   if (auto ok = renderer.setFigurinesEnabled(figurinesEnabled(shell)); !ok.has_value())
     std::fprintf(stderr, "figurines: %s\n", ok.error().format().c_str());
 }
+/// `--lod auto|software|gpu|full` pins the piece level-of-detail profile for this run
+/// (M28b); empty lets the renderer's device decide. The console's `lod` command owns the
+/// pin from the first frame on, so the flag seeds it and the frame loop reads it back.
+std::string gLod;
+#ifdef CB_HAVE_IMGUI
+void syncLod(render::BoardRenderer& renderer, const render::Ui& ui) {
+  renderer.setLodProfile(render::lodProfileFromName(ui.lodPin()));
+}
+std::string lodReport(const render::BoardRenderer& renderer,
+                      const render::VulkanContext& ctx) {
+  std::string out = "lod " + std::string(render::lodProfileName(renderer.lodProfile()));
+  out += renderer.lodPin().has_value() ? " (pinned)" : " (the device's)";
+  out += " on " + ctx.deviceName();
+  if (renderer.lodProfile() != render::LodProfile::Full) {
+    const bool gpu = renderer.lodProfile() == render::LodProfile::Gpu;
+    char px[96];
+    std::snprintf(px, sizeof px, "; level 0 from %.0f px, 1 from %.0f, 2 from %.0f, else 3",
+                  static_cast<double>(gpu ? render::kLodPixelsGpu[0] : render::kLodPixels[0]),
+                  static_cast<double>(gpu ? render::kLodPixelsGpu[1] : render::kLodPixels[1]),
+                  static_cast<double>(gpu ? render::kLodPixelsGpu[2] : render::kLodPixels[2]));
+    out += px;
+  }
+  return out;
+}
+#endif
 float gStowT = -1.0f;
 float gFocus = -1.0f;
 /// --skin 0|1: the lab game's slab skin (M24.5b; default on, the console's `skin`
@@ -2765,6 +2790,10 @@ int captureFrame(const std::string& variantName, const std::string& path,
   }
   if (gSkin >= 0) (*ui)->setSkin(gSkin == 1);
   gSkinOn = (*ui)->skin();
+  // M28b: the level-of-detail pin and its report, before the first frame.
+  if (!gLod.empty()) (*ui)->setLodPin(gLod);
+  (*ui)->setLodReport([&] { return lodReport(*renderer, *ctx); });
+  syncLod(*renderer, **ui);
   // The capture has to show the interface at the scale the player set, or it is not a
   // picture of what they would see.
   (*ui)->forceDevOverlay(gDevOverlay);
@@ -2962,6 +2991,7 @@ int captureFrame(const std::string& variantName, const std::string& path,
     labOptions.labMode = room || inLab;
     renderer->setOptions(labOptions);
     syncFigurines(*renderer, *shell);
+    syncLod(*renderer, **ui);
     std::array<float, 2> projected{};
     std::optional<render::GpuLightBlock> gameLights;
     if (inLab) {
@@ -3301,8 +3331,10 @@ int captureFrame(const std::string& variantName, const std::string& path,
         std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0)
             .count();
     const double ms = us / 1000.0 / static_cast<double>(benchFrames);
-    std::printf("frame time: %.3f ms  (%.1f fps)  over %d frames\n", ms, 1000.0 / ms,
-                benchFrames);
+    // M28b: which device and which level-of-detail thresholds the number belongs to.
+    std::printf("frame time: %.3f ms  (%.1f fps)  over %d frames  on %s, lod %s\n", ms,
+                1000.0 / ms, benchFrames, ctx->deviceName().c_str(),
+                std::string(render::lodProfileName(renderer->lodProfile())).c_str());
     return 0;
   }
 
@@ -3559,6 +3591,11 @@ int main(int argc, char** argv) {
           "capture\n"
           "camera in board cells (z up, a1 at the origin, one cell per unit) for a piece "
           "close-up.\n"
+          "--lod auto|software|gpu|full pins the piece level-of-detail profile (M28b): "
+          "software is\n"
+          "lavapipe's thresholds, gpu a GPU's, full every piece as authored; auto (the "
+          "default) lets\n"
+          "the device decide. --bench-frame names the device and the profile it measured.\n"
           "--piece NAME opens the designer captures on that piece.\n"
           "--result shows a decided result panel; --end-t pins its event age.\n"
           "--review PLY browses the scripted game to that ply (0 = the start).\n"
@@ -3725,6 +3762,13 @@ int main(int argc, char** argv) {
         return 1;
       }
       gFigurines = value == "1" ? 1 : 0;
+    } else if (arg == "--lod") {
+      const std::string value = i + 1 < argc ? argv[++i] : "";
+      if (value != "auto" && !render::lodProfileFromName(value).has_value()) {
+        std::fprintf(stderr, "--lod requires auto, software, gpu or full\n");
+        return 1;
+      }
+      gLod = value == "auto" ? std::string{} : value;
     } else if (arg == "--cam-fov") {
       const char* value = i + 1 < argc ? argv[++i] : "";
       char* end = nullptr;
@@ -4079,6 +4123,10 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (gSkin >= 0) (*ui)->setSkin(gSkin == 1);
+  // M28b: the level-of-detail pin and its report, before the first frame.
+  if (!gLod.empty()) (*ui)->setLodPin(gLod);
+  (*ui)->setLodReport([&] { return lodReport(*renderer, window->context()); });
+  syncLod(*renderer, **ui);
   (*ui)->forceDevOverlay(gDevOverlay);
   bool lastLabTheme = false;
   (void)(*ui)->setScale(
@@ -5083,6 +5131,7 @@ int main(int argc, char** argv) {
     labOptions.labMode = room || inLab;
     renderer->setOptions(labOptions);
     syncFigurines(*renderer, *shell);
+    syncLod(*renderer, **ui);
     std::array<float, 2> projected{};
     std::optional<render::GpuLightBlock> gameLights;
     if (inLab) {

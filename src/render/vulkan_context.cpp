@@ -189,6 +189,7 @@ Result<VulkanContext> VulkanContext::create(const ContextOptions& opts) {
       ctx.physical_ = candidate;
       ctx.queueFamily_ = static_cast<std::uint32_t>(family);
       ctx.deviceName_ = props.deviceName;
+      ctx.deviceType_ = props.deviceType;
     }
   }
   if (ctx.physical_ == VK_NULL_HANDLE) {
@@ -260,6 +261,7 @@ VulkanContext& VulkanContext::operator=(VulkanContext&& other) noexcept {
   std::swap(pool_, other.pool_);
   std::swap(queueFamily_, other.queueFamily_);
   std::swap(deviceName_, other.deviceName_);
+  std::swap(deviceType_, other.deviceType_);
   return *this;
 }
 
