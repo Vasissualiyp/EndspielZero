@@ -284,9 +284,11 @@ float tiledHandover(float progress, bool landsOnCopy) noexcept {
   return t * t * (3.0f - 2.0f * t);
 }
 
-TiledPath tiledPath(const VariantSpec& v, const ViewConfig& cfg,
-                    const std::vector<AdjacentCopy>& copies,
-                    const std::vector<Placement>& central, const MovePath& path) {
+namespace {
+
+TiledPath tiledRoute(const VariantSpec& v, const ViewConfig& cfg,
+                     const std::vector<AdjacentCopy>& copies,
+                     const std::vector<Placement>& central, const MovePath& path) {
   TiledPath out;
   out.path = path;
   if (copies.empty() || cfg.screenAxes.size() != 2 || central.empty()) return out;
@@ -373,6 +375,26 @@ TiledPath tiledPath(const VariantSpec& v, const ViewConfig& cfg,
   out.stepU = static_cast<std::int8_t>(su);
   out.stepV = static_cast<std::int8_t>(sv);
   return out;
+}
+
+}  // namespace
+
+TiledPath tiledPath(const VariantSpec& v, const ViewConfig& cfg,
+                    const std::vector<AdjacentCopy>& copies,
+                    const std::vector<Placement>& central, const MovePath& path) {
+  TiledPath first = tiledRoute(v, cfg, copies, central, path);
+  if (!first.route.empty() || path.ties.empty()) return first;
+  // M33: two routes of equal length (a queen's two diagonals round a glued board) can end
+  // one inside the ring of copies and one outside. The shown route is the first that stays.
+  MovePath twin = path;
+  twin.ties.clear();
+  for (const TiedRoute& tie : path.ties) {
+    twin.startDir = tie.startDir;
+    twin.steps = tie.steps;
+    TiledPath alt = tiledRoute(v, cfg, copies, central, twin);
+    if (!alt.route.empty()) return alt;
+  }
+  return first;
 }
 
 std::vector<AdjacentToken> adjacentTokens(const PositionView& snapshot,

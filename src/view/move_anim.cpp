@@ -79,6 +79,10 @@ float captureFlash(float progress) noexcept {
   return smoothstep((end - progress) / (end - peak));
 }
 
+namespace {
+constexpr std::size_t kMaxTies = 4;
+}  // namespace
+
 MovePath tracePath(const VariantSpec& v, const Position& pos, PieceTypeId type,
                    Color side, const Move& m) {
   MovePath best;
@@ -147,11 +151,28 @@ MovePath tracePath(const VariantSpec& v, const Position& pos, PieceTypeId type,
           const bool allowed = atom.capture == CapturePolicy::May ||
                                (atom.capture == CapturePolicy::Must && occupied) ||
                                (atom.capture == CapturePolicy::Cannot && !occupied);
+          const bool leap = atom.mode != MoveMode::Slide;
           if (allowed && (best.unexplained || steps.size() < best.steps.size())) {
             best.unexplained = false;
-            best.leap = atom.mode != MoveMode::Slide;
+            best.leap = leap;
             best.startDir = d0;
             best.steps = steps;
+            best.ties.clear();
+          } else if (allowed && !best.unexplained && leap == best.leap &&
+                     steps.size() == best.steps.size() && best.ties.size() < kMaxTies) {
+            // The same length by another way round: remembered, never drawn unless the
+            // first one cannot be shown in the tiled plane (M33).
+            const auto same = [&](const std::vector<PathStep>& other) {
+              return std::equal(other.begin(), other.end(), steps.begin(), steps.end(),
+                                [](const PathStep& a, const PathStep& b) {
+                                  return a.from == b.from && a.to == b.to;
+                                });
+            };
+            const bool known =
+                same(best.steps) ||
+                std::any_of(best.ties.begin(), best.ties.end(),
+                            [&](const TiedRoute& t) { return same(t.steps); });
+            if (!known) best.ties.push_back({d0, steps});
           }
           break;
         }

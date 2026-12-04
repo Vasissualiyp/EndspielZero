@@ -67,7 +67,8 @@ float slideLap(const VariantSpec& v, int axis) noexcept {
       // The ring axis laps twice (the twist comes home mirrored); the other is open.
       return axis == bandRingAxis(v) ? 2.0f * (axis == 0 ? nx : nz) : 0.0f;
     case SurfaceKind::Klein:
-      return axis == 0 ? nx : axis == 1 ? 2.0f * nz : 0.0f;
+      // No file slide: the rank seam glues u to 1 - u, so a shift of u tears it (M33).
+      return axis == 1 ? 2.0f * nz : 0.0f;
     default:
       return 0.0f;
   }

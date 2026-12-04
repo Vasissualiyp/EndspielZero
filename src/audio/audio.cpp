@@ -5,6 +5,9 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <mutex>
+#include <thread>
+#include <condition_variable>
 
 #include "base/rng.hpp"
 
@@ -261,6 +264,41 @@ void Mixer::play(Sound s) {
 #else
   (void)s;
 #endif
+}
+
+struct MixerStart::State {
+  std::mutex mutex;
+  std::condition_variable done;
+  bool finished{false};
+  std::unique_ptr<Mixer> mixer;
+};
+
+MixerStart::MixerStart(std::chrono::milliseconds timeout, Init init)
+    : state_(std::make_shared<State>()) {
+  std::thread([state = state_, init = std::move(init)] {
+    std::unique_ptr<Mixer> made = init();
+    const std::lock_guard lock(state->mutex);
+    state->mixer = std::move(made);
+    state->finished = true;
+    state->done.notify_all();
+  }).detach();
+  std::unique_lock lock(state_->mutex);
+  timedOut_ = !state_->done.wait_for(lock, timeout, [&] { return state_->finished; });
+  if (timedOut_) {
+    std::fprintf(stderr,
+                 "endspielzero: audio start-up did not answer in %lld ms; continuing silent\n",
+                 static_cast<long long>(timeout.count()));
+  }
+}
+
+MixerStart::~MixerStart() = default;
+
+std::string MixerStart::status() const { return timedOut_ ? "audio unavailable" : ""; }
+
+std::unique_ptr<Mixer> MixerStart::poll() {
+  const std::unique_lock lock(state_->mutex, std::try_to_lock);
+  if (!lock.owns_lock() || !state_->finished) return nullptr;
+  return std::move(state_->mixer);
 }
 
 }  // namespace cb::audio

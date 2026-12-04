@@ -4004,7 +4004,11 @@ int main(int argc, char** argv) {
   // audio device touched. A machine with no device (CI has none) is not fatal - `create`
   // logs and returns null, `play` stays a no-op, and the game is simply silent. Created
   // after the window so SDL is already up when the audio subsystem is initialised.
-  auto mixer = audio::Mixer::create();
+  // M33: run under a timeout - a stuck PipeWire makes SDL's audio init block forever, and
+  // the window would never have opened. Past 3 s the game goes on silent, and the loop
+  // below adopts the mixer if the init does come back.
+  audio::MixerStart audioStart(std::chrono::seconds(3));
+  auto mixer = audioStart.poll();
   if (mixer) {
     mixer->setVolumes(shell->settings().volumeMaster, shell->settings().volumeEffects);
     audio::setSink(mixer.get());
@@ -4115,6 +4119,13 @@ int main(int argc, char** argv) {
   // launch (the reveal starts at 1), so nothing replays.
   bool adjacentWasOn = shell->settings().showAdjacent;
   while (running && !shell->quitRequested()) {
+    if (!mixer && audioStart.timedOut()) {
+      if (auto late = audioStart.poll()) {
+        mixer = std::move(late);
+        mixer->setVolumes(shell->settings().volumeMaster, shell->settings().volumeEffects);
+        audio::setSink(mixer.get());
+      }
+    }
 #ifdef CB_HAVE_IMGUI
     if (shell->session() != nullptr && !gVrTrack.flat.active(gRigNow, gVrIntensity))
       gVrTrack.beforeFlat = shell->session()->playerCamera();

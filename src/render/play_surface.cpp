@@ -426,7 +426,12 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   // the pose and folded into every sample, so nothing below this line knows about it.
   // Two laps is `2 * nx` cells along the files and `2 * nz` along the ranks, so a full
   // drag carries a1 all the way round and home rather than snapping after two squares.
-  float su = rankBand ? 0.0f : wrapSlide(pose.slideU, 2.0f * fnx) / fnx;
+  // A Klein bottle's rank seam glues u to 1 - u, so a constant shift of u opens it by twice
+  // the shift (3.1 world units measured, M33): it takes no file slide, however the pose
+  // got one (a saved setting, `--slide`, a keyframe).
+  float su = rankBand || kind == app::SurfaceKind::Klein
+                 ? 0.0f
+                 : wrapSlide(pose.slideU, 2.0f * fnx) / fnx;
   // The rank window is two laps for every warp whose rank seam only reverses a
   // coordinate (its twist closes after one or two) - including Klein with a nonzero
   // square shift, once the compensation just below cancels the shift's own

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 /// Sound, and nothing else.
@@ -100,6 +103,32 @@ class Mixer final : public Sink {
   struct Impl;
   std::unique_ptr<Impl> impl_;
   float gain_{1.0f};
+};
+
+/// Starts the audio on a worker thread and waits for it a bounded time (M33). A stuck
+/// PipeWire/WirePlumber makes SDL's audio init block forever; run inline that stops the
+/// window ever opening. Past `timeout` the game goes on silent, one line says why, and the
+/// worker is left running: `poll` hands over the mixer if it does come up later.
+class MixerStart {
+ public:
+  using Init = std::function<std::unique_ptr<Mixer>()>;
+  explicit MixerStart(std::chrono::milliseconds timeout, Init init = &Mixer::create);
+  ~MixerStart();
+  MixerStart(const MixerStart&) = delete;
+  MixerStart& operator=(const MixerStart&) = delete;
+
+  /// True when the init had not returned by the timeout.
+  [[nodiscard]] bool timedOut() const noexcept { return timedOut_; }
+  /// "audio unavailable" after a timeout, else empty.
+  [[nodiscard]] std::string status() const;
+  /// The mixer when the init has produced one that was not handed out yet, else null.
+  /// Cheap; callable every frame.
+  [[nodiscard]] std::unique_ptr<Mixer> poll();
+
+ private:
+  struct State;
+  std::shared_ptr<State> state_;
+  bool timedOut_{false};
 };
 
 }  // namespace cb::audio

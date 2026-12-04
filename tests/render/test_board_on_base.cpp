@@ -21,6 +21,7 @@
 #include <map>
 #include <numeric>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "app/screen_transition.hpp"
@@ -472,7 +473,8 @@ TEST_CASE("the flat sheet lies on its slab whatever the slide (M25.7b)",
     // has - along the axis the board glues (Monteiro's Moebius board has walled files).
     SurfacePose free = rest;
     free.onSlab = false;
-    if (v.geom.boundaryKind(0, Side::Max) == BoundaryKind::Periodic) {
+    if (v.geom.boundaryKind(0, Side::Max) == BoundaryKind::Periodic &&
+        std::string_view(name) != "klein") {  // a Klein bottle takes no file slide (M33)
       free.slideU = 3;
     } else {
       free.slideV = 3;

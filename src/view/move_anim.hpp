@@ -41,6 +41,8 @@ struct PathStep {
 /// Reconstructed from the variant's own atoms, not from the difference between the two
 /// cells: on a glued board the difference means nothing, and the question "did it pass
 /// through the cells in between" is the whole difference between a rook and a knight.
+struct TiedRoute;
+
 struct MovePath {
   CellId from{kInvalidCell};
   CellId to{kInvalidCell};
@@ -62,6 +64,16 @@ struct MovePath {
   /// The position has already moved on by the time the renderer draws, so the flourish
   /// needs its own copy of what left.
   Piece captured{};
+  /// Other routes to the same target of exactly the same length (M33: two diagonals of a
+  /// queen on a glued board tie). `steps` is the first found; the tiled view tries these
+  /// when that one leaves the ring of copies. Empty for almost every move.
+  std::vector<TiedRoute> ties;
+};
+
+/// A route that ties with `MovePath::steps`: the same length, a different way round.
+struct TiedRoute {
+  Direction startDir{};
+  std::vector<PathStep> steps;
 };
 
 /// How much of a captured piece is still on the board, as a function of the move's own

@@ -377,3 +377,39 @@ TEST_CASE("every selected move path step is lit on its own board (M26.7b)",
   // The capture through the corner lights a cell on the diagonal copy it lands on too.
   CHECK(litCopies.count({-1, 1}) == 1);
 }
+
+TEST_CASE("a tied queen route that leaves the ring falls back to its twin (M33)",
+          "[unit][app]") {
+  // Q a1 -> d3 on the 8x14 Klein bottle is two equal 12-step diagonals: one ends inside the
+  // ring of copies, the other outside it. The cue must be drawn from the first.
+  auto s = open("klein");
+  REQUIRE(s->loadFen("8/8/8/8/8/8/8/8/8/8/8/8/8/Q7 w - - 0 1").has_value());
+  s->setAdjacent(on());
+  const CellId a1 = cell(*s, {0, 0});
+  const CellId d3 = cell(*s, {3, 2});
+  click(*s, a1);
+  bool legal = false;
+  for (const Move& m : s->game().legalMoves()) legal = legal || (m.from == a1 && m.to == d3);
+  REQUIRE(legal);
+  bool onCopy = false;
+  for (const view::CopyHighlight& h : s->copyHighlights()) {
+    if (h.target && h.source == d3 && (h.stepU != 0 || h.stepV != 0)) onCopy = true;
+  }
+  CHECK(onCopy);
+}
+
+TEST_CASE("every cue on the Klein copies names a legal target (M33)", "[unit][app]") {
+  // The tied-route fallback must never invent a cue: each target cue's source is a
+  // destination of a legal move of the selected queen.
+  auto s = open("klein");
+  REQUIRE(s->loadFen("8/8/8/8/8/8/8/8/8/8/8/8/8/Q7 w - - 0 1").has_value());
+  s->setAdjacent(on());
+  const CellId a1 = cell(*s, {0, 0});
+  click(*s, a1);
+  std::set<CellId> legal;
+  for (const Move& m : s->game().legalMoves())
+    if (m.from == a1) legal.insert(m.to);
+  for (const view::CopyHighlight& h : s->copyHighlights()) {
+    if (h.target) CHECK(legal.count(h.source) == 1);
+  }
+}

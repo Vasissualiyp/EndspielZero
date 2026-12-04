@@ -329,7 +329,9 @@ TEST_CASE("the board slides round its own surface", "[render]") {
     const int nx = static_cast<int>(v.dims.extent(0));
     const int nz = static_cast<int>(v.dims.extent(1));
     const bool fileGlued = v.geom.boundaryKind(0, Side::Max) == BoundaryKind::Periodic;
-    const int axis = fileGlued ? 0 : 1;
+    // A Klein bottle's rank seam flips the files, so a file slide would tear it (M33): it
+    // travels along the ranks only.
+    const int axis = fileGlued && name != "klein" ? 0 : 1;
     const int n = axis == 0 ? nx : nz;
     const auto posed = [&](float slide) {
       SurfacePose p;
@@ -1730,11 +1732,8 @@ TEST_CASE("the Klein gluing seams are ordinary cell steps, not gaps", "[render]"
       const float seam =
           dist(seatAt(s, v, f, nz - 1).centre, seatAt(s, v, nx - 1 - f, 0).centre);
       CAPTURE(slide, f, seam, widestV);
-      // The 8x14 Klein's rank seam is the one place that needed more than 1.25: measured
-      // at these slides the worst seam step is 3.07 against a widest interior step of
-      // 1.85 (1.66x), because the seam's cells sit on the fat part of the swept
-      // cross-section no interior pair samples. A wrong partner is half a board away.
-      CHECK(seam < 1.75f * widestV);
+      // A wrong partner is half a board away.
+      CHECK(seam < 1.1f * widestV);
       CHECK(seam > 0.4f * widestV);
     }
     // The file seam: (nx-1, r) joins (0, r).
@@ -1745,6 +1744,35 @@ TEST_CASE("the Klein gluing seams are ordinary cell steps, not gaps", "[render]"
       CHECK(seam > 0.4f * widestU);
     }
   }
+}
+
+TEST_CASE("a file slide never tears the Klein rank seam (M33)", "[render]") {
+  // The rank seam glues u to 1-u, so a constant shift of u opens it by twice the shift:
+  // 3.1 world units at slideU 1. The surface snaps the shift to a half lap, so every
+  // slide in two laps closes the seam to float noise.
+  const VariantSpec& v = *new VariantSpec(test::loadVariant("klein"));
+  const int nx = static_cast<int>(v.dims.extent(0));
+  const int nz = static_cast<int>(v.dims.extent(1));
+  for (float slide = 0.0f; slide < 2.0f * static_cast<float>(nx); slide += 0.25f) {
+    SurfacePose pose;
+    pose.slideU = slide;
+    const PlaySurface s = PlaySurface::build(v, pose);
+    float worst = 0.0f;
+    for (int i = 0; i <= 64; ++i) {
+      const float file = static_cast<float>(nx) * static_cast<float>(i) / 64.0f;
+      view::Vec3 a{}, b{};
+      REQUIRE(s.pointAt(file, static_cast<float>(nz), a));
+      REQUIRE(s.pointAt(static_cast<float>(nx) - file, 0.0f, b));
+      worst = std::max(worst, dist(a, b));
+    }
+    CAPTURE(slide);
+    CHECK(worst < 1e-4f);
+  }
+}
+
+TEST_CASE("a Klein bottle's slide lap along the files is zero (M33)", "[render]") {
+  const VariantSpec& v = *new VariantSpec(test::loadVariant("klein"));
+  CHECK(app::slideLap(v, 0) == 0.0f);
 }
 
 TEST_CASE("a followed move's camera beats align, approach, travel, then return",
