@@ -2121,6 +2121,8 @@ std::unique_ptr<app::Shell> makeShell(const std::filesystem::path& settings = {}
     return gUserVariantDir / (name + ".toml");
   });
   shell->setBundledGames(bundledGames());
+  shell->tutorial().setLevels(
+      io::loadTutorialLevels(variantDir().parent_path() / "assets/tutorial/levels"));
   return shell;
 }
 

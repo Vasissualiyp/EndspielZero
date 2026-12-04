@@ -367,8 +367,13 @@ Result<void> Shell::saveEditor() {
 }
 
 Result<void> Shell::startGame(const std::string& variantName) {
-  if (!loader_) return fail(ErrorCode::Internal, "no variant loader is installed");
-  auto variant = loader_(variantName);
+  return startGameWith(loader_, variantName);
+}
+
+Result<void> Shell::startGameWith(const VariantLoader& loader,
+                                  const std::string& variantName) {
+  if (!loader) return fail(ErrorCode::Internal, "no variant loader is installed");
+  auto variant = loader(variantName);
   if (!variant.has_value()) {
     message_ = variant.error().format();
     return fail(variant.error().code, variant.error().message);
@@ -510,6 +515,158 @@ void Shell::stopWatching() {
 
 bool Shell::watching() const noexcept {
   return session_ != nullptr && session_->watching();
+}
+
+// ---- the tutorial (M30 section 2.4-2.6) ---------------------------------------------
+
+void Shell::clearTutorSession() {
+  if (session_ == nullptr) return;
+  session_->setTutorLock(false);
+  session_->setTutorFocus(std::nullopt);
+  session_->setSeamHoverPin(std::nullopt);
+  session_->setUndoFloor(0);
+}
+
+Result<void> Shell::startLevel(std::size_t i) {
+  const auto& levels = tutorial_.levels();
+  if (i >= levels.size()) return fail(ErrorCode::OutOfRange, "there is no such lesson");
+  if (!levels[i].doc)
+    return fail(ErrorCode::ValidationError, levels[i].error.empty() ? "the lesson did not load"
+                                                                   : levels[i].error);
+  const io::TutorialLevelDoc doc = *levels[i].doc;  // a copy: nothing below may dangle it
+  if (!loader_) return fail(ErrorCode::Internal, "no variant loader is installed");
+  const bool inPlace = tutorialActive() && session_ != nullptr &&
+                       currentVariant_ == doc.variant &&
+                       (screen_ == Screen::Game || screen_ == Screen::Paused);
+  if (!tutorSnapshot_) {
+    const Settings& st = settings_;
+    tutorSnapshot_ = TutorSnapshot{st.flatView,          st.geometryView,
+                                   st.showAdjacent,      st.geometryFormed,
+                                   st.geometryGhost,     st.geometryInvert,
+                                   st.shapePieceCylinders, st.followUpright,
+                                   st.vsComputer,        st.computerPlaysWhite,
+                                   st.computerLevel,     st.cameraMode};
+  }
+  if (!inPlace) {
+    if (auto ok = startGameWith(shippedLoader_ ? shippedLoader_ : loader_, doc.variant); !ok)
+      return ok;
+  }
+  Session& s = *session_;
+  if (auto ok = validateLevel(doc, s.variant()); !ok) {
+    message_ = ok.error().message;
+    return ok;
+  }
+  clearTutorSession();
+  // The lesson's own view, on top of the player's settings; leaveTutorial puts them back.
+  Settings& st = settings_;
+  st.vsComputer = false;
+  st.flatView = doc.view.flat;
+  st.geometryView = doc.view.shape;
+  st.geometryFormed = doc.view.shape ? 1.0f : 0.0f;
+  st.showAdjacent = doc.view.adjacent;
+  st.adjacentFormed = 1.0f;
+  st.adjacentLeaving = false;
+  st.cameraMode = doc.view.camera;
+  if (doc.start == "variant") {
+    if (inPlace) s.restartFromVariantStart();
+  } else if (auto ok = s.startFrom(doc.start); !ok) {
+    return ok;
+  }
+  for (const std::string& text : doc.prelude) {
+    if (auto ok = s.playMoveText(text); !ok) return ok;
+    while (s.advanceAnimation(1000.0f)) {
+    }
+  }
+  s.setUndoFloor(s.game().plyCount());
+  s.markInitialFlatView(st.flatView);
+  if (doc.view.axes != "initial") {
+    Action axes;
+    axes.kind = ActionKind::SetScreenAxes;
+    axes.text = doc.view.axes;
+    (void)s.apply(axes);
+  }
+  tutorial_.begin(i, s, st);
+  tutorSeenPhase_ = TutorPhase::Playing;
+  st.tutorialLast = doc.id;
+  cardLevel_.reset();
+  applySettings();
+  if (screen_ != Screen::Game) go(Screen::Game);
+  return {};
+}
+
+void Shell::nextLevel() {
+  if (!tutorial_.current()) return;
+  const auto& levels = tutorial_.levels();
+  std::size_t j = *tutorial_.current() + 1;
+  while (j < levels.size() && !levels[j].doc) ++j;
+  if (j >= levels.size()) {
+    leaveTutorial();
+    return;
+  }
+  if (levels[j].doc->variant == currentVariant_ && session_ != nullptr) {
+    (void)startLevel(j);
+    return;
+  }
+  tutorial_.end();
+  tutorSeenPhase_ = TutorPhase::Off;
+  clearTutorSession();
+  cardLevel_ = j;
+  go(Screen::Welcome);
+}
+
+void Shell::restartLevel() {
+  if (tutorial_.current()) (void)startLevel(*tutorial_.current());
+}
+
+void Shell::skipLevel() {
+  if (!tutorial_.current()) return;
+  if (const auto* d = tutorial_.doc(); d != nullptr && !idListHas(settings_.tutorialDone, d->id))
+    idListAdd(settings_.tutorialSkipped, d->id);
+  applySettings();
+  nextLevel();
+}
+
+void Shell::leaveTutorial() {
+  tutorial_.end();
+  tutorSeenPhase_ = TutorPhase::Off;
+  clearTutorSession();
+  cardLevel_.reset();
+  if (tutorSnapshot_) {
+    Settings& st = settings_;
+    const TutorSnapshot& k = *tutorSnapshot_;
+    st.flatView = k.flatView;
+    st.geometryView = k.geometryView;
+    st.geometryFormed = k.geometryFormed;
+    st.showAdjacent = k.showAdjacent;
+    st.cameraMode = k.cameraMode;
+    st.geometryGhost = k.geometryGhost;
+    st.geometryInvert = k.geometryInvert;
+    st.shapePieceCylinders = k.shapePieceCylinders;
+    st.followUpright = k.followUpright;
+    st.vsComputer = k.vsComputer;
+    st.computerLevel = k.computerLevel;
+    st.computerPlaysWhite = k.computerPlaysWhite;
+    tutorSnapshot_.reset();
+  }
+  applySettings();
+  go(Screen::Welcome);
+}
+
+bool Shell::tutorialSuppressesResult() const noexcept {
+  const io::TutorialStep* step = tutorial_.currentStep();
+  return tutorialActive() && step != nullptr && step->goal != io::TutorGoal::Play;
+}
+
+void Shell::advanceTutorial(float dt) {
+  if (session_ == nullptr || screen_ != Screen::Game || !tutorialActive()) return;
+  tutorial_.advance(dt, *session_, settings_);
+  const TutorPhase now = tutorial_.phase();
+  if (now == tutorSeenPhase_) return;
+  tutorSeenPhase_ = now;
+  if ((now == TutorPhase::Solved || now == TutorPhase::Complete) && tutorial_.doc() != nullptr) {
+    idListAdd(settings_.tutorialDone, tutorial_.doc()->id);
+    applySettings();
+  }
 }
 
 void Shell::advanceWatching(float dt) {

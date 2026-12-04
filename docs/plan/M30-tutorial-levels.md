@@ -947,3 +947,22 @@ variants); the "press predicate already holds" check in `validateLevel` reads th
 the lesson's `variant` equals the spec and that a `piece` names a piece of the variant;
 royal/check checks are skipped on temporal variants (their positions are multi-board).
 No sheets (headless).
+
+**M31.2 built 2026-12-04 (Claude Sonnet 5.5, finished by a second session).** The tutor runtime
+and the shell flow, headless. `app::Tutorial` (`src/app/tutorial.{hpp,cpp}`: phases, the hint
+ladder on 10/20/30 s and on request, the 4 s tutor-undo, `press` steps by predicate, `play`
+lessons), the Shell API (`startLevel`, `nextLevel`, `restartLevel`, `skipLevel`,
+`leaveTutorial`, `cardLevel`, `tutorialSuppressesResult`, `advanceTutorial`) with the settings
+snapshot/restore, `Session::setTutorFocus`/`setTutorLock` (the copy-highlight filter included)
+and `restartFromVariantStart`, `Settings::tutorialDone/Skipped/Last` (`tutorial_done`,
+`tutorial_skipped`, `tutorial_last`), `classifyMove(Game|Paused, Welcome) == GameToMenu`, the
+console `tutorial` commands with `help()` and `docs/debug-console.md`, and `main.cpp` loading
+`assets/tutorial/levels` into the shell. Tests: `tests/unit/app/test_tutor.cpp` (14 cases,
+`[app][tutorial]`: lessons 1-2 solved by clicks and persisted, wrong/UNDO/rung, the 4 s
+tutor-undo, rung-3 focus and the deselecting click, restart, hint clock and request, settings
+restored, skip, next, the card for a variant change, the enumerated no-dead-end walk, press
+steps, the console, the session seams) and the pinned transitions in `test_screen_transition.cpp`.
+Deviations: `restartFromVariantStart` is an added Session member for `start = "variant"`
+lessons restarting in place; lesson 12 does not exist yet, so `tutorialSuppressesResult()` being
+false for a `play` lesson is covered by the code path, not by a loaded file (M31.6). No sheets
+(headless).

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -16,6 +17,7 @@
 #include "app/session.hpp"
 #include "app/settings.hpp"
 #include "app/shell.hpp"
+#include "app/tutorial.hpp"
 #include "io/fen.hpp"
 #include "io/moveset_library.hpp"
 #include "io/notation.hpp"
@@ -92,6 +94,109 @@ std::string perftLines(const VariantSpec& v, const Position& start, int depth,
   return out.str();
 }
 
+const char* phaseName(TutorPhase p) {
+  switch (p) {
+    case TutorPhase::Off: return "off";
+    case TutorPhase::Playing: return "playing";
+    case TutorPhase::Wrong: return "wrong";
+    case TutorPhase::Solved: return "solved";
+    case TutorPhase::Complete: return "complete";
+  }
+  return "off";
+}
+
+std::string tutorStatus(const Shell& shell) {
+  const Tutorial& t = shell.tutorial();
+  if (!t.current() || t.doc() == nullptr) return "tutorial: off";
+  return "tutorial: lesson " + std::to_string(*t.current() + 1) + " " + t.doc()->id +
+         ", step " + std::to_string(t.step() + 1) + "/" +
+         std::to_string(t.doc()->steps.size()) + ", " + phaseName(t.phase()) + ", rung " +
+         std::to_string(t.rung()) + ", failures " + std::to_string(t.failures());
+}
+
+/// Play `from` -> `to` through the click path, settling the animation and the tutor.
+void tutorClicks(Shell& shell, CellId from, CellId to) {
+  Session& s = *shell.session();
+  Action a;
+  a.kind = ActionKind::ClickCell;
+  a.cell = from;
+  (void)s.apply(a);
+  a.cell = to;
+  (void)s.apply(a);
+  while (s.advanceAnimation(1.0f)) {
+  }
+  shell.advanceTutorial(0.0f);
+}
+
+std::string tutorialCommand(Shell& shell, const std::vector<std::string>& w) {
+  const std::string usage =
+      "usage: tutorial [start <n|id>|hint|solve|wrong|skip|next|progress reset|off]";
+  if (w.size() == 1) return tutorStatus(shell);
+  const std::string& sub = w[1];
+  Tutorial& t = shell.tutorial();
+  if (sub == "start") {
+    if (w.size() != 3) return usage;
+    std::optional<std::size_t> which;
+    char* end = nullptr;
+    const long n = std::strtol(w[2].c_str(), &end, 10);
+    if (end != w[2].c_str() && *end == '\0' && n >= 1) which = static_cast<std::size_t>(n - 1);
+    for (std::size_t i = 0; i < t.levels().size() && !which; ++i)
+      if (t.levels()[i].doc && t.levels()[i].doc->id == w[2]) which = i;
+    if (!which) return "no such lesson: " + w[2];
+    if (auto ok = shell.startLevel(*which); !ok) return ok.error().message;
+    return tutorStatus(shell);
+  }
+  if (sub == "progress") {
+    if (w.size() != 3 || w[2] != "reset") return usage;
+    shell.settings().tutorialDone.clear();
+    shell.settings().tutorialSkipped.clear();
+    shell.settings().tutorialLast.clear();
+    shell.applySettings();
+    return "tutorial progress reset";
+  }
+  if (sub == "off") {
+    shell.leaveTutorial();
+    return tutorStatus(shell);
+  }
+  if (sub == "next") {
+    shell.nextLevel();
+    return tutorStatus(shell);
+  }
+  if (sub == "skip") {
+    const std::string id = t.doc() != nullptr ? t.doc()->id : std::string{};
+    shell.skipLevel();
+    return "skipped " + id + "; " + tutorStatus(shell);
+  }
+  if (sub == "hint" || sub == "solve" || sub == "wrong") {
+    Session* s = shell.session();
+    if (!shell.tutorialActive() || s == nullptr) return "no lesson is running";
+    if (sub == "hint") {
+      t.requestHint(*s);
+      return tutorStatus(shell);
+    }
+    const io::TutorialStep* step = t.currentStep();
+    if (step == nullptr) return "no lesson is running";
+    if (sub == "solve") {
+      const auto goal = goalMoves(s->game(), *step);
+      if (goal.empty()) return "this step is not a move: press its control";
+      tutorClicks(shell, goal.front().from, goal.front().to);
+      return tutorStatus(shell);
+    }
+    const auto goal = goalMoves(s->game(), *step);
+    for (const Move& m : s->game().legalMoves()) {
+      const bool isGoal = std::any_of(goal.begin(), goal.end(), [&](const Move& g) {
+        return g.from == m.from && g.to == m.to;
+      });
+      if (!isGoal) {
+        tutorClicks(shell, m.from, m.to);
+        return tutorStatus(shell);
+      }
+    }
+    return "every legal move meets the goal";
+  }
+  return usage;
+}
+
 std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab) {
   const std::vector<std::string> w = words(line);
   if (w.empty()) return {};
@@ -103,6 +208,8 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
   };
 
   if (cmd == "help" || cmd == "?") return DebugConsole::help();
+
+  if (cmd == "tutorial") return tutorialCommand(shell, w);
 
   if (cmd == "dev" || cmd == "post" || cmd == "lab" || cmd == "projector" ||
       cmd == "glass" ||
@@ -639,6 +746,10 @@ std::string DebugConsole::help() {
          "leaves\n"
          "hudfx [turn|move|think|all]  preview the HUD turn flip, new ledger row, or "
          "toggle the thinking indicator\n"
+         "tutorial [start <n|id>|hint|solve|wrong|skip|next|progress reset|off]\n"
+         "                           the lessons: status; start one; raise the hint; play the first\n"
+         "                           goal move or the first wrong move by clicks; skip; next; forget\n"
+         "                           progress; leave the course\n"
          "endfx win|draw|off [<side>]  preview power-down: LEDs hold by ~9 s, pieces "
          "shut down\n"
          "                           one by one, winner's king last; standby alone by "

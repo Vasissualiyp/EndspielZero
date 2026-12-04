@@ -789,7 +789,7 @@ void Session::refreshSnapshot() {
   std::vector<CellId> targets;
   if (selected_ != kInvalidCell && !reviewPly_) {
     for (const Move& m : game_->legalMoves()) {
-      if (m.from == selected_) targets.push_back(m.to);
+      if (m.from == selected_ && tutorAllows(m.from, m.to)) targets.push_back(m.to);
     }
     std::sort(targets.begin(), targets.end());
     targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
@@ -798,6 +798,12 @@ void Session::refreshSnapshot() {
   refreshHints();
   trackEvents();
   refreshCopyHighlights();
+}
+
+bool Session::tutorAllows(CellId from, CellId to) const {
+  if (!tutorFocus_ || tutorFocus_->from != from) return true;
+  const auto& t = tutorFocus_->targets;
+  return std::find(t.begin(), t.end(), to) != t.end();
 }
 
 void Session::refreshCopyHighlights() {
@@ -813,7 +819,7 @@ void Session::refreshCopyHighlights() {
   if (copies.empty()) return;
   std::vector<CellId> centralPath;
   for (const Move& m : game_->legalMoves()) {
-    if (m.from != selected_) continue;
+    if (m.from != selected_ || !tutorAllows(m.from, m.to)) continue;
     const Piece mover = game_->position().at(m.from);
     if (mover.empty()) continue;
     // The route is traced against the position before the move, exactly as the animation
@@ -1066,7 +1072,7 @@ Result<void> Session::apply(const Action& a) {
   }
   // The computer's turn: its pieces are not the player's to move. Undo is still the
   // player's - it takes back to the player's own last turn (below).
-  if (engineToMove() &&
+  if ((engineToMove() || tutorLock_) &&
       (a.kind == ActionKind::ClickCell || a.kind == ActionKind::Confirm)) {
     return {};
   }
@@ -1135,6 +1141,14 @@ Result<void> Session::apply(const Action& a) {
           !piece.empty() && piece.colorOf() == game_->position().sideToMove();
 
       if (selected_ != kInvalidCell) {
+        // The tutor's focused piece moves only to what it lights (M31.2).
+        if (tutorFocus_ && tutorFocus_->from == selected_ &&
+            !tutorAllows(selected_, a.cell)) {
+          selected_ = kInvalidCell;
+          message_ = "deselected";
+          refreshSnapshot();
+          return {};
+        }
         if (const Move* m = findMove(selected_, a.cell); m != nullptr) {
           auto choices = promotionChoicesFor(selected_, a.cell);
           if (choices.size() > 1 && promotionPreference_.empty()) {
@@ -1336,8 +1350,22 @@ Result<void> Session::startFrom(std::string_view fen) {
   return {};
 }
 
+void Session::restartFromVariantStart() {
+  game_ = std::make_unique<Game>(*variant_);
+  ++bootSerial_;
+  positionReplaced("position set");
+}
+
+void Session::setTutorFocus(std::optional<TutorFocus> focus) {
+  tutorFocus_ = std::move(focus);
+  if (tutorFocus_ && tutorFocus_->from != kInvalidCell) selected_ = tutorFocus_->from;
+  refreshSnapshot();
+}
+
 void Session::positionReplaced(const char* message) {
   undoFloor_ = 0;
+  tutorFocus_.reset();
+  tutorLock_ = false;
   ++presentationEpoch_;
   reviewPly_.reset();
   reviewPos_.reset();

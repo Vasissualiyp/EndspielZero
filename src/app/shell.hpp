@@ -15,6 +15,7 @@
 #include "app/overture.hpp"
 #include "app/session.hpp"
 #include "app/settings.hpp"
+#include "app/tutorial.hpp"
 #include "view/morph.hpp"
 #include "view/trailer_camera.hpp"
 
@@ -227,6 +228,35 @@ class Shell {
     shippedLoader_ = std::move(loader);
   }
   Result<void> startGame(const std::string& variantName);
+
+  // ---- the tutorial (M30 section 2.4-2.6, M31.2) ----------------------------------
+  [[nodiscard]] Tutorial& tutorial() noexcept { return tutorial_; }
+  [[nodiscard]] const Tutorial& tutorial() const noexcept { return tutorial_; }
+  /// A lesson is running (not a card, not the hub).
+  [[nodiscard]] bool tutorialActive() const noexcept {
+    return tutorial_.phase() != TutorPhase::Off;
+  }
+  /// Start lesson `i`. The same variant as the running lesson: the position is replaced in
+  /// place (the board boots); another variant starts a fresh game through the shipped loader
+  /// and the screen moves like any `Welcome -> Game`. Fails, with the loader's or the
+  /// validator's words, when the lesson cannot be played.
+  Result<void> startLevel(std::size_t i);
+  /// After a solved lesson: the next loadable one. The same variant goes in place; another
+  /// one stows the board to the Welcome screen as a card (`cardLevel`); none left ends the
+  /// course at the hub.
+  void nextLevel();
+  /// The lesson again, from its own position, the ladder at rest.
+  void restartLevel();
+  /// Record the lesson as skipped (not done) and go on as `nextLevel`.
+  void skipLevel();
+  /// End the course run: the player's view settings come back, the Welcome hub opens.
+  void leaveTutorial();
+  /// The Welcome screen shows the card of this lesson (a variant change is pending).
+  [[nodiscard]] std::optional<std::size_t> cardLevel() const noexcept { return cardLevel_; }
+  /// A puzzle lesson runs: the result panel is not built for it.
+  [[nodiscard]] bool tutorialSuppressesResult() const noexcept;
+  /// Drive the tutor one frame (game screen only), recording a solved lesson.
+  void advanceTutorial(float dt);
 
   /// Saved games live in a `games` folder beside the settings file.
   [[nodiscard]] std::filesystem::path gamesDir() const;
@@ -520,6 +550,21 @@ class Shell {
 
  private:
   Shell() = default;
+
+  Result<void> startGameWith(const VariantLoader& loader, const std::string& variantName);
+  /// Put the session and the settings back to neutral after a lesson ends.
+  void clearTutorSession();
+  struct TutorSnapshot {
+    bool flatView, geometryView, showAdjacent;
+    float geometryFormed, geometryGhost;
+    bool geometryInvert, shapePieceCylinders, followUpright, vsComputer, computerPlaysWhite;
+    int computerLevel;
+    std::string cameraMode;
+  };
+  Tutorial tutorial_;
+  std::optional<TutorSnapshot> tutorSnapshot_;
+  std::optional<std::size_t> cardLevel_;
+  TutorPhase tutorSeenPhase_{TutorPhase::Off};
 
   /// Start beat `index`: switch to its variant and load its short game into the watch
   /// runner, landing on the game screen. Fails when the variant will not load.

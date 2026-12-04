@@ -283,6 +283,11 @@ struct Settings {
   /// The first-run welcome screen has been seen (M14.1). Persisted, so the sequence plays
   /// once.
   bool seenWelcome{false};
+  /// The tutorial's progress (M30 section 2.5), as comma-separated lesson ids: solved,
+  /// skipped, and the last one started. Ids, not indices, so reordering keeps progress.
+  std::string tutorialDone;
+  std::string tutorialSkipped;
+  std::string tutorialLast;
 
   // ---- audio --------------------------------------------------------------
   // Sound effects are generated in code at startup and played through SDL3 (M18.5);
