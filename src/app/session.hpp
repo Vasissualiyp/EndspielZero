@@ -334,6 +334,10 @@ class Session {
   /// Centred HUD clearance as fractions of the full viewport. Reports a change so the
   /// front end can reframe the actual shape, without changing the render/pick viewport.
   bool setFramingArea(float widthFraction, float heightFraction);
+  /// The fractions `setFramingArea` last took: the part of the window a board is framed on.
+  [[nodiscard]] std::array<float, 2> framingArea() const noexcept {
+    return {stageWidth_, stageHeight_};
+  }
 
   /// Frame the camera on a box of world space, keeping the angle the player is looking
   /// from. The geometry view needs this: the shape is a different size from the flat

@@ -53,6 +53,16 @@ namespace cb::render {
 /// blended glass pass. Plain 3 is the board's own opaque glass, which is untouched.
 inline constexpr float kLabGlassMaterial = 3.5f;
 
+/// Where the panes drawn before a blended layer end (M27 review fix 4). `farToNear` holds the
+/// panes' squared eye distances, farthest first, and `first` is the next pane not yet drawn;
+/// a layer whose nearest instance is `limitSquared` away is drawn over every pane farther than
+/// that, so those panes (one past the last) go first, and a nearer pane waits for the layer.
+[[nodiscard]] inline std::size_t glassRunEnd(std::span<const float> farToNear,
+                                             std::size_t first, float limitSquared) noexcept {
+  while (first < farToNear.size() && farToNear[first] > limitSquared) ++first;
+  return first;
+}
+
 struct Instance {
   float center[3]{};
   float scale[3]{};

@@ -2321,7 +2321,8 @@ void updateShapeSequence(app::Shell& shell, render::ShapeMoveSequence& seq, floa
 }
 
 /// `lab`: a lab game frames its board on more of the screen (`render::labStageArea`,
-/// M24.9); the same framing feeds the pick ray, so clicks stay exact.
+/// M24.9); the same framing feeds the pick ray, so clicks stay exact. A flat board (the 2-D
+/// token view) keeps the HUD's own stage: grown, its first rank ran under the dock (M27).
 bool applyStage(app::Session& session, const render::UiRequest& request,
                 render::BoardRect viewport, bool enabled, bool lab) {
   if (!enabled || request.stageRect[2] <= 0 || request.stageRect[3] <= 0)
@@ -2349,8 +2350,15 @@ void frameBoard(app::Shell& shell) {
   app::Session* session = shell.session();
   if (session == nullptr) return;
   if (labEnabled(shell) && session->flatView()) {
-    session->setOrbitCamera(render::vrPictureCamera(view::boundsOf(session->placements()),
-                                                    session->boardAspect()));
+    // The picture fills the stage the HUD leaves, not the window: a board framed on the whole
+    // height ran its first rank under the dock (M27).
+    const auto stage = session->framingArea();
+    auto picture = render::vrPictureCamera(view::boundsOf(session->placements()),
+                                           session->boardAspect() * stage[0] / stage[1]);
+    const float old = picture.distance;
+    picture.distance /= stage[1];
+    picture.farZ += picture.distance - old;
+    session->setOrbitCamera(picture);
     return;
   }
   // Under a rig form gate (M25.3) the camera still frames the shape the game is in.
@@ -2866,7 +2874,7 @@ int captureFrame(const std::string& variantName, const std::string& path,
         shell->session()->setBoardAspect(frame.width / frame.height);
         if (applyStage(*shell->session(), request, frame,
                        gHudFraming >= 0 ? gHudFraming == 1 : shell->settings().hudFraming,
-                       labGame(*shell, false)))
+                       labGame(*shell, false) && !shell->session()->flatView()))
           frameBoard(*shell);
       }
       // The attract board is the menu's subject and its frame is only the left half. A
@@ -4952,7 +4960,7 @@ int main(int argc, char** argv) {
 #ifdef CB_HAVE_IMGUI
         if (applyStage(*shell->session(), request, boardRect,
                        gHudFraming >= 0 ? gHudFraming == 1 : shell->settings().hudFraming,
-                       labGame(*shell, false)))
+                       labGame(*shell, false) && !shell->session()->flatView()))
           frameBoard(*shell);
 #endif
       }

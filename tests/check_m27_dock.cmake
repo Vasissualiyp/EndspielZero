@@ -27,3 +27,13 @@ message(STATUS "dock halves differ: left ${left}, right ${right}")
 if(left GREATER 1000 OR right GREATER 1000)
   message(FATAL_ERROR "the flat dock differs from the 3-D dock (left ${left}, right ${right})")
 endif()
+# Review round 2, 2: the INITIAL button is drawn on a 2-D board that is off its initial view
+# (the two captures above are both *at* it, so they pass without the drawing). After an AXES
+# change the dock gains an INITIAL slot (x 773..823 at 1600x900); its label has to be there, not
+# an empty plate. Without the button the same box holds only the tail of RESET (peak 76).
+shot(axes --script "axes rank,file")
+ppm_max_luma(axes 775 825 822 842 initialLabel)
+message(STATUS "INITIAL label peak ${initialLabel}")
+if(initialLabel LESS 150)
+  message(FATAL_ERROR "the INITIAL slot is empty on a 2-D board off its initial view (${initialLabel})")
+endif()

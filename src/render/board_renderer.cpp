@@ -3732,11 +3732,13 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
                      [](const GlassDraw& a, const GlassDraw& b) {
                        return a.distanceSquared > b.distanceSquared;
                      });
+    std::vector<float> glassDistances;
+    glassDistances.reserve(glassDraws.size());
+    for (const GlassDraw& g : glassDraws) glassDistances.push_back(g.distanceSquared);
     std::size_t glassNext = 0;
     const auto flushGlass = [&](float limitSquared) {
-      if (glassNext >= glassDraws.size() ||
-          glassDraws[glassNext].distanceSquared <= limitSquared)
-        return;
+      const std::size_t glassEnd = glassRunEnd(glassDistances, glassNext, limitSquared);
+      if (glassEnd == glassNext) return;
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, blendPipeline);
       vkCmdPushConstants(cmd, layout_,
                          VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
@@ -3745,9 +3747,7 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
       vkCmdBindVertexBuffers(cmd, 0, 1, &vertexBuffer_, &zero);
       vkCmdBindVertexBuffers(cmd, 1, 1, &instanceBuffer_[frame], &zero);
       vkCmdBindIndexBuffer(cmd, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
-      for (; glassNext < glassDraws.size() &&
-             glassDraws[glassNext].distanceSquared > limitSquared;
-           ++glassNext) {
+      for (; glassNext < glassEnd; ++glassNext) {
         const GlassDraw& g = glassDraws[glassNext];
         vkCmdDrawIndexed(cmd, g.range.indexCount, 1, g.range.firstIndex,
                          g.range.vertexOffset, g.instance);

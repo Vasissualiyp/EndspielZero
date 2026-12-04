@@ -110,7 +110,7 @@ new pixel tests. Sheets are in `out/m27/` (`sheet-*.png`, 1600 px or wider; the 
 4. **Seam hover.** Found already wired (M23.12 section 1) but nearly invisible: the rails' colour gain saturates
    in the tone curve (a cylinder's rails moved 164 -> 167 of 255). The hovered axis's flat rails are now also
    `kSeamHoverWidth` (2.2x) wider (the existing "seam hover brightens one axis and dims the other" test pinned
-   "colour only"; it now also allows exactly that width on the hovered axis's rails): strips 1.35x and 1.41x as bright; two no-hover captures are byte-equal.
+   "colour only"; it now also allows exactly that width on the hovered axis's rails): strips 1.39x and 1.47x as bright (as `gui-m27-seamhover` prints them: 139% / 147%); two no-hover captures are byte-equal.
    Note `--cinema` captures ignore the pin. `gui-m27-seamhover`.
 5. **Ledger.** M23.11 only says "tabular numerals" (the ledger is already mono). Implemented the fallback: each
    row is `%3zu.  move` (white) / `%3zu.. move` (black), so both moves of a pair start in one column
@@ -201,7 +201,7 @@ Each point of `m27.r1.review.md`, in its order:
    menu, settings and an ADJ torus are identical; the Library (`newgame`) differs, which is the slider fix. Lab on: a standard game is identical; the menu
    (projector lenses are glass) and torus3d (stacked light) differ, as intended. What deliberately changes lab-off, as the Rules ask:
    the ledger's numerals (`%2zu` -> `%3zu`, every game with a move), the dock (INITIAL on 2-D boards, once an AXES/2D change is made), the
-   hovered axis's rail width, the Library slider, and in an ADJ game with a check the copies' check colour (scaled by the copy's own
+   hovered axis's rail width, the Library slider, the piece designer's REACH words (`t.bone` in every theme, so the lab-off designer screen changes too), and in an ADJ game with a check the copies' check colour (scaled by the copy's own
    strength) and their own effect records. No other lab-off frame in that set changed.
 7. **Minor.** `test_check_ripple.cpp` now compares a copy cell's distance with the central board's real adjacency distance
    (`view::cellDistances`, which is what `Session::distancesFrom` returns), including the farthest cell of the board's edge column and the
@@ -210,3 +210,50 @@ Each point of `m27.r1.review.md`, in its order:
 
 Gates: `precommit: OK`; `[render],[app],[view]` 889 cases / 21200745 assertions; `ctest -L gui` serially 72/72 passed (70 + the two new tests).
 New tests: `gui-m27-dock`, `gui-m27-designer`; changed: `gui-m27-stacked`, `test_check_ripple.cpp`.
+
+### 2026-12-04 - review fixes (round 2)
+
+Each point of `m27.r2.review.md`, in its order (the commit's subject said "M26 section 27"; it is M27, a fact the log
+keeps):
+
+1. **2-D lab games and the dock (fixed), audit redone (done).** Reproduced first (`out/m27/fix2/flat4.png`, `flat15.png`
+   before the change): in the lab a 2-D board ran under the dock. Two causes, both in the flat lab framing: `applyStage`
+   grew the HUD's stage by `kLabStageGrow` (1.35x) for every lab game, and `frameBoard`'s flat-lab branch called
+   `render::vrPictureCamera`, which frames the board on 85% of the *window's* height and ignores the stage altogether, so
+   rank 1 sat at y 740-830 of 900 with the dock at 783-853. Now a flat board in the lab keeps the HUD's own stage
+   (`applyStage(..., lab && !flatView)`) and the picture camera is framed on that stage (`Session::framingArea`, new; aspect
+   and distance as `Session::framedCamera` does). The board is smaller (rank 1 at y 677-745) and the dock and the file
+   letters are clear of it, at 4 s (the dock's plate is an opaque rectangle mid-deploy, but nothing is under it) and
+   settled. The implant dock record was not the culprit: the opaque plate only looked like a cut because the board was under
+   it. New test `gui-m27-labflat` (1600x900, manifold, lab, `--flat`, `--deploy-t` 4 and 15): the four c1-f1 token centres
+   have luma >= 120 at both ages, the box over the dock's rows is dark when settled, and the implant layer leaves the middle
+   ranks alone (lab on vs `--implant 0`); it failed before the fix (the tokens were cut and the dock rows were not dark).
+   Note: on vs off over the pieces differs by ~2 levels on the piece outlines between any two runs (shimmer), so that
+   comparison uses the empty middle ranks only.
+   - **Audit.** Settled lab games with their HUD, taken at `--deploy-t 15`, 1600x900, both themes, console theme with the lab
+     on: `out/m27/sheet-fix2-games-manifold.png` (3-D standard, 2-D standard, cube5, hyper4, ADJ torus, cylinder `--flat`),
+     `sheet-fix2-games-console-lab.png` (the same, then the lab menu in the console theme), `sheet-fix2-screens.png` (console
+     Settings and Library with the lab on, manifold menu and Settings). Seen: the 3-D standard board with its robot and
+     slab, cube5's five slabs on the rack, hyper4 as hologram tiles on the lucid floor (VR; boards readable), ADJ copies
+     with their seam colours, and a 2-D board clear of the dock in both themes; the dock fits one line. The Library's rack
+     slabs behind the description text and the Settings rows over the lamp are the see-through panels by design, listed in
+     round 1. No new defect found in these. (The 5D and T6 VR lab games were audited in round 1 at 14 s.)
+2. **INITIAL drawing test (fixed).** `gui-m27-dock` now also captures `standard --script "axes rank,file"` (a 2-D board off its
+   initial view) and requires the INITIAL label's slot (x 773-822, y 825-842) to hold bright text (peak 187; without the
+   button the same box peaks at 76).
+3. **`sheet-seam-3.png` (re-taken).** It is now `cylinder --flat` on this build: one-line dock `UNDO RESET | 2D ADJ SHAPE | MENU`.
+4. **Glass interleaving (tested at the rule).** A pixel test would need a scene where a lens is on each side of a beam and an
+   old-order baseline; the bench lens is not visible from the cameras I tried (`gB-*.png`: the clear-vs-hide diff was 0), so I
+   pulled the rule out as `render::glassRunEnd` (pure, `board_renderer.hpp`; `flushGlass` calls it) and test it in
+   `test_glass_order.cpp`: panes farther than a layer's nearest instance go under it, nearer ones over it, the final flush
+   takes the rest. `gui-m27-glass` is unchanged.
+5. **Minor.** The lab-off change list above now names the designer's REACH words; the "1.35x / 1.41x" figures are corrected to
+   the test's 139% / 147%. Performance (standard lab on 1.08x): I did not re-measure; the reviewer's alternating glass 0/1 bench
+   put glass within noise, and the flat-lab framing change above does not touch the 3-D game; one more sample set belongs
+   to the next perf-sensitive slice.
+
+What changes lab-off in this round: nothing (the stage change is under `lab`; `framingArea` is a getter; the dock test and the
+audit are captures). Lab on: a 2-D (flat) game frames its board smaller, on the HUD's stage.
+
+Gates: `precommit: OK`; `[render],[app],[view]` 890 cases / 21200751 assertions; `ctest -L gui` serially 73/73 passed (72 + `gui-m27-labflat`).
+New tests: `gui-m27-labflat`, `test_glass_order.cpp`; changed: `gui-m27-dock` (INITIAL slot). `gui-m27-labflat` takes ~290 s (four lab captures), so its timeout is 600.
