@@ -2834,6 +2834,13 @@ int captureFrame(const std::string& variantName, const std::string& path,
   struct VisualSample {
     double seconds;
   };
+  // M28b (review round 1): how much of a captured frame is the renderer and how much the
+  // readback - a staging copy and a host read of the whole image - so `--bench-frame`
+  // can say which of the two a number is made of. The readback is a capture cost a
+  // player never pays; it was 14-20 ms of a 20 ms "frame" at 720p before the staging
+  // memory was host-cached, and it still swamps a piece set's cost.
+  double benchRenderMs = 0.0, benchReadbackMs = 0.0;
+  int benchPhaseFrames = 0;
   const auto renderFrame = [&](float dt, VisualSample sample = {0},
                                const render::ShapeMoveSequence* playSeq =
                                    nullptr) -> std::optional<render::Image> {
@@ -3076,13 +3083,19 @@ int captureFrame(const std::string& variantName, const std::string& path,
     applyPost(*renderer, shell->settings());
     // The interface pass is always recorded now: in cinema it holds only the grade and
     // vignette, and outside cinema it is exactly the frame it always was.
+    const auto renderAt = std::chrono::steady_clock::now();
     if (auto ok =
             renderer->render(*target, instances, camera, drawUi, drawBackground, frame);
         !ok.has_value()) {
       std::fprintf(stderr, "%s\n", ok.error().format().c_str());
       return std::nullopt;
     }
+    const auto readAt = std::chrono::steady_clock::now();
     auto pixels = target->readPixels();
+    const auto doneAt = std::chrono::steady_clock::now();
+    benchRenderMs += std::chrono::duration<double, std::milli>(readAt - renderAt).count();
+    benchReadbackMs += std::chrono::duration<double, std::milli>(doneAt - readAt).count();
+    ++benchPhaseFrames;
     if (!pixels.has_value()) {
       std::fprintf(stderr, "%s\n", pixels.error().format().c_str());
       return std::nullopt;
@@ -3335,6 +3348,14 @@ int captureFrame(const std::string& variantName, const std::string& path,
     std::printf("frame time: %.3f ms  (%.1f fps)  over %d frames  on %s, lod %s\n", ms,
                 1000.0 / ms, benchFrames, ctx->deviceName().c_str(),
                 std::string(render::lodProfileName(renderer->lodProfile())).c_str());
+    // And how it divides between the renderer (recording plus the GPU wait: what a
+    // player's frame is made of) and the capture's readback (what a player never pays);
+    // the thrown-away settling frames before the loop are in these means too.
+    if (benchPhaseFrames > 0) {
+      std::printf(
+          "  of which the renderer %.3f ms and the capture readback %.3f ms a frame\n",
+          benchRenderMs / benchPhaseFrames, benchReadbackMs / benchPhaseFrames);
+    }
     return 0;
   }
 

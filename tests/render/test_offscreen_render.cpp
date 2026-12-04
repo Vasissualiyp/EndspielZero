@@ -158,6 +158,76 @@ ImVec2 standardDockButtonCentre(std::size_t index) {
 
 }  // namespace
 
+TEST_CASE("a readback staging buffer prefers host-cached memory (M28b)", "[render]") {
+  // Review round 1 of M28b: the capture's readback read 3.7 MB out of the first
+  // host-visible type, which on NVIDIA is write-combined and uncached, at 14-20 ms a
+  // frame - a swing that was taken for a piece-set cost. The chooser takes the first type
+  // that has the required bits and the preferred ones, else the first with the required.
+  // The layout below is the RTX 3090's: two device-local types, an uncached host type
+  // (3) before the cached one (4), and the 246 MB host-visible device-local window (5).
+  VkPhysicalDeviceMemoryProperties mem{};
+  mem.memoryTypeCount = 6;
+  mem.memoryTypes[0].propertyFlags = 0;
+  mem.memoryTypes[1].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+  mem.memoryTypes[2].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+  mem.memoryTypes[3].propertyFlags =
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+  mem.memoryTypes[4].propertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                                     VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+  mem.memoryTypes[5].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+                                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+  const VkMemoryPropertyFlags host =
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+  const std::uint32_t all = 0x3Fu;
+  // The readback's request: host-visible and coherent, cached if it can be.
+  CHECK(render::chooseMemoryType(mem, all, host, VK_MEMORY_PROPERTY_HOST_CACHED_BIT) ==
+        4u);
+  // With no preference the first fit stands, as every other allocation had it.
+  CHECK(render::chooseMemoryType(mem, all, host) == 3u);
+  // A buffer the device will not put in type 4 still gets a host type.
+  CHECK(render::chooseMemoryType(mem, all & ~(1u << 4), host,
+                                 VK_MEMORY_PROPERTY_HOST_CACHED_BIT) == 3u);
+  // The preference never overrides a requirement: a device-local host-visible buffer is
+  // type 5 whether or not a cached type exists.
+  CHECK(render::chooseMemoryType(mem, all, host | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                 VK_MEMORY_PROPERTY_HOST_CACHED_BIT) == 5u);
+  // Nothing fits: no answer, not a wrong one.
+  CHECK_FALSE(render::chooseMemoryType(mem, all, VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT)
+                  .has_value());
+  CHECK_FALSE(render::chooseMemoryType(mem, 0u, host).has_value());
+  // A device with one host type (lavapipe's shape) keeps it under either call.
+  VkPhysicalDeviceMemoryProperties one{};
+  one.memoryTypeCount = 1;
+  one.memoryTypes[0].propertyFlags = host | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+  CHECK(render::chooseMemoryType(one, 1u, host, VK_MEMORY_PROPERTY_HOST_CACHED_BIT) ==
+        0u);
+  CHECK(render::chooseMemoryType(one, 1u, host) == 0u);
+}
+
+TEST_CASE("the device's readback memory is host-cached when it offers such a type",
+          "[render][gpu]") {
+  auto ctx = render::VulkanContext::create();
+  REQUIRE(ctx.has_value());
+  VkPhysicalDeviceMemoryProperties mem{};
+  vkGetPhysicalDeviceMemoryProperties(ctx->physicalDevice(), &mem);
+  const VkMemoryPropertyFlags host =
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+  bool anyCached = false;
+  for (std::uint32_t i = 0; i < mem.memoryTypeCount; ++i) {
+    const auto f = mem.memoryTypes[i].propertyFlags;
+    anyCached = anyCached || ((f & (host | VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) ==
+                              (host | VK_MEMORY_PROPERTY_HOST_CACHED_BIT));
+  }
+  const std::uint32_t all = (1u << mem.memoryTypeCount) - 1u;
+  const auto chosen = ctx->findMemoryType(all, host, VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+  REQUIRE(chosen.has_value());
+  const auto flags = mem.memoryTypes[*chosen].propertyFlags;
+  CHECK((flags & host) == host);
+  CHECK(((flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != 0) == anyCached);
+}
+
 TEST_CASE("a Vulkan device is available and validation is on", "[render][gpu]") {
   if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
   REQUIRE_FALSE(gpu().ctx.deviceName().empty());

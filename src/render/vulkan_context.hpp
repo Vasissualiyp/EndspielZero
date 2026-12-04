@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -80,8 +81,14 @@ class VulkanContext {
   /// A deliberately thin wrapper rather than a full sub-allocator: this renderer makes
   /// a handful of allocations, not thousands. It exists so that swapping in VMA later
   /// is a change in one place - see the M4 status note in docs/plan/M4-renderer.md.
-  [[nodiscard]] Result<std::uint32_t> findMemoryType(std::uint32_t typeBits,
-                                                     VkMemoryPropertyFlags props) const;
+  ///
+  /// `preferred` (M28b): among the types that carry every bit of `props`, the first that
+  /// also carries every bit of `preferred` wins; when none does, the first with `props`
+  /// alone. A readback staging buffer asks for HOST_CACHED this way: it is read back
+  /// byte for byte by the CPU, and the first host-visible type is not always cached.
+  [[nodiscard]] Result<std::uint32_t> findMemoryType(
+      std::uint32_t typeBits, VkMemoryPropertyFlags props,
+      VkMemoryPropertyFlags preferred = 0) const;
 
  private:
   VkInstance instance_{VK_NULL_HANDLE};
@@ -97,5 +104,12 @@ class VulkanContext {
 
 /// Turn a VkResult into a message worth reading.
 std::string describe(VkResult r);
+
+/// The memory type `VulkanContext::findMemoryType` chooses, as a pure function of the
+/// device's table (M28b): the first type in `typeBits` carrying every bit of `required`
+/// and every bit of `preferred`, else the first carrying `required` alone, else nothing.
+[[nodiscard]] std::optional<std::uint32_t> chooseMemoryType(
+    const VkPhysicalDeviceMemoryProperties& mem, std::uint32_t typeBits,
+    VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred = 0) noexcept;
 
 }  // namespace cb::render

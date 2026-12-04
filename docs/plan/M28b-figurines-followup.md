@@ -153,6 +153,9 @@ is known to be the GPU's and not lavapipe's).
   at game distance (`out/m28b/v2-small/`, `--distance 6.25 --zoom 4`, the pieces about 64 px
   tall at level 1) the knight keeps the ears and the mane and reads as a knight in all five
   views, which is the review's "confirm it at game distance" for M28 round 1 point 3.
+  *(Corrected in review round 1: those `v2-small` captures were made on the RTX 3090,
+  where `auto` is the GPU profile and a 64 px piece is level 0, so they showed the full
+  model; the level-1 evidence is `out/m28b/v3-small/`, shot with `--lod software`.)*
 - **Bishop — kept the lens, and why.** The format is additive: a body is a lathe plus
   extruded (optionally lofted) elements, placed by a symmetry; there is no subtractive
   element and `round` scales a cross-section symmetrically about the element's mid-plane.
@@ -218,3 +221,188 @@ OK`; `[render],[app],[view]` → 904 cases, 21 694 390 assertions, all passed; `
 → 30 cases, 495 197 assertions, all passed; `ctest -L gui` → 65/65 passed (855 s;
 `gui-figurines` includes the three `--lod` frames and the designer capture).
 `tools/figurines.py --check` reports the eight files current.
+
+### 2026-12-04 — review fixes (round 1; Claude Fable, branch `m28-figurines`, worktree `EndspielZero-var`)
+
+The reviewer's eight points (`m28b.r1.review.md`), in their order. The knight changed
+(generator, `wedge.toml`, the designer fixture); the other seven model files are
+byte-identical to 57da3bc. Every build, test and lavapipe capture through `g-var.sh`,
+every GPU capture and measurement through `g-gpu.sh`.
+
+1. **The knight's anatomy had no test - fixed, test first.** `tests/render/test_figurines.cpp`
+   "the knight is a horse: two ears, a raked mane, an eye and a nostril a side (M28b)" reads
+   the parts off the loaded `wedge` body's own data: the head is the largest element and
+   sits on the mid-plane; exactly one element off the mid-plane reaches the piece's top
+   (the ear leaf, which the mirror places on both sides); five to seven mid-plane elements
+   behind the axis are the mane, each rooted in the head by exactly one edge (point in
+   polygon), narrower than the head, tapering (the far 40 % of the strand narrower than
+   half its root), raked more than 60° off the crest's outward normal measured from where
+   it leaves the neck, with the tip below the root; two small `round` 1000 balls off the
+   mid-plane at different heights in front of the axis are the eye and the nostril. The two
+   ears are read off the assembled mesh: looking along the head (`silhouette` now takes the
+   axis to look along), every raster row above the head's top shows two separate runs with
+   the mid-plane column clear between them, at least three rows. Red on the M28
+   `wedge.toml` (the `REQUIRE` on ten or more elements), red on the committed v2 knight (12
+   failed assertions: every strand's rake, 26° off the normal, and three tapers), green on
+   the v3 below.
+2. **The GPU performance judgement - the reviewer was right, and the cause was not the
+   renderer at all.** The t6 and klein rows were +27–30 % with 0.1–0.9 ms of spread, and
+   "inside the noise" was wrong. Instrumenting the capture frame on the RTX 3090 (release
+   build, 720p, 60 frames) separated it: the renderer - `BoardRenderer::render`, recording
+   plus the GPU wait - is 1.8–2.1 ms in every case, figurines on or off (t6 1.96 / 2.07,
+   standard 1.84 / 1.77, klein 1.86 / 1.82); the readback's host copy out of the staging
+   buffer is 13.7–19.9 ms and **bimodal per process**: in the instrumented pair t6 was 19.0 ms
+   *without* figurines and 13.7 ms *with*, the reverse of the table's, and klein 19.7 / 19.9.
+   The cause: `OffscreenTarget::readPixels` asked `findMemoryType` for
+   `HOST_VISIBLE | HOST_COHERENT` and took the first match, which on this driver is type 3
+   (uncached, write-combined system memory); type 4, the same with `HOST_CACHED`, comes
+   after it. A CPU read of 3.7 MB of write-combined memory costs 14–20 ms depending on
+   where the driver placed that process's allocation, and three runs of one case tend to
+   land the same way, which is what made a placement look like a reproducible per-variant
+   cost. Fix, test first: `render::chooseMemoryType(mem, typeBits, required, preferred)`
+   (pure; `vulkan_context.*`) and `VulkanContext::findMemoryType(typeBits, props,
+   preferred = 0)` - the first type with the required bits *and* the preferred, else the
+   first with the required - and `readPixels` prefers `HOST_CACHED`. Tests:
+   `test_offscreen_render.cpp` "a readback staging buffer prefers host-cached memory (M28b)"
+   (the 3090's six-type table: the readback gets type 4, no preference still gets 3, a
+   buffer barred from 4 gets 3, a device-local requirement still gets 5, nothing fitting is
+   no answer, lavapipe's one type is chosen either way) and "the device's readback memory is
+   host-cached when it offers such a type" (`[gpu]`, against the real device table).
+   `--bench-frame` now prints the renderer/readback split under its frame line, and
+   `AGENTS.md` has the gotcha. No pixel changes: the same bytes are copied from a cached
+   page (the identity captures under 7 and `ctest gui-figurines` say so).
+   Re-measured with both fixes (release build, RTX 3090, 1280×720, 60 frames, median of
+   three runs, ms per captured frame, "old primitives / figurines";
+   `out/m28b/perf-release-fix1-{auto,software,gpu,full}.txt`; `auto` = `gpu` on this card
+   now, measured last with the machine idle - a first `auto` pass taken while precommit's
+   unit tests ran was 1.3–2 ms slower for *both* piece sets and was discarded):
+
+   | Case | auto | software | gpu | full |
+   |---|---|---|---|---|
+   | standard, lab off | 4.2 / 4.1 | 4.0 / 4.1 | 4.0 / 4.3 | 4.0 / 4.1 |
+   | hyper4, lab off | 4.1 / 4.3 | 4.0 / 4.0 | 4.0 / 3.9 | 4.1 / 4.1 |
+   | t6, lab off | 5.3 / 5.3 | 5.4 / 5.2 | 5.1 / 5.6 | 5.3 / 5.5 |
+   | klein 8×14, lab off | 4.1 / 4.3 | 4.0 / 4.0 | 4.1 / 4.2 | 3.9 / 4.4 |
+   | torus, ADJ on | 4.5 / 5.7 | 4.6 / 4.6 | 4.5 / 5.5 | 4.6 / 5.6 |
+   | lab game, standard | 5.2 / 5.0 | 5.1 / 4.9 | 4.9 / 5.2 | 5.0 / 5.1 |
+   | lab game, hyper4 | 4.1 / 4.3 | 4.2 / 4.3 | 4.1 / 4.2 | 4.1 / 4.2 |
+
+   Of a 4 ms captured frame the renderer is 1.3–1.6 ms and the readback 2.3–2.6 ms
+   (`--bench-frame`'s new second line: standard 1.29 / 1.26, t6 1.54 / 1.56, torus ADJ
+   1.44 / 1.55, old / figurines). The t6 and klein gaps are gone at every profile
+   (t6 5.3 / 5.3, klein 4.1 / 4.3); on the six single-board cases the figurines are within
+   0.0–0.3 ms of the old primitives, inside the run-to-run spread, at the software profile
+   and at full detail alike. **The one measurable cost is the tiled torus at the GPU
+   profile:** 288 pieces (32 on the board and on eight copies) at level 0 are +1.0–1.2 ms a
+   frame (4.5 → 5.6, +25 % of the captured frame; of the renderer's 1.5 ms, most of it), and
+   the software profile, which puts the copies at levels 2–3, removes it (4.6 / 4.6).
+   Judgement, revised: on a discrete GPU the flat games meet the 5 % the M28 spec asked
+   (the difference is below what this bench can resolve); the GPU profile keeps the full
+   model to 24 px and that is free everywhere except the tiled view, where it costs one
+   millisecond at 1280×720. Left as it is and recorded: a frame at 220 fps is not where a
+   millisecond is spent, and `--lod software` is the one-flag A/B if a 4K tiled view
+   should ever show it; the right fix, if one is wanted, is a coarser level for the
+   *copies* (they are blended holograms, never close), not a lower threshold for the board.
+   The sentence in the first entry attributing the t6/klein gap to "something per piece
+   on the CPU side of a glued board's frame" is withdrawn: there was no such cost.
+   **Found on the way, and worse:** the re-measurement's lines read `on NVIDIA GeForce RTX
+   3090, lod software` with no `--lod` given. `BoardRenderer::create` decides `deviceLod_`
+   and returns the renderer by value; the hand-written move operator did not swap
+   `deviceLod_` (nor `lodPin_`, `options_`, `customSlot_`, `bodiesSig_`, `figurines_`,
+   `useFigurines_`, `lodKeys_`), so every renderer started on the member's default,
+   `Software`, and the first entry's "`auto` is what the device chose (= `gpu` on this
+   card)" was never true: the `auto` column of the first table *is* the software profile.
+   The device test passed on lavapipe because a CPU device maps to `Software` as well.
+   Fixed: the move swaps every member; the member's default is now `Full`, a value
+   `lodProfileFor` never returns, so a lost answer fails the device test on lavapipe too;
+   the test also moves the renderer once more and requires the pin and the device's
+   profile to survive. On the RTX 3090 the test and `--bench-frame` now say `lod gpu`.
+   The `--lod gpu` / `software` / `full` columns were pinned and stand; `auto` was
+   re-measured after the fix.
+3. **The mane still read as spines - fixed (v3).** `tools/figurines.py: knight()`: each
+   strand now lies along the neck - the tip 0.9 of its length down the crest for 0.32 out of
+   it (70° off the normal; v2 was 37°), length 0.09 so it overlaps the root of the next, the
+   side points drawn in so the strand is a thin raked tooth, and neighbouring strands
+   alternate 0.10 / 0.086 thick so no two flat caps share a plane where one overlaps the
+   next (the coplanar test would otherwise catch the overlap). `out/m28b/v3/knight-rows-v2-v3.png`
+   (4 440 px, v2 over v3, all five views at 2x): v3's strands overlap into one serrated edge
+   of hair from the front, the back and the oblique, and a ridge from the side and above;
+   v2's stand apart as cones. Budget: 4 706 / 1 898 / 626 / 398 triangles at the four levels.
+4. **Sheets.** `out/m28b/before/` (four sheets, 2 220 px, GPU) is the M28 state, shot by this
+   binary with 57da3bc's `wedge.toml` swapped into `assets/pieces` for the run and restored
+   after (`out/m28b/sheets-fix1.sh before`; `tools/figurines.py --check` confirms the
+   restore) - the other seven files have not changed since 57da3bc, so the swap is the whole
+   difference. The final set is `out/m28b/v3/sheet-{white,black}-{console,manifold}.png`
+   (2 220 px, eight pieces, five views) and the game-distance set
+   `out/m28b/v3-small/sheet-{white,black}-{console,manifold}.png` (`--distance 6.25 --zoom 4
+   --lod software`, so the level-1 mesh is what is judged: the knight keeps the ears and the
+   mane ridge, the six tell apart in all five views, both themes, both colours), plus the
+   knight comparison above. Looked at, all of them.
+5. **The designer.** `out/m28b/designer-body-tall.png` (1280×2000, GPU) and
+   `check_figurines.cmake` step 4 now captures both the 720-px and the 2000-px window under
+   the validation layers. In the tall capture step 2 shows `smooth shading` ticked and `box
+   height` 880, step 3 shows element 1 of ten with radius 0, height 455, sideways 0,
+   thickness 295, `rounded` 500 and "the body closes; this shape can be built" - every M28
+   field carried in. The "clipped" outline at the canvas's bottom-left is the profile's foot
+   running along y = 0 (the board) from the axis, which is where a profile starts, not a
+   clip. Test (app level, `tests/unit/app/test_editor.cpp`): "a figurine opened in the editor
+   keeps every field through an edit, a save and a reload (M28b)" opens the fixture, reads
+   the knight's body, rounds the ear by 100 the way the slider would, `setPieceBody`,
+   `saveFile`, `openFile` again, and requires the reloaded body to equal the edit and, with
+   the one edit undone, to equal the original field for field (and `loadVariantFile` to
+   agree). The designer's own path is `commitDesign`, which writes `designModel_` whole
+   through the same `setPieceBody`.
+6. **The level-1 claim - corrected.** The `v2-small` sheets were GPU captures at level 0;
+   the earlier paragraph now says so, and `v3-small` is shot with `--lod software`.
+7. **Lab-off identity, before and after this commit.** The pre-M28 captures in
+   `out/m28/before/noPieces/` (1920×1080, `standard --lab 0`, which M28's round 1 showed
+   byte-identical to the M28 binary's, i.e. 57da3bc's) re-shot by the 4495e0c binary and by
+   this one (`out/m28b/ident/capture.sh`, lavapipe; `out/m28b/ident/{4495e0c,fix1}/`):
+
+   | Capture (`standard --lab 0`, 1920×1080) | pre-M28 = 57da3bc | 4495e0c | this tree |
+   |---|---|---|---|
+   | `--screen menu` | `f4592e41…79a23d` | same | same |
+   | `--screen welcome` | `826cde71…14ccb7b` | same | same |
+   | `--screen quit` | `ffb7ffcb…823a60b` | same | same |
+   | `--flat` | `ec320f8c…3bb7c58` | same | same |
+   | `--theme manifold --screen menu` | `1d4269c7…7860bf66` | same | same |
+   | `--screen settings --figurines 0` | `3b1a3412…a05ed3` | - | same |
+   | `--screen info --figurines 0` | `3a3c9bb8…baa919` | - | same |
+   | `--screen settings` (draws pieces) | as above | `6e1f9708…` | `853ecee2…` (the knight) |
+   | `--screen info` (draws pieces) | as above | `210d95b6…` | `c3d15a74…` (the knight) |
+
+   Every frame that draws no piece is byte-identical across all three; the readback
+   memory change moved no pixel. The two screens that draw the 3-D board behind the panel
+   differ only between the two knights, as they should.
+8. **Integrated and virtual GPUs** on the GPU profile unmeasured: a row in the roadmap's
+   cross-cutting risk register (`docs/plan/00-roadmap.md`) now names it with the
+   mitigation (the software profile is one `--lod` away; measure on an integrated GPU before
+   M16 and move it if a frame shows it).
+
+**Sheets looked at** (all GPU, 2 220 px unless said): `out/m28b/before/sheet-{white,black}-
+{console,manifold}.png`, `v3/sheet-{white,black}-{console,manifold}.png`,
+`v3/knight-rows-v2-v3.png` (4 440 px), `v3-small/sheet-{white,black}-{console,manifold}.png`,
+`designer-body-tall.png` (1280×2000). The knight test and the GPU re-measurement were
+run on the RTX 3090 as well as on lavapipe (`g-gpu.sh ./build/dev/tests/endspielzero_tests`).
+
+**Deviations.** None of the header-only kind. The release build stays a measurement
+aid outside the gates. `tools/figurine_sheet.py` is unchanged: the "before" set is the
+current binary with the M28 knight file swapped in, since the figurines are read from the
+repository's `assets/pieces` and `--variants-dir` names the player's own directory only.
+
+**Gates (this run, through `g-var.sh`, serially):** `tools/precommit.sh` → `precommit:
+OK`; `tools/test.sh --build render app view` → 908 cases, 21 694 517 assertions, all
+passed; `[figurines]` → 31 cases, 495 276 assertions, all passed (also on the RTX 3090);
+`ctest -L gui` → 65/65 passed (845 s; `gui-figurines` now includes the tall designer
+capture). `tools/figurines.py --check` reports the eight files current.
+
+*Re-check (same day, second Fable run, no code change):* the runner's own precommit
+re-check of this tree stopped with `Terminated` one second into the property tests. It
+was not the tree: another agent's session in the main checkout ran `pkill -x ctest`
+before starting its own GUI suite, and that killed the runner's `ctest -L property` in
+this worktree (the orphaned property binary ran on to completion). Every source file
+predates the gate runs above; only this Status changed after them. Re-run serially
+through `g-var.sh` with nothing else of this worktree's running: `tools/precommit.sh` →
+`precommit: OK` (property 414 s); `tools/test.sh --build render app view` → 908 cases,
+21 694 517 assertions, all passed; `ctest -L gui` → 65/65 passed (813 s), started only after the other agent's GUI suite
+had exited.

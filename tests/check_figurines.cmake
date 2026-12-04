@@ -64,12 +64,18 @@ if(lodSoftware STREQUAL lodFull)
 endif()
 
 # 4. M28b: the designer's BODY tab with a figurine open (the fixture variant carries the
-#    shipped knight's body inline), under the validation layers.
-execute_process(COMMAND "${GUI}" figurine_body --variants-dir tests/data/variants --lab 0
-                        --screen body --piece knight --width 1280 --height 720
-                        --shot "${OUT_DIR}/figurines-designer.ppm"
-                WORKING_DIRECTORY "${WORKDIR}" RESULT_VARIABLE rc
-                OUTPUT_QUIET ERROR_VARIABLE err)
-if(NOT rc EQUAL 0)
-  message(FATAL_ERROR "designer capture with a figurine body failed: ${err}")
-endif()
+#    shipped knight's body inline), under the validation layers: the game-sized window,
+#    and a tall one (review round 1) in which the element step - `rounded`, `smooth
+#    shading`, the 880 box height - is in frame rather than below the pane's fold.
+foreach(shape "720;" "2000;-tall")
+  list(GET shape 0 height)
+  list(GET shape 1 suffix)
+  execute_process(COMMAND "${GUI}" figurine_body --variants-dir tests/data/variants --lab 0
+                          --screen body --piece knight --width 1280 --height ${height}
+                          --shot "${OUT_DIR}/figurines-designer${suffix}.ppm"
+                  WORKING_DIRECTORY "${WORKDIR}" RESULT_VARIABLE rc
+                  OUTPUT_QUIET ERROR_VARIABLE err)
+  if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "designer capture (${height} px) with a figurine body failed: ${err}")
+  endif()
+endforeach()

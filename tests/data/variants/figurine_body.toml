@@ -58,45 +58,45 @@ shape = "wedge"
   round = 400
 
   [[piece.body.element]]
-  outline = [[-19, 462], [-55, 416], [-126, 451], [-149, 463], [-98, 486]]
+  outline = [[-19, 462], [-55, 416], [-124, 411], [-147, 409], [-87, 471]]
   radius = 0
   height = 455
   thickness = 114
   round = 500
 
   [[piece.body.element]]
-  outline = [[-53, 418], [-78, 365], [-155, 383], [-180, 389], [-136, 424]]
+  outline = [[-53, 418], [-78, 365], [-144, 345], [-166, 337], [-121, 411]]
+  radius = 0
+  height = 455
+  thickness = 98
+  round = 500
+
+  [[piece.body.element]]
+  outline = [[-84, 353], [-109, 300], [-174, 279], [-196, 271], [-152, 346]]
   radius = 0
   height = 455
   thickness = 114
   round = 500
 
   [[piece.body.element]]
-  outline = [[-84, 353], [-109, 300], [-185, 317], [-211, 323], [-166, 358]]
+  outline = [[-115, 286], [-135, 230], [-198, 205], [-219, 195], [-182, 273]]
+  radius = 0
+  height = 455
+  thickness = 98
+  round = 500
+
+  [[piece.body.element]]
+  outline = [[-140, 213], [-155, 156], [-215, 124], [-235, 112], [-206, 193]]
   radius = 0
   height = 455
   thickness = 114
   round = 500
 
   [[piece.body.element]]
-  outline = [[-115, 286], [-135, 230], [-213, 241], [-238, 246], [-197, 284]]
+  outline = [[-159, 137], [-169, 79], [-227, 42], [-246, 28], [-223, 112]]
   radius = 0
   height = 455
-  thickness = 114
-  round = 500
-
-  [[piece.body.element]]
-  outline = [[-140, 213], [-155, 156], [-233, 159], [-259, 161], [-222, 203]]
-  radius = 0
-  height = 455
-  thickness = 114
-  round = 500
-
-  [[piece.body.element]]
-  outline = [[-159, 137], [-169, 79], [-248, 75], [-274, 75], [-240, 120]]
-  radius = 0
-  height = 455
-  thickness = 114
+  thickness = 98
   round = 500
 
   [[piece.body.element]]

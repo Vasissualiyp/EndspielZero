@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <numbers>
 #include <numeric>
 #include <string>
 #include <unordered_map>
@@ -263,9 +264,11 @@ bool coplanarOverlap(const Welded& w) {
 }
 
 /// The front-view silhouette (looking along +y: x across, z up), normalised to height,
-/// as a bitmap. 1.2 heights wide so the pawn's foot fits.
+/// as a bitmap. 1.2 heights wide so the pawn's foot fits. `across` = 1 looks along +x
+/// instead (y across), the view in which a mirrored pair stands apart.
 constexpr int kRasterDefault = 96;
-std::vector<bool> silhouette(const ModelMesh& m, int kRaster = kRasterDefault) {
+std::vector<bool> silhouette(const ModelMesh& m, int kRaster = kRasterDefault,
+                             std::size_t across = 0) {
   std::vector<bool> mask(static_cast<std::size_t>(kRaster * kRaster), false);
   const float h = std::max(1e-3f, m.height);
   const float side = static_cast<float>(kRaster);
@@ -275,7 +278,7 @@ std::vector<bool> silhouette(const ModelMesh& m, int kRaster = kRasterDefault) {
     std::array<std::array<float, 2>, 3> p{};
     for (int k = 0; k < 3; ++k) {
       const auto& v = m.vertices[m.indices[t + static_cast<std::size_t>(k)]];
-      p[static_cast<std::size_t>(k)] = {px(v.pos[0]), py(v.pos[2])};
+      p[static_cast<std::size_t>(k)] = {px(v.pos[across]), py(v.pos[2])};
     }
     const int x0 = std::max(0, static_cast<int>(std::floor(std::min({p[0][0], p[1][0], p[2][0]}))));
     const int x1 = std::min(kRaster - 1, static_cast<int>(std::ceil(std::max({p[0][0], p[1][0], p[2][0]}))));
@@ -493,6 +496,198 @@ TEST_CASE("a smooth lathe is smooth round the axis at any segment count",
     }
     CHECK(creased > 0);
   }
+}
+
+TEST_CASE(
+    "the knight is a horse: two ears, a raked mane, an eye and a nostril a side (M28b)",
+    "[render][figurines]") {
+  // Review round 1 of M28b: the anatomy the generator adds is pinned here, or a later
+  // regeneration drops an ear and nothing goes red. The parts are read off the model's
+  // own data - which element is the head, an ear, a strand, a dot - and the two ears off
+  // the assembled mesh's silhouette, seen from the side the mirror pair stands apart in.
+  const auto all = shipped();
+  const assets::PieceModel& body = named(all, "wedge").body;
+  REQUIRE(body.symmetry.kind == assets::SymmetryKind::Mirror);
+  REQUIRE(body.elements.size() >= 10);
+  using P = std::array<float, 2>;  // the profile plane: (x, z) in permille of the box
+  const auto at = [](const assets::Element& e, const assets::ModelPoint& p) {
+    return P{static_cast<float>(e.radius + p.x), static_cast<float>(e.height + p.y)};
+  };
+  const auto top = [](const assets::Element& e) {
+    int t = 0;
+    for (const auto& p : e.outline.points) t = std::max<int>(t, e.height + p.y);
+    return t;
+  };
+  const auto extent = [](const assets::Element& e) {
+    int minX = 32767, maxX = -32768, minY = 32767, maxY = -32768;
+    for (const auto& p : e.outline.points) {
+      minX = std::min<int>(minX, p.x);
+      maxX = std::max<int>(maxX, p.x);
+      minY = std::min<int>(minY, p.y);
+      maxY = std::max<int>(maxY, p.y);
+    }
+    return std::max(maxX - minX, maxY - minY);
+  };
+  // The head is the largest element and stands on the mid-plane.
+  const auto head =
+      std::max_element(body.elements.begin(), body.elements.end(),
+                       [&](const assets::Element& a, const assets::Element& b) {
+                         return extent(a) < extent(b);
+                       });
+  REQUIRE(head->lateral == 0);
+  std::vector<P> headPoly;
+  for (const auto& p : head->outline.points) headPoly.push_back(at(*head, p));
+  const auto inside = [&](P q) {
+    bool in = false;
+    for (std::size_t i = 0, j = headPoly.size() - 1; i < headPoly.size(); j = i++) {
+      const P& a = headPoly[i];
+      const P& b = headPoly[j];
+      if (((a[1] > q[1]) != (b[1] > q[1])) &&
+          q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0])
+        in = !in;
+    }
+    return in;
+  };
+  float area2 = 0.0f;
+  for (std::size_t i = 0; i < headPoly.size(); ++i) {
+    const P& a = headPoly[i];
+    const P& b = headPoly[(i + 1) % headPoly.size()];
+    area2 += a[0] * b[1] - b[0] * a[1];
+  }
+  // The point of the head's outline nearest to `q` - where a strand rooted at `q` leaves
+  // the neck - and that edge's outward normal.
+  struct Crest {
+    P foot;
+    P normal;
+  };
+  const auto crestAt = [&](P q) {
+    float best = 1e30f;
+    Crest c{{0, 0}, {0, 0}};
+    for (std::size_t i = 0; i < headPoly.size(); ++i) {
+      const P& a = headPoly[i];
+      const P& b = headPoly[(i + 1) % headPoly.size()];
+      const float dx = b[0] - a[0], dy = b[1] - a[1];
+      const float l2 = std::max(1e-6f, dx * dx + dy * dy);
+      const float t =
+          std::clamp(((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2, 0.0f, 1.0f);
+      const P foot{a[0] + t * dx, a[1] + t * dy};
+      const float ex = foot[0] - q[0], ey = foot[1] - q[1];
+      const float d2 = ex * ex + ey * ey;
+      if (d2 < best) {
+        best = d2;
+        const float l = std::sqrt(l2);
+        c = {foot, area2 > 0 ? P{dy / l, -dx / l} : P{-dy / l, dx / l}};
+      }
+    }
+    return c;
+  };
+
+  int ears = 0, strands = 0, dots = 0;
+  std::vector<int> dotHeights;
+  for (const auto& e : body.elements) {
+    if (&e == &*head) continue;
+    if (e.lateral != 0 && top(e) == 1000) {
+      // An ear: off the mid-plane, so the mirror places one each side, reaching the top.
+      CHECK(e.lateral > 0);
+      CHECK(extent(e) < 150);
+      ++ears;
+      continue;
+    }
+    if (e.lateral != 0) {
+      // An eye or a nostril: a small ball set in the cheek, in front of the axis.
+      CHECK(extent(e) <= 40);
+      CHECK(e.round == 1000);
+      CHECK(e.radius > 0);
+      dotHeights.push_back(e.height);
+      ++dots;
+      continue;
+    }
+    // A strand of the mane: on the mid-plane behind the axis, narrower than the head,
+    // rooted in the neck by one edge, tapering to a tip that is raked down the neck.
+    INFO("strand " << strands << " (element " << (&e - body.elements.data()) << ")");
+    std::vector<P> pts;
+    for (const auto& p : e.outline.points) pts.push_back(at(e, p));
+    const std::size_t n = pts.size();
+    float cx = 0.0f;
+    for (const auto& p : pts) cx += p[0];
+    CHECK(cx / static_cast<float>(n) < 0.0f);
+    CHECK(e.thickness < head->thickness);
+    int root = -1;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (inside(pts[i]) && inside(pts[(i + 1) % n])) {
+        CHECK(root == -1);  // one root edge, the rest of the strand stands clear
+        root = static_cast<int>(i);
+      }
+    }
+    REQUIRE(root >= 0);
+    const P r0 = pts[static_cast<std::size_t>(root)];
+    const P r1 = pts[(static_cast<std::size_t>(root) + 1) % n];
+    const P mid{0.5f * (r0[0] + r1[0]), 0.5f * (r0[1] + r1[1])};
+    const float rootWidth = std::hypot(r1[0] - r0[0], r1[1] - r0[1]);
+    std::size_t tip = 0;
+    float reach = 0.0f;
+    for (std::size_t i = 0; i < n; ++i) {
+      const float d = std::hypot(pts[i][0] - mid[0], pts[i][1] - mid[1]);
+      if (d > reach) {
+        reach = d;
+        tip = i;
+      }
+    }
+    const P dir{(pts[tip][0] - mid[0]) / reach, (pts[tip][1] - mid[1]) / reach};
+    const P side{-dir[1], dir[0]};
+    // Tapering: the far 40 % of the strand is narrower than half its root.
+    float farMin = 1e30f, farMax = -1e30f;
+    for (const auto& p : pts) {
+      const float along = (p[0] - mid[0]) * dir[0] + (p[1] - mid[1]) * dir[1];
+      const float across = (p[0] - mid[0]) * side[0] + (p[1] - mid[1]) * side[1];
+      if (along > 0.6f * reach) {
+        farMin = std::min(farMin, across);
+        farMax = std::max(farMax, across);
+      }
+    }
+    CHECK(farMax - farMin < 0.5f * rootWidth);
+    // Raked: from where it leaves the neck, the visible strand leans more than 60 degrees
+    // off the crest's outward normal (v2's 37 degrees read as spines), and down the neck,
+    // not up toward the ears - hair combed back, not a spine standing out.
+    const Crest crest = crestAt(mid);
+    const float vx = pts[tip][0] - crest.foot[0], vy = pts[tip][1] - crest.foot[1];
+    const float vl = std::max(1e-6f, std::hypot(vx, vy));
+    CHECK((vx * crest.normal[0] + vy * crest.normal[1]) / vl <
+          std::cos(60.0f * std::numbers::pi_v<float> / 180.0f));
+    CHECK(pts[tip][1] < mid[1]);
+    ++strands;
+  }
+  CHECK(ears == 1);
+  CHECK(strands >= 5);
+  CHECK(strands <= 7);
+  CHECK(dots == 2);
+  REQUIRE(dotHeights.size() == 2);
+  CHECK(dotHeights[0] != dotHeights[1]);
+
+  // Two ears in the silhouette: looking along the head (y across), every row above the
+  // head's top shows two separate runs with the mid-plane clear between them. A head
+  // with its one ear in the profile outline (M28) has no row above itself at all.
+  const ModelMesh mesh = assembleModel(body);
+  constexpr int n = 192;
+  const auto mask = silhouette(mesh, n, 1);
+  const int aboveHead =
+      static_cast<int>(std::floor(static_cast<float>(top(*head)) / 1000.0f * n)) + 1;
+  int rowsChecked = 0;
+  for (int y = aboveHead; y < n; ++y) {
+    int runs = 0;
+    bool prev = false;
+    for (int x = 0; x < n; ++x) {
+      const bool on = mask[static_cast<std::size_t>(y * n + x)];
+      if (on && !prev) ++runs;
+      prev = on;
+    }
+    if (runs == 0) continue;  // above the tips
+    INFO("row " << y);
+    CHECK(runs == 2);
+    CHECK_FALSE(mask[static_cast<std::size_t>(y * n + n / 2)]);
+    ++rowsChecked;
+  }
+  CHECK(rowsChecked >= 3);
 }
 
 TEST_CASE("the six orthodox silhouettes read apart", "[render][figurines]") {
@@ -812,6 +1007,17 @@ TEST_CASE("the renderer takes its level-of-detail profile from its device; a pin
   CHECK(renderer->lodProfile() == lodProfileFor(ctx->deviceType()));
   // The context names what it runs on, so a bench can say which device it measured.
   CHECK_FALSE(ctx->deviceName().empty());
+  // Review round 1: `create` returns the renderer by value and the move operator is
+  // written by hand; it dropped the device's profile, so every GPU drew `Software`. On
+  // lavapipe that is also the right answer, which is why the default of the member is a
+  // value no device maps to - the check above catches the loss here too - and why the
+  // profile and a pin have to survive one more move explicitly.
+  renderer->setLodProfile(LodProfile::Gpu);
+  BoardRenderer moved = std::move(*renderer);
+  CHECK(moved.lodPin() == LodProfile::Gpu);
+  moved.setLodProfile(std::nullopt);
+  CHECK(moved.lodProfile() == lodProfileFor(ctx->deviceType()));
+  CHECK(moved.lodProfile() != LodProfile::Full);
 }
 
 // Hidden: prints each figurine's triangle and vertex count, for the record in the plan.

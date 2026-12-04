@@ -202,27 +202,31 @@ def knight():
            (-0.004, 0.100), (-0.040, 0.062)]
     elements.append(dict(outline=ear, radius=0.045, height=0.78, lateral=0.06,
                          thickness=0.045, tangent=False, round=400))
-    # The mane: one tapering strand per crest edge, rooted 0.03 into the neck, combed
-    # down the neck: the tip lies 0.6 of a strand's length along the crest for 0.8 out
-    # of it (v1 stood them straight out, which read as a dragon's spines rather than
-    # hair; v2 rakes them back so each overlaps the root of the next). Narrower than the
-    # head so it stands as a ridge along the mid-plane; each strand is its own element
-    # (mirror symmetry with no lateral offset places exactly one copy).
-    for (a, b) in zip(crest, crest[1:]):
+    # The mane: one tapering strand per crest edge, rooted 0.03 into the neck and combed
+    # down it. v1 stood the strands straight out of the crest and read as a dragon's
+    # spines; v2 leaned them 37 degrees and still did; v3 (review round 1) lays each
+    # strand along the neck - the tip 0.9 of a strand's length down the crest for 0.32
+    # out of it, 70 degrees off the normal - so it overlaps the root of the next and the
+    # ridge reads as one serrated edge of hair. Narrower than the head, so it stands as
+    # a ridge along the mid-plane; each strand is its own element (mirror symmetry with
+    # no lateral offset places exactly one copy), and neighbours alternate in thickness
+    # so no two flat faces share a plane where one strand overlaps the next.
+    for i, (a, b) in enumerate(zip(crest, crest[1:])):
         mx, my = 0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])
         ex, ey = b[0] - a[0], b[1] - a[1]
         el = math.hypot(ex, ey)
         ex, ey = ex / el, ey / el
         nx, ny = ey, -ex  # outward: to the right of the anticlockwise travel
-        w, sink, length = 0.026, 0.03, 0.075
+        w, sink, length = 0.026, 0.03, 0.09
 
         def at(along, out):
             return (mx + ex * along + nx * out, my + ey * along + ny * out)
 
-        strand = [at(-w, -sink), at(w, -sink), at(0.7 * w + 0.30 * length, 0.50 * length),
-                  at(0.6 * length, 0.8 * length), at(-0.6 * w + 0.22 * length, 0.5 * length)]
+        strand = [at(-w, -sink), at(w, -sink), at(w + 0.45 * length, 0.16 * length),
+                  at(0.9 * length, 0.32 * length), at(-w + 0.35 * length, 0.24 * length)]
         elements.append(dict(outline=strand, radius=0.0, height=head_z, lateral=0.0,
-                             thickness=0.10, tangent=False, round=500))
+                             thickness=0.10 if i % 2 == 0 else 0.086, tangent=False,
+                             round=500))
     # The eyes and nostrils: small balls set in the lofted cheek, mirrored. `on_side`
     # puts each centre exactly where the head's side wall passes at that depth.
     for (q, lateral, r) in (((0.205, 0.372), 0.10, 0.014),   # the eye, under the brow

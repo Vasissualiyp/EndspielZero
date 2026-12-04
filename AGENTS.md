@@ -234,7 +234,8 @@ tools/steam_upload.sh            # SteamPipe upload of that prefix (needs AppID 
                                  # M28 a piece close-up: the camera in board cells (a1 at the origin, z up);
                                  # --figurines 0|1 the generated bodies (default on) or the old primitives
                                  # --lod auto|software|gpu|full the level-of-detail profile (M28b; auto = by
-                                 # device type); --bench-frame N prints the device and profile it measured
+                                 # device type); --bench-frame N prints the device and profile it measured,
+                                 # and how the frame divides between the renderer and the capture readback
 tools/figurines.py               # M28 regenerate assets/pieces/*.toml (deterministic; --check for staleness)
 tools/figurine_sheet.py --gui build/dev/src/gui/endspielzero_gui --out out/m28/after   # the contact sheets
                                  # (--distance 6.25 --zoom 4: the pieces at the game's 64 px, crops blown up 4x)
@@ -538,6 +539,19 @@ These are the ones that have actually cost time here, not hypotheticals.
   shot is in flight, and `clickPixel` uses the *effective* camera, not the raw member, or
   the pause pull-back desyncs it. A camera choice is `CameraPolicy` data, never a branch
   on `dims`. See `docs/camera.md`.
+- **`BoardRenderer`'s move operator is written by hand** (`operator=(BoardRenderer&&)`,
+  73 swaps) and `create` returns the renderer by value through it. A member it does not
+  name is silently left at its default in the object everyone uses: M28b's `deviceLod_`
+  was decided in `create` and lost on the way out, so every GPU drew the software profile
+  while the test (lavapipe, where the default *is* the right answer) stayed green. Add a
+  new member to the swap list, and give it a default that is wrong on every device.
+- **A capture's readback is not the frame.** `--bench-frame` repeats `--shot`'s frame,
+  which ends in `OffscreenTarget::readPixels`: a staging buffer, a copy, and a host read of
+  the whole image. On the RTX 3090 that read was 14–20 ms of a 20 ms "frame" at 720p,
+  swinging by 5 ms from one process to the next, and the swing was taken for a piece-set
+  regression (M28b review round 1). The staging memory now asks for `HOST_CACHED`
+  (`VulkanContext::findMemoryType`'s `preferred`, `chooseMemoryType`), and the bench
+  prints the renderer/readback split: read the renderer's number, not the total.
 - A capture's `--clip`/`--shot` path is settled by **two thrown-away frames** before the
   real ones: the first lets a screen change reset the pane transition (after the tick),
   the second advances it to done. With one, the library draws at alpha zero; with the

@@ -214,6 +214,68 @@ TEST_CASE("an authored body and icon are stored in the file and change no game",
   CHECK_FALSE(editor->pieceBody("knight")->has_value());
 }
 
+TEST_CASE(
+    "a figurine opened in the editor keeps every field through an edit, a save and a "
+    "reload (M28b)",
+    "[unit][app]") {
+  // The designer's BODY tab edits `Ui::designModel_` and writes it back whole through
+  // `Editor::setPieceBody` (ui_designer.cpp, commitDesign), so the editor is where
+  // "opens, edits and saves without losing a field" is decided. The fixture's knight
+  // carries the shipped wedge figurine inline: every M28 field (scale, smooth, round,
+  // lateral, mirrored elements) is in play.
+  const auto fixture =
+      std::filesystem::path(CB_SOURCE_DIR) / "tests/data/variants/figurine_body.toml";
+  auto editor = app::Editor::openFile(fixture);
+  REQUIRE(editor.has_value());
+  const auto opened = editor->pieceBody("knight");
+  REQUIRE(opened.has_value());
+  REQUIRE(opened->has_value());
+  const assets::PieceModel original = **opened;
+  CHECK(original.smooth);
+  CHECK(original.scale == 880);
+  CHECK(original.elements.size() >= 10);
+
+  // One edit, the way the slider makes it: the ear (element 1) rounded a little more.
+  assets::PieceModel edited = original;
+  REQUIRE(edited.elements.size() > 1);
+  edited.elements[1].round = static_cast<std::int16_t>(edited.elements[1].round + 100);
+  REQUIRE(assets::validate(edited).has_value());
+  REQUIRE(editor->setPieceBody("knight", edited).has_value());
+  CHECK(editor->dirty());
+
+  const auto saved =
+      std::filesystem::temp_directory_path() / "endspielzero-m28b-figurine-body.toml";
+  REQUIRE(editor->saveFile(saved).has_value());
+  auto again = app::Editor::openFile(saved);
+  REQUIRE(again.has_value());
+  const auto back = again->pieceBody("knight");
+  REQUIRE(back.has_value());
+  REQUIRE(back->has_value());
+  CHECK(**back == edited);
+  // Every other field is the original's: put the one edit back and the models agree.
+  assets::PieceModel restored = **back;
+  restored.elements[1].round = original.elements[1].round;
+  CHECK(restored == original);
+  CHECK(restored.smooth == original.smooth);
+  CHECK(restored.scale == original.scale);
+  CHECK(restored.segments == original.segments);
+  CHECK(restored.symmetry == original.symmetry);
+  CHECK(restored.profile == original.profile);
+  REQUIRE(restored.elements.size() == original.elements.size());
+  for (std::size_t i = 0; i < original.elements.size(); ++i) {
+    INFO("element " << i);
+    CHECK(restored.elements[i] == original.elements[i]);
+  }
+  // And the game loader reads the saved file to the same body.
+  const auto loaded = loadVariantFile(saved);
+  REQUIRE(loaded.has_value());
+  const PieceTypeId knight = loaded->findPiece("knight");
+  REQUIRE(knight != kNoPiece);
+  REQUIRE(loaded->pieces[knight].body.has_value());
+  CHECK(*loaded->pieces[knight].body == edited);
+  std::filesystem::remove(saved);
+}
+
 TEST_CASE("a body that cannot be built is dropped by the loader, not fatal",
           "[unit][app]") {
   auto editor = app::Editor::open(readFile(test::variantPath("standard")), "standard");

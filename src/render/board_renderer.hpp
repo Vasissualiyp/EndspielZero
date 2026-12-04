@@ -646,7 +646,10 @@ class BoardRenderer {
   /// recorded, one byte each, kept between frames for its capacity.
   std::vector<std::uint8_t> lodKeys_;
   /// M28b: the device's level-of-detail profile, decided at `create`, and the run's pin.
-  LodProfile deviceLod_{LodProfile::Software};
+  /// The default is a value `lodProfileFor` never returns, so a renderer that lost its
+  /// device's answer (review round 1: the move operator dropped it) is caught by the
+  /// device test on lavapipe too, where the right answer happens to be `Software`.
+  LodProfile deviceLod_{LodProfile::Full};
   std::optional<LodProfile> lodPin_;
 
   /// And so is the geometry view's board mesh, for the same reason: it is rebuilt every

@@ -4136,8 +4136,19 @@ BoardRenderer& BoardRenderer::operator=(BoardRenderer&& o) noexcept {
   std::swap(ctx_, o.ctx_);
   std::swap(colorFormat_, o.colorFormat_);
   std::swap(theme_, o.theme_);
+  std::swap(options_, o.options_);
   std::swap(visualTime_, o.visualTime_);
   std::swap(meshes_, o.meshes_);
+  std::swap(customSlot_, o.customSlot_);
+  std::swap(bodiesSig_, o.bodiesSig_);
+  std::swap(figurines_, o.figurines_);
+  std::swap(useFigurines_, o.useFigurines_);
+  std::swap(lodKeys_, o.lodKeys_);
+  // M28b review round 1: `create` decides the device's profile before the renderer is
+  // moved out of it, and this hand-written move left it behind - every GPU drew the
+  // software profile and said so in `--bench-frame`'s "lod software".
+  std::swap(deviceLod_, o.deviceLod_);
+  std::swap(lodPin_, o.lodPin_);
   std::swap(lastFrom_, o.lastFrom_);
   std::swap(lastTo_, o.lastTo_);
   std::swap(checkCell_, o.checkCell_);
