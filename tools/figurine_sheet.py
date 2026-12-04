@@ -12,6 +12,9 @@ colour and theme with ImageMagick.
     tools/figurine_sheet.py --gui build/dev/src/gui/endspielzero_gui --out out/m28/after
     tools/figurine_sheet.py ... --figurines 0 --out out/m28/before   # the old primitives
     tools/figurine_sheet.py ... --only white-console --pieces pawn,knight --views front
+    tools/figurine_sheet.py ... --distance 6.25 --zoom 4 --out out/m28/small
+                                 # the pieces about 64 px tall (the game's size, drawn at
+                                 # the level of detail that size gets), crops blown up 4x
 
 Run it through the gfx shell (the GUI needs Vulkan). What the sheet shows is exactly what
 the game draws: the same meshes, materials, lights and post-processing as a game.
@@ -48,11 +51,11 @@ def cell_of(piece, colour):
     return f, r
 
 
-def camera_for(piece, colour, azimuth, elevation):
+def camera_for(piece, colour, azimuth, elevation, distance_scale=1.0):
     f, r = cell_of(piece, colour)
     h = HEIGHT[piece]
     aim = (float(f), float(r), 0.05 + 0.45 * h)
-    distance = 1.5 + 1.2 * h
+    distance = (1.5 + 1.2 * h) * distance_scale
     az = math.radians(azimuth)
     el = math.radians(elevation)
     d = (math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el))
@@ -60,9 +63,10 @@ def camera_for(piece, colour, azimuth, elevation):
     return "%.4f,%.4f,%.4f" % eye, "%.4f,%.4f,%.4f" % aim
 
 
-def shoot(gui, workdir, out_ppm, colour, piece, view, theme, figurines, extra):
+def shoot(gui, workdir, out_ppm, colour, piece, view, theme, figurines, extra,
+          distance_scale=1.0):
     name, az, el = view
-    eye, aim = camera_for(piece, colour, az, el)
+    eye, aim = camera_for(piece, colour, az, el, distance_scale)
     cmd = [gui, "figurines", "--variants-dir", "tests/data/variants", "--cinema",
            "--hud-framing", "0", "--lab", "0", "--theme", theme, "--figurines",
            "1" if figurines else "0", "--width", str(SIZE), "--height", str(SIZE),
@@ -89,6 +93,11 @@ def main():
     ap.add_argument("--pieces", default=",".join(PIECES))
     ap.add_argument("--views", default=",".join(v[0] for v in VIEWS))
     ap.add_argument("--extra", default="", help="extra GUI flags, space separated")
+    ap.add_argument("--distance", type=float, default=1.0,
+                    help="camera distance multiplier; 6.25 puts a piece at about 64 px")
+    ap.add_argument("--zoom", type=int, default=1,
+                    help="crop 1/zoom of the usual window and blow it up zoom times "
+                         "(nearest neighbour), so the tiles stay the same size")
     args = ap.parse_args()
     workdir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     gui = os.path.abspath(args.gui)
@@ -107,11 +116,14 @@ def main():
             for view in views:
                 base = os.path.join(args.out, "%s-%s-%s" % (sheet, piece, view[0]))
                 shoot(gui, workdir, base + ".ppm", colour, piece, view, theme,
-                      args.figurines == "1", extra)
+                      args.figurines == "1", extra, args.distance)
+                zoom = max(1, args.zoom)
+                cw, ch = CROP_W // zoom, CROP_H // zoom
                 subprocess.run(["magick", base + ".ppm", "-crop",
-                                "%dx%d+%d+%d" % (CROP_W, CROP_H, (SIZE - CROP_W) // 2,
-                                                 (SIZE - CROP_H) // 2 - 30),
-                                "+repage", base + ".png"], check=True)
+                                "%dx%d+%d+%d" % (cw, ch, (SIZE - cw) // 2,
+                                                 (SIZE - ch) // 2 - 30 // zoom),
+                                "+repage", "-filter", "point", "-resize",
+                                "%d%%" % (100 * zoom), base + ".png"], check=True)
                 os.remove(base + ".ppm")
                 label(base + ".png", "%s %s" % (piece, view[0]))
                 tiles.append(base + ".png")

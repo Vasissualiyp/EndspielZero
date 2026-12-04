@@ -627,6 +627,9 @@ class BoardRenderer {
   std::array<VkBuffer, kFramesInFlight> instanceBuffer_{};
   std::array<VkDeviceMemory, kFramesInFlight> instanceMem_{};
   std::array<std::size_t, kFramesInFlight> instanceCapacity_{};
+  /// M28: each opaque and tiled-copy instance's level of detail for the frame being
+  /// recorded, one byte each, kept between frames for its capacity.
+  std::vector<std::uint8_t> lodKeys_;
 
   /// And so is the geometry view's board mesh, for the same reason: it is rebuilt every
   /// frame, because the shape can be slid or turned every frame.

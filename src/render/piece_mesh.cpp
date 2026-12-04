@@ -861,7 +861,15 @@ void prism(ModelBuilder& b, const assets::Element& e, V3 origin, V3 u, V3 extrud
 /// at less than the crease angle. A bead shades as a curve; a collar keeps its step; the
 /// winding (and so the outward side) is exactly what the builder decided. The result is
 /// re-indexed with one vertex per distinct (position, normal).
-void smoothShade(ModelMesh& mesh, float creaseDegrees) {
+///
+/// The first `latheFaces` triangles are the sweep's. Two of them are compared in the
+/// profile plane - the normal's signed radial part and its height part - so the turn of
+/// the sweep between them never counts as a crease: a surface of revolution is smooth
+/// round its axis whatever the segment count, and the faces averaged round a vertex are
+/// then the same set on both sides of it, which is what keeps the result's normal free of
+/// any tangential part (review round 1: at 12 and 8 segments the fixed angle let a facet
+/// plus a profile bend cross the threshold on one side only, and the pawns streaked).
+void smoothShade(ModelMesh& mesh, float creaseDegrees, std::size_t latheFaces) {
   const std::size_t nv = mesh.vertices.size();
   if (nv == 0 || mesh.indices.size() < 3) return;
   // Weld.
@@ -896,6 +904,8 @@ void smoothShade(ModelMesh& mesh, float creaseDegrees) {
   // Faces.
   const std::size_t nf = mesh.indices.size() / 3;
   std::vector<V3> faceN(nf);
+  // A lathe face's normal in the profile plane: (signed radial, height), unit length.
+  std::vector<std::pair<float, float>> faceProfileN(std::min(nf, latheFaces));
   std::vector<std::array<std::uint32_t, 3>> faceW(nf);
   std::vector<std::vector<std::pair<std::uint32_t, float>>> around(wpos.size());
   for (std::size_t f = 0; f < nf; ++f) {
@@ -907,6 +917,16 @@ void smoothShade(ModelMesh& mesh, float creaseDegrees) {
     const float len = std::sqrt(dot3(n, n));
     if (len > 1e-20f) n = n * (1.0f / len);
     faceN[f] = n;
+    if (f < latheFaces) {
+      // Radial is the direction from the axis to the face's centroid.
+      const V3 centroid = (a + bb + cc) * (1.0f / 3.0f);
+      const float cr = std::hypot(centroid.x, centroid.y);
+      float radial = std::hypot(n.x, n.y);
+      if (cr > 1e-12f) radial = (n.x * centroid.x + n.y * centroid.y) / cr;
+      const float plen = std::hypot(radial, n.z);
+      faceProfileN[f] = {0.0f, 1.0f};
+      if (plen > 1e-20f) faceProfileN[f] = {radial / plen, n.z / plen};
+    }
     const auto angleAt = [&](V3 o, V3 p, V3 q) {
       const V3 e1 = p - o, e2 = q - o;
       const float d = std::sqrt(dot3(e1, e1) * dot3(e2, e2));
@@ -934,6 +954,19 @@ void smoothShade(ModelMesh& mesh, float creaseDegrees) {
     }
   };
   std::unordered_map<OutKey, std::uint32_t, OutHash> emitted;
+  // Two lathe faces round a ring vertex are compared in the profile plane. A vertex *on*
+  // the axis - a cone's apex, a cap's centre - has no azimuth for the average to be
+  // one-sided about, and at an apex every face is equally its neighbour, so there the
+  // faces within the crease of this face in 3-D are averaged, which keeps each corner's
+  // normal within the crease of the face it is on.
+  const auto withinCrease = [&](std::size_t f, std::size_t g, std::uint32_t w) {
+    if (f < latheFaces && g < latheFaces && std::hypot(wpos[w].x, wpos[w].y) > 1e-6f) {
+      const auto [fr, fz] = faceProfileN[f];
+      const auto [gr, gz] = faceProfileN[g];
+      return fr * gr + fz * gz >= cosCrease;
+    }
+    return dot3(faceN[f], faceN[g]) >= cosCrease;
+  };
   ModelMesh out;
   out.height = mesh.height;
   out.indices.reserve(mesh.indices.size());
@@ -942,7 +975,7 @@ void smoothShade(ModelMesh& mesh, float creaseDegrees) {
       const std::uint32_t w = faceW[f][static_cast<std::size_t>(c)];
       V3 n{};
       for (const auto& [g, ang] : around[w]) {
-        if (dot3(faceN[f], faceN[g]) >= cosCrease) n = n + faceN[g] * ang;
+        if (withinCrease(f, g, w)) n = n + faceN[g] * ang;
       }
       const float len = std::sqrt(dot3(n, n));
       n = len > 1e-20f ? n * (1.0f / len) : faceN[f];
@@ -1061,11 +1094,19 @@ int lodFor(float pixelHeight) noexcept {
   return kPieceLods - 1;
 }
 
+bool lodsPayFor(const assets::PieceModel& model) noexcept {
+  return model.smooth || static_cast<int>(model.segments) >= kLodWorthSegments;
+}
+
 assets::PieceModel lodModel(const assets::PieceModel& model, int lod) {
   assets::PieceModel out = model;
   if (lod <= 0) return out;
   lod = std::min(lod, kPieceLods - 1);
-  out.segments = static_cast<std::uint8_t>(std::max(8, static_cast<int>(model.segments) >> lod));
+  // Halved per level toward `kLodMinSegments`, and never raised: a body authored below
+  // that is faceted on purpose (review round 1).
+  const int segments = static_cast<int>(model.segments);
+  out.segments = static_cast<std::uint8_t>(
+      std::min(segments, std::max(kLodMinSegments, segments >> lod)));
   const float tol = kLodChordTolerance[lod];
   out.profile.points = decimateOutline(out.profile.points, tol);
   for (assets::Element& e : out.elements) {
@@ -1089,8 +1130,9 @@ ModelMesh assembleModel(const assets::PieceModel& authored, int lod) {
   b.totalHeight = top;
   b.mesh.height = top;
   revolve(b, model);
+  const std::size_t latheFaces = b.mesh.indices.size() / 3;
   for (const assets::Element& e : model.elements) place(b, model, e, roundSlices);
-  if (model.smooth) smoothShade(b.mesh, kFigurineCreaseDegrees);
+  if (model.smooth) smoothShade(b.mesh, kFigurineCreaseDegrees, latheFaces);
   // M28: the box is `scale` thousandths of a cell tall. 1000 is the old meaning exactly.
   const float unit = static_cast<float>(model.scale) / 1000.0f;
   if (unit != 1.0f) {
@@ -1359,8 +1401,10 @@ void buildLab(MeshLibrary& m, LabShape shape, std::int32_t base) {
 
 namespace {
 /// The reduced bodies of a shape drawn from a `PieceModel` (M28), appended after its
-/// full mesh so every earlier range is exactly what it was.
+/// full mesh so every earlier range is exactly what it was. A body the levels do not pay
+/// for (`lodsPayFor`) keeps its one mesh and `hasLods` false.
 void appendLods(MeshLibrary& m, std::size_t slot, const assets::PieceModel& model) {
+  if (!lodsPayFor(model)) return;
   for (int lod = 1; lod < kPieceLods; ++lod) {
     const ModelMesh mesh = assembleModel(model, lod);
     MeshRange range;

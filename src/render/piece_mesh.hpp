@@ -134,9 +134,14 @@ Archetype archetypeFor(const PieceTypeDef& piece);
 ///
 /// M28: a `smooth` model is shaded with one normal per vertex wherever its faces meet at
 /// less than `kFigurineCreaseDegrees`, and with a hard edge where they meet at more; the
-/// sweep's vertices are shared round the axis, so its 0/360 seam has no shading step. An
-/// element with `round` is lofted through `2 * kRoundSlices` cross-sections toward its
-/// faces instead of extruded flat.
+/// sweep's vertices are shared round the axis, so its 0/360 seam has no shading step. The
+/// sweep is smooth *round the axis* at any segment count - its facets approximate a
+/// circle, so two faces of one profile segment never crease, and the crease test for two
+/// lathe faces compares their normals in the profile plane (radius, height) only. Without
+/// that, the 12- and 8-segment levels of detail creased on one side of a vertex and not
+/// the other and the pawn stems showed vertical streaks (review round 1). An element with
+/// `round` is lofted through `2 * kRoundSlices` cross-sections toward its faces instead
+/// of extruded flat.
 struct ModelMesh {
   std::vector<MeshVertex> vertices;
   std::vector<std::uint16_t> indices;
@@ -147,8 +152,9 @@ struct ModelMesh {
 ModelMesh assembleModel(const assets::PieceModel& model, int lod = 0);
 
 /// Faces meeting at less than this share a normal (a turned bead), at more they keep a
-/// crease (a collar's step). 45 degrees: a 48-segment sweep turns 7.5 degrees per facet and
-/// the generator samples no curve coarser than 25, while a step is 90.
+/// crease (a collar's step). 45 degrees: the generator samples no profile curve coarser
+/// than 25 degrees, while a step is 90. The sweep's own facet angle (360 / segments) is
+/// not part of the test - see `assembleModel`.
 inline constexpr float kFigurineCreaseDegrees = 45.0f;
 /// Cross-sections per side of a rounded element, spaced as a quarter circle's latitudes.
 inline constexpr int kRoundSlices = 6;
@@ -156,17 +162,28 @@ inline constexpr int kRoundSlices = 6;
 /// Levels of detail (M28). A figurine is a few thousand triangles, and on a software
 /// rasteriser thirty-two of them cost six times the old primitives, so a piece is drawn
 /// at a detail its size on screen can use: level 0 as authored (a close-up), then the
-/// sweep halved to 24, 12 and 8 segments, the rounded elements' slices halved, and the
-/// profile and outlines thinned by dropping any point within `kLodChordTolerance`
-/// permille of the chord between its neighbours - never the foot, the top or an axis
-/// point, so the footprint and the height stay the contract they are. The level is chosen
-/// per instance from its projected height in pixels: `lodFor`.
+/// sweep halved to 24, 12 and 8 segments (never raised: a body authored square or
+/// hexagonal is faceted on purpose and stays so), the rounded elements' slices halved,
+/// and the profile and outlines thinned by dropping any point within
+/// `kLodChordTolerance` permille of the chord between its neighbours - never the foot,
+/// the top or an axis point, so the footprint and the height stay the contract they are.
+/// The level is chosen per instance from its projected height in pixels: `lodFor`.
 inline constexpr int kPieceLods = 4;
 inline constexpr float kLodPixels[kPieceLods - 1] = {150.0f, 60.0f, 28.0f};
 inline constexpr float kLodChordTolerance[kPieceLods] = {0.0f, 4.0f, 12.0f, 24.0f};
+/// The sweep count the levels reduce toward, and the authored count from which reducing
+/// is worth a mesh (`lodsPayFor`).
+inline constexpr int kLodMinSegments = 8;
+inline constexpr int kLodWorthSegments = 24;
 [[nodiscard]] int lodFor(float pixelHeight) noexcept;
 /// The model reduced for `lod` (0 is a copy). Pure; the generator's data stays what it is.
 [[nodiscard]] assets::PieceModel lodModel(const assets::PieceModel& model, int lod);
+/// Does a body get reduced levels at all? A smooth (M28-format) body, or one swept at
+/// `kLodWorthSegments` or more, is thousands of triangles and pays for them. An
+/// unsmoothed body authored below that - every pre-M28 designer or variant body, 16 or 20
+/// segments - is a few hundred triangles already and is drawn as authored at every
+/// distance, exactly as before M28, whether or not the figurines are on.
+[[nodiscard]] bool lodsPayFor(const assets::PieceModel& model) noexcept;
 
 /// The shipped figurines (M28): an authored body per sculptural archetype, loaded from
 /// `assets/pieces` by the front end. `MeshLibrary::build` draws an archetype from its

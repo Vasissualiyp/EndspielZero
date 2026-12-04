@@ -262,12 +262,13 @@ bool coplanarOverlap(const Welded& w) {
 
 /// The front-view silhouette (looking along +y: x across, z up), normalised to height,
 /// as a bitmap. 1.2 heights wide so the pawn's foot fits.
-constexpr int kRaster = 96;
-std::vector<bool> silhouette(const ModelMesh& m) {
+constexpr int kRasterDefault = 96;
+std::vector<bool> silhouette(const ModelMesh& m, int kRaster = kRasterDefault) {
   std::vector<bool> mask(static_cast<std::size_t>(kRaster * kRaster), false);
   const float h = std::max(1e-3f, m.height);
-  const auto px = [&](float x) { return (x / h + 0.6f) / 1.2f * kRaster; };
-  const auto py = [&](float z) { return z / h * kRaster; };
+  const float side = static_cast<float>(kRaster);
+  const auto px = [&](float x) { return (x / h + 0.6f) / 1.2f * side; };
+  const auto py = [&](float z) { return z / h * side; };
   for (std::size_t t = 0; t + 2 < m.indices.size(); t += 3) {
     std::array<std::array<float, 2>, 3> p{};
     for (int k = 0; k < 3; ++k) {
@@ -440,16 +441,55 @@ TEST_CASE("a figurine's elements are fused with its body, visible, and never cop
 TEST_CASE("a lathed figurine shades with no seam round the axis", "[render][figurines]") {
   const auto all = shipped();
   for (const char* name : {"dome", "chevron"}) {
-    const ModelMesh mesh = assembleModel(named(all, name).body);
+    // At every level the game draws (review round 1: the 12- and 8-segment levels, which
+    // a whole army is drawn at, had facet streaks because the fixed crease angle decided
+    // the sweep's neighbours one way on one side and the other way on the other).
+    for (int lod = 0; lod < kPieceLods; ++lod) {
+      const ModelMesh mesh = assembleModel(named(all, name).body, lod);
+      for (const auto& v : mesh.vertices) {
+        // A surface of revolution's normal lies in the plane through the axis: no part
+        // along the tangent. A one-sided average at the 0/360 seam would break this.
+        const float r = std::hypot(v.pos[0], v.pos[1]);
+        if (r < 1e-4f) continue;
+        const float tangential = (-v.pos[1] * v.normal[0] + v.pos[0] * v.normal[1]) / r;
+        INFO(name << " lod " << lod << " at z=" << v.pos[2]);
+        CHECK(std::abs(tangential) < 1e-3f);
+      }
+    }
+  }
+}
+
+TEST_CASE("a smooth lathe is smooth round the axis at any segment count",
+          "[render][figurines]") {
+  // The sweep's facets approximate a circle, so two facets of one profile segment never
+  // crease however coarse the sweep; the crease applies along the profile only. A square
+  // step in the profile (the archetype dome's foot to its first rise is a 90-degree turn
+  // nowhere; use a model with one) keeps its edge.
+  assets::PieceModel m;
+  m.smooth = true;
+  m.profile.points = {{0, 0}, {300, 0}, {300, 200}, {150, 200}, {150, 500}, {0, 500}};
+  for (const int segs : {6, 8, 12, 48}) {
+    m.segments = static_cast<std::uint8_t>(segs);
+    REQUIRE(assets::validate(m).has_value());
+    const ModelMesh mesh = assembleModel(m);
+    int creased = 0;
     for (const auto& v : mesh.vertices) {
-      // A surface of revolution's normal lies in the plane through the axis: no part
-      // along the tangent. A one-sided average at the 0/360 seam would break this.
       const float r = std::hypot(v.pos[0], v.pos[1]);
       if (r < 1e-4f) continue;
       const float tangential = (-v.pos[1] * v.normal[0] + v.pos[0] * v.normal[1]) / r;
-      INFO(name << " at z=" << v.pos[2]);
+      INFO(segs << " segments at z=" << v.pos[2]);
       CHECK(std::abs(tangential) < 1e-3f);
+      // The cylinder wall between z 0 and 0.2 has a purely radial normal at its vertices
+      // (smooth round the axis); the step at z = 0.2 keeps a crease, so vertices there
+      // carry either the wall's radial normal or the ledge's vertical one, never a blend.
+      if (std::abs(v.pos[2] - 0.2f) < 1e-5f && std::abs(r - 0.3f) < 1e-4f) {
+        const bool radial = std::abs(v.normal[2]) < 1e-3f;
+        const bool vertical = std::abs(v.normal[2] - 1.0f) < 1e-3f;
+        CHECK((radial || vertical));
+        creased += vertical;
+      }
     }
+    CHECK(creased > 0);
   }
 }
 
@@ -470,6 +510,24 @@ TEST_CASE("the six orthodox silhouettes read apart", "[render][figurines]") {
   const float d = silhouetteDifference(masks["dome"], chevron);
   CHECK(d > 0.06f);
   CHECK(d < 0.5f);
+}
+
+TEST_CASE("the six read apart at 64 pixels, at the level a 64-pixel piece is drawn",
+          "[render][figurines]") {
+  // The spec's small size. A piece 64 px tall is drawn at `lodFor(64)`; rasterised at 64
+  // px it must still tell its neighbours apart as clearly as the full model does at 96.
+  const auto all = shipped();
+  const int lod = lodFor(64.0f);
+  CHECK(lod == 1);
+  const char* six[] = {"dome", "wedge", "spire", "tower", "crown", "monolith"};
+  std::map<std::string, std::vector<bool>> masks;
+  for (const char* n : six) masks[n] = silhouette(assembleModel(named(all, n).body, lod), 64);
+  for (std::size_t i = 0; i < 6; ++i) {
+    for (std::size_t j = i + 1; j < 6; ++j) {
+      INFO(six[i] << " vs " << six[j]);
+      CHECK(silhouetteDifference(masks[six[i]], masks[six[j]]) > 0.15f);
+    }
+  }
 }
 
 TEST_CASE("the mesh library draws an archetype from its figurine and keeps the rest",
@@ -595,13 +653,72 @@ TEST_CASE("the level of detail follows the projected height", "[render][figurine
     }
 }
 
+TEST_CASE("a reduced model never gains segments and keeps an authored facet count",
+          "[render][figurines]") {
+  // Review round 1: `max(8, segments >> lod)` raised a square or hexagonal body to an
+  // octagon at game distance. "Low values are faceted on purpose" (piece_model.hpp).
+  assets::PieceModel m = assets::archetypeModel("dome");
+  for (const int segs : {3, 4, 6, 8}) {
+    m.segments = static_cast<std::uint8_t>(segs);
+    for (int lod = 0; lod < kPieceLods; ++lod) {
+      INFO(segs << " segments, lod " << lod);
+      CHECK(lodModel(m, lod).segments == segs);
+    }
+  }
+  m.segments = 16;
+  CHECK(lodModel(m, 1).segments == 8);
+  CHECK(lodModel(m, 3).segments == 8);
+  m.segments = 48;
+  CHECK(lodModel(m, 1).segments == 24);
+  CHECK(lodModel(m, 2).segments == 12);
+  CHECK(lodModel(m, 3).segments == 8);
+}
+
+TEST_CASE("only a body a level of detail pays for is reduced", "[render][figurines]") {
+  // A smooth (M28-format) body or one swept at 24 segments or more is a few thousand
+  // triangles and gets the levels; an unsmoothed body authored below that - every
+  // pre-M28 designer or variant body, 16 or 20 segments - is drawn as authored at every
+  // distance, exactly as it was before this slice, whether or not figurines are on.
+  CHECK(lodsPayFor(assets::archetypeModel("crown")) == false);  // 20 segments, flat
+  for (const auto& f : shipped()) CHECK(lodsPayFor(f.body));     // smooth, 48 segments
+  assets::PieceModel wide = assets::archetypeModel("crown");
+  wide.segments = 24;
+  CHECK(lodsPayFor(wide));
+  assets::PieceModel smooth = assets::archetypeModel("crown");
+  smooth.smooth = true;
+  CHECK(lodsPayFor(smooth));
+
+  CustomBody square;
+  square.slot = 0;
+  square.body = assets::archetypeModel("tower");
+  square.body.segments = 4;
+  CustomBody legacy;
+  legacy.slot = 1;
+  legacy.body = assets::archetypeModel("crown");  // the default designer body: 20, flat
+  CustomBody rich;
+  rich.slot = 2;
+  rich.body = wide;
+  const MeshLibrary lib = MeshLibrary::build({square, legacy, rich});
+  for (const CustomBody* c : {&square, &legacy}) {
+    const auto s = static_cast<std::size_t>(customShape(c->slot));
+    INFO("slot " << c->slot);
+    CHECK_FALSE(lib.hasLods[s]);
+    CHECK(lib.ranges[s].indexCount == assembleModel(c->body).indices.size());
+    // Every level the library hands out is the one authored mesh.
+    for (int lod = 0; lod < kPieceLods; ++lod) CHECK(&lib.lodRange(s, lod) == &lib.ranges[s]);
+  }
+  const auto r = static_cast<std::size_t>(customShape(rich.slot));
+  CHECK(lib.hasLods[r]);
+  CHECK(lib.lodRange(r, kPieceLods - 1).indexCount < lib.ranges[r].indexCount);
+}
+
 TEST_CASE("the mesh library holds the reduced bodies beside the full ones",
           "[render][figurines]") {
   Figurines fig;
   for (const auto& f : shipped()) fig.set(f.name, f.body);
   CustomBody custom;
   custom.slot = 1;
-  custom.body = assets::archetypeModel("crown");
+  custom.body = named(shipped(), "crown").body;  // a variant bringing a smooth body
   const MeshLibrary lib = MeshLibrary::build({custom}, &fig);
   for (const Archetype a : {Archetype::Dome, Archetype::Wedge, Archetype::Spire,
                             Archetype::Tower, Archetype::Crown, Archetype::Monolith,
@@ -614,12 +731,7 @@ TEST_CASE("the mesh library holds the reduced bodies beside the full ones",
     for (int lod = 1; lod < kPieceLods; ++lod) {
       const MeshRange& r = lib.lodRange(s, lod);
       CHECK(r.indexCount > 0);
-      // A figurine thins at every level; a small legacy body may already be as thin as
-      // its foot and top allow.
-      if (a == customShape(1))
-        CHECK(r.indexCount <= previous);
-      else
-        CHECK(r.indexCount < previous);
+      CHECK(r.indexCount < previous);
       CHECK(r.firstIndex + r.indexCount <= lib.indices.size());
       previous = r.indexCount;
     }

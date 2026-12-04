@@ -3288,14 +3288,18 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
   // M28: within each shape's batch the pieces are ordered by level of detail - coarsest
   // first, which for the blended copies is also farthest first - so one batch becomes at
   // most `kPieceLods` draws from the reduced meshes. The shape view's icon pucks keep
-  // their disc-then-icon order and a single level.
+  // their disc-then-icon order and a single level. Each instance's level is computed once
+  // into a byte, and the batch is laid out by a counting sort straight into the mapped
+  // buffer - no copy of the instance list and no comparator re-projecting it (review
+  // round 1); the order within one level is the set's own, as a stable sort would give.
   const bool cylinderPiecesForLod = options_.shapePieceCylinders && options_.surface &&
                                     !options_.flat && !set.surfaceIndices.empty();
   using LodCounts = std::array<std::array<std::uint32_t, kPieceLods>, kShapeSlots>;
-  std::vector<Instance> opaqueOrdered = set.instances;
-  std::vector<Instance> adjacentOrdered = set.adjacent;
   LodCounts opaqueLods{};
   LodCounts adjacentLods{};
+  lodKeys_.assign(set.instances.size() + set.adjacent.size(), 0);
+  std::uint8_t* const opaqueKeys = lodKeys_.data();
+  std::uint8_t* const adjacentKeys = lodKeys_.data() + set.instances.size();
   {
     view::Vec3 fwd, rgt, upv;
     camera.basis(fwd, rgt, upv);
@@ -3312,9 +3316,10 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
       const float pixels = viewportH * height / std::max(1e-4f, 2.0f * depth * halfTan);
       return lodFor(pixels);
     };
-    const auto partition = [&](std::vector<Instance>& items,
-                               const std::array<InstanceSet::Batch, kShapeSlots>& batches,
-                               LodCounts& counts) {
+    // Every batch that is not partitioned keeps level 0 for all its instances (key 0).
+    const auto classify = [&](const std::vector<Instance>& items, std::uint8_t* keys,
+                              const std::array<InstanceSet::Batch, kShapeSlots>& batches,
+                              LodCounts& counts) {
       for (std::size_t s = 0; s < batches.size(); ++s) {
         const auto& batch = batches[s];
         if (batch.count == 0) continue;
@@ -3323,22 +3328,44 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
           counts[s][0] = batch.count;
           continue;
         }
-        const auto begin = items.begin() + static_cast<std::ptrdiff_t>(batch.first);
-        const auto end = begin + static_cast<std::ptrdiff_t>(batch.count);
-        std::stable_sort(begin, end, [&](const Instance& a, const Instance& b) {
-          return lodOf(a, s) > lodOf(b, s);
-        });
-        for (auto it = begin; it != end; ++it) ++counts[s][static_cast<std::size_t>(lodOf(*it, s))];
+        for (std::size_t i = batch.first; i < batch.first + batch.count; ++i) {
+          const int lod = lodOf(items[i], s);
+          keys[i] = static_cast<std::uint8_t>(lod);
+          ++counts[s][static_cast<std::size_t>(lod)];
+        }
       }
     };
-    partition(opaqueOrdered, set.batches, opaqueLods);
-    partition(adjacentOrdered, set.adjacentBatches, adjacentLods);
+    classify(set.instances, opaqueKeys, set.batches, opaqueLods);
+    classify(set.adjacent, adjacentKeys, set.adjacentBatches, adjacentLods);
   }
+  // Writes `items` to `dst` in the set's order, then lays each batch with more than one
+  // level out again coarsest level first: a counting sort over the keys, in the set's
+  // order within a level. A batch that was not partitioned is left as copied.
+  const auto layOut = [&](const std::vector<Instance>& items, const std::uint8_t* keys,
+                          const std::array<InstanceSet::Batch, kShapeSlots>& batches,
+                          const LodCounts& counts, Instance* dst) {
+    if (items.empty()) return;
+    std::memcpy(dst, items.data(), items.size() * sizeof(Instance));
+    for (std::size_t s = 0; s < batches.size(); ++s) {
+      const auto& batch = batches[s];
+      if (batch.count == 0 || batch.first + batch.count > items.size()) continue;
+      if (counts[s][0] == batch.count) continue;  // one level: the copy is the layout
+      std::array<std::uint32_t, kPieceLods> next{};
+      std::uint32_t at = 0;
+      for (int lod = kPieceLods - 1; lod >= 0; --lod) {
+        next[static_cast<std::size_t>(lod)] = at;
+        at += counts[s][static_cast<std::size_t>(lod)];
+      }
+      for (std::size_t i = batch.first; i < batch.first + batch.count; ++i) {
+        dst[batch.first + next[keys[i]]++] = items[i];
+      }
+    }
+  };
   if (instanceCount > 0) {
     void* mapped = nullptr;
     vkMapMemory(ctx_->device(), instanceMem_[frame], 0, instanceCount * sizeof(Instance),
                 0, &mapped);
-    std::memcpy(mapped, opaqueOrdered.data(), opaqueOrdered.size() * sizeof(Instance));
+    layOut(set.instances, opaqueKeys, set.batches, opaqueLods, static_cast<Instance*>(mapped));
     std::memcpy(static_cast<char*>(mapped) + flourishBase * sizeof(Instance),
                 set.flourish.data(), set.flourish.size() * sizeof(Instance));
     std::memcpy(static_cast<char*>(mapped) + scaffoldBase * sizeof(Instance),
@@ -3359,7 +3386,8 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
     copyHolo(set.holo, holoBase);
     copyHolo(set.holoTokens, holoTokenBase);
     copyHolo(set.holoBeam, holoBeamBase);
-    copyHolo(adjacentOrdered, adjacentBase);
+    layOut(set.adjacent, adjacentKeys, set.adjacentBatches, adjacentLods,
+           static_cast<Instance*>(mapped) + adjacentBase);
     vkUnmapMemory(ctx_->device(), instanceMem_[frame]);
   }
 

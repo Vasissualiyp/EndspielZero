@@ -278,3 +278,94 @@ at game distance. `tools/figurines.py --check` reports the eight files current. 
 were re-run on the final tree (see the run's final message for the counts). Nothing in the
 code, the generator or the models changed on 2026-12-04; this entry and the commit message
 are the only additions.
+
+### 2026-12-04 — review fixes (round 1; Claude Fable, branch `m28-figurines`)
+
+The reviewer's six points (`m28.r1.review.md`), in their order. The generator and the
+eight model files are untouched; the level-0 meshes are the same triangles and vertices
+as before (pawn 3 360 / 1 970, queen 8 288 / 5 474, every count in the table above holds).
+
+1. **Facet streaks at the game's levels of detail - fixed.** Right: `smoothShade` decided
+   every crease with the fixed 45° in 3-D, which at 12 and 8 segments let a facet plus a
+   profile bend cross the threshold on one side of a vertex and not the other, so the
+   averaged normals leaned (tangential part up to 0.38 at level 3 - flat facets). The fix
+   is the reviewer's second alternative: a lathe is smooth *round its axis* at any segment
+   count. `assembleModel` tells `smoothShade` how many of the first faces came from the
+   sweep; two of those meeting at a ring vertex are compared in the profile plane
+   (signed radial, height), so the sweep's own turn never counts as a crease and the
+   faces averaged round a vertex are the same set on both sides of it. The 45° crease
+   still applies along the profile (a collar keeps its step), in 3-D to every element and
+   to any lathe/element pair, and at a vertex *on* the axis (a cone's apex, a cap's
+   centre: no azimuth to be one-sided about; the archetype horn's spike needs this, or
+   its apex normal goes axial and 66° off every face). Tests: the no-seam test now runs
+   at every level 0..3 for `dome` and `chevron` (it failed at 2 and 3 before: 728
+   assertions), and a new case sweeps a stepped profile at 6, 8, 12 and 48 segments and
+   requires no tangential part anywhere and a kept crease at the step. Re-shot: see
+   "Captures" below.
+2. **`lodModel` raised low segment counts; every custom body got levels - fixed.** Right
+   on both. `out.segments` is now `min(segments, max(8, segments >> lod))`, so a square or
+   hexagonal body stays what it was authored (new test over 3, 4, 6, 8, 16 and 48). And
+   `render::lodsPayFor(model)` (smooth, or 24 segments and more; `kLodWorthSegments`)
+   gates `appendLods`: an unsmoothed body under that - every pre-M28 designer or variant
+   body, the archetype models' 20 segments included - keeps its one authored mesh and
+   `hasLods` false, so it is drawn exactly as before this slice at every distance, with
+   `--figurines 0` or 1 (new test: a 4-segment and a 20-segment unsmoothed custom body
+   give the one mesh at every level the library hands out, a 24-segment one gets levels;
+   the library test's custom body is now a smooth one, since the archetype crown no
+   longer qualifies).
+3. **The knight - not changed here.** The review itself places it in M28b §2 ("the
+   place to fix it"), and the two ears, mane strands and nostril are a redesign of the
+   generator's head, not a fix of this slice; it stays a recorded deviation above and is
+   M28b's first item. The review's request that M28b confirm it at game distance, not
+   only at 4x, is noted for that slice.
+4. **Lab-off identity evidence - recorded.** See "Captures" below for the files
+   compared and the result; the gui test is unchanged (a baseline from an older binary
+   cannot live in a test, and the settings screen draws pieces, so its only in-test
+   contract would be "differs with figurines on", which says nothing about identity).
+5. **Sheet gaps.** The `v3check` sheet was 1 332 px (three views); re-rendered with all
+   five views at 2 220 px. A 64 px sheet did not exist: the trays and graveyard draw the
+   *flat icons* (`drawIconTable` in `ui.cpp`), not the figurines, so the spec's "64 px
+   tray/graveyard sizes" reaches the figurines only as a piece 64 px tall on the board;
+   `tools/figurine_sheet.py --distance 6.25 --zoom 4` now shoots that (the pieces at the
+   level `lodFor(64)` = 1 picks, crops blown up 4x), sheets in `out/m28/small/`, and a
+   new test rasterises the six at that level on a 64² grid and requires the pairwise
+   silhouettes to differ by more than 15 % still. The v2 sheet was overwritten and cannot
+   be restored (its state - the 0.02 slit, the 0.24 head - is not in any commit); the
+   written record above is what remains. The `.files` list is a handoff artefact outside
+   the repo by design.
+6. **Performance housekeeping - done.** `BoardRenderer::record` no longer copies
+   `set.instances`/`set.adjacent` or sorts with a projecting comparator: each instance's
+   level is computed once into a byte (`lodKeys_`, kept for its capacity) and each batch
+   is laid out coarsest-first by a counting sort straight into the mapped instance
+   buffer, in the set's own order within a level - the same layout the stable sort gave,
+   so no capture changes. The 5 % target stays missed and recorded; M28b §1 measures it on
+   a GPU.
+
+**Captures (this run, lavapipe).**
+- *Lab-off identity.* The 2026-12-03 16:44 captures in `out/m28/before/noPieces/`
+  (made by the pre-M28 binary at 1920×1080, `standard --lab 0`) against the fixed binary:
+  `--screen menu`, `--screen welcome`, `--screen quit`, `--flat` and `--theme manifold
+  --screen menu` are **byte-identical**; `--screen settings` and `--screen info` draw the
+  3-D board behind the panel and differ by 2 019 px with the figurines on, and are
+  byte-identical with `--figurines 0`. The `--figurines 0` game captures
+  (`out/m28/before/game-*.png`, nine files) re-shot by the fixed binary are byte-identical
+  to the ones the M28 commit's binary made, so the `record` rewrite changes no layout;
+  `ctest gui-figurines`' two `--figurines 0` fixture frames and both menu frames are
+  byte-identical too, and only its two figurines-on frames changed (the far pieces at
+  levels 1–3).
+- *The streaks.* `out/m28/after/game-console.png` and the 4x crops re-shot; the change is
+  on every pawn and back-rank piece and nowhere else (`magick compare`). At 10x
+  (`out/m28/after/fix1-pawn-10x-old-new.png`, `fix1-king-10x-old-new.png`, old left, new
+  right) the old king's shaft carries two dark vertical bands and the old pawn's stem a
+  dark notch; the new ones shade as one smooth gradient. The level-0 close-ups
+  (`out/m28/after/sheet-*`, re-rendered, 2 220 px) are unchanged to the eye - smooth,
+  seam-free, nothing floating; the manifold banding is the hologram raster as before.
+- *64 px.* `out/m28/small/sheet-{white,black}-console.png` (2 220 px, 4x crops of the
+  pieces at about 64 px): pawn (ball, collar), knight (bent head), bishop (pointed
+  mitre), rook (battlements), queen (coronet), king (cross), unicorn (spike) and the
+  backward pawn's bowl tell apart in all five views; no streak at that size either.
+- *v3check* re-rendered with all five views (`out/m28/v3check/sheet-white-console.png`,
+  2 220 px); the pieces are the final ones, which is what v3 was.
+
+**Gates (this run):** `precommit: OK`; `[figurines]` 26 cases; `tools/test.sh --build
+render app view` 901 cases, all passed; `ctest -L gui` 65/65 serially (833 s).
