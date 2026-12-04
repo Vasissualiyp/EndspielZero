@@ -275,6 +275,10 @@ struct MixerStart::State {
 
 MixerStart::MixerStart(std::chrono::milliseconds timeout, Init init)
     : state_(std::make_shared<State>()) {
+  // SDL3 documents SDL_InitSubSystem as main-thread only. The main thread blocks right here
+  // while the worker runs, so on a normal start nothing runs concurrently; the exposure is
+  // the timeout case (a stuck PipeWire), accepted for that broken setup only, where the
+  // alternative is a game that never opens.
   std::thread([state = state_, init = std::move(init)] {
     std::unique_ptr<Mixer> made = init();
     const std::lock_guard lock(state->mutex);
@@ -286,8 +290,8 @@ MixerStart::MixerStart(std::chrono::milliseconds timeout, Init init)
   timedOut_ = !state_->done.wait_for(lock, timeout, [&] { return state_->finished; });
   if (timedOut_) {
     std::fprintf(stderr,
-                 "endspielzero: audio start-up did not answer in %lld ms; continuing silent\n",
-                 static_cast<long long>(timeout.count()));
+                 "endspielzero: %s: start-up did not answer in %lld ms; continuing silent\n",
+                 status().c_str(), static_cast<long long>(timeout.count()));
   }
 }
 

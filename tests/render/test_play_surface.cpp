@@ -1748,7 +1748,7 @@ TEST_CASE("the Klein gluing seams are ordinary cell steps, not gaps", "[render]"
 
 TEST_CASE("a file slide never tears the Klein rank seam (M33)", "[render]") {
   // The rank seam glues u to 1-u, so a constant shift of u opens it by twice the shift:
-  // 3.1 world units at slideU 1. The surface snaps the shift to a half lap, so every
+  // 3.1 world units at slideU 1. A Klein bottle takes no file slide at all, so every
   // slide in two laps closes the seam to float noise.
   const VariantSpec& v = *new VariantSpec(test::loadVariant("klein"));
   const int nx = static_cast<int>(v.dims.extent(0));

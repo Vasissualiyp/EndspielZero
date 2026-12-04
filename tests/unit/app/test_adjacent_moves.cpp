@@ -413,3 +413,108 @@ TEST_CASE("every cue on the Klein copies names a legal target (M33)", "[unit][ap
     if (h.target) CHECK(legal.count(h.source) == 1);
   }
 }
+
+TEST_CASE("the Klein copy cues are exact for a lone Q, N and K on every cell (M33)",
+          "[unit][app]") {
+  // The Klein audit's sweep (M33 review): a lone piece on each cell, selected with the tiled
+  // view on. Every target cue names a legal target; its drawn displacement, walked with the
+  // engine's own transport, lands on the cued cell; and no legal target that an in-ring
+  // straight route reaches goes without a cue. 4700 cues sit on copies.
+  auto probe = open("klein");
+  const VariantSpec& v = probe->variant();
+  const int nx = static_cast<int>(v.dims.extent(0)), nz = static_cast<int>(v.dims.extent(1));
+  int onCopy = 0, extra = 0, wrong = 0, missingInRing = 0;
+  for (const char sym : {'Q', 'N', 'K'}) {
+    for (CellId c = 0; c < v.dims.cellCount(); ++c) {
+      const Coord co = v.dims.toCoord(c);
+      std::string fen;
+      for (int r = nz - 1; r >= 0; --r) {
+        if (r != co.c[1]) {
+          fen += "8";
+        } else {
+          if (co.c[0] > 0) fen += std::to_string(co.c[0]);
+          fen += sym;
+          if (co.c[0] < nx - 1) fen += std::to_string(nx - 1 - co.c[0]);
+        }
+        if (r > 0) fen += "/";
+      }
+      fen += " w - - 0 1";
+      auto s = open("klein");
+      REQUIRE(s->loadFen(fen).has_value());
+      s->setAdjacent(on());
+      click(*s, c);
+      const auto copies =
+          view::adjacentCopies(s->variant(), s->viewConfig(), view::kAdjacentRings);
+      const auto placeOf = [&](CellId id) {
+        for (const auto& p : s->placements())
+          if (p.cell == id) return p;
+        FAIL("no placement");
+        return view::Placement{};
+      };
+      const view::Placement from = placeOf(c);
+      std::set<CellId> legal, cued;
+      for (const Move& m : s->game().legalMoves())
+        if (m.from == c) legal.insert(m.to);
+      for (const view::CopyHighlight& h : s->copyHighlights()) {
+        if (!h.target) continue;
+        cued.insert(h.source);
+        if (!legal.count(h.source)) {
+          ++extra;
+          continue;
+        }
+        const view::AdjacentCopy* copy = nullptr;
+        for (const auto& cp : copies)
+          if (cp.stepU == h.stepU && cp.stepV == h.stepV) copy = &cp;
+        REQUIRE(copy != nullptr);
+        if (h.stepU || h.stepV) ++onCopy;
+        const view::Placement at = view::copyPlacement(
+            *copy, placeOf(view::copyLocalCell(*copy, h.source, s->variant())), s->variant(),
+            s->viewConfig());
+        int dx = static_cast<int>(std::lround(at.x - from.x));
+        int dy = static_cast<int>(std::lround(at.y - from.y));
+        const bool knight = (std::abs(dx) == 1 && std::abs(dy) == 2) ||
+                            (std::abs(dx) == 2 && std::abs(dy) == 1);
+        int n = std::max(std::abs(dx), std::abs(dy));
+        int sx = (dx > 0) - (dx < 0), sy = (dy > 0) - (dy < 0);
+        if (knight) {
+          sx = dx;
+          sy = dy;
+          n = 1;
+        } else if (!(dx == 0 || dy == 0 || std::abs(dx) == std::abs(dy))) {
+          ++wrong;
+          continue;
+        }
+        std::array<std::int16_t, kMaxDims> vec{};
+        vec[0] = static_cast<std::int16_t>(sx);
+        vec[1] = static_cast<std::int16_t>(sy);
+        Walker w = v.geom.start(c, Direction::make(vec, 2));
+        for (int k = 0; k < n; ++k) v.geom.step(w);
+        if (w.cell != h.source) ++wrong;
+      }
+      for (CellId t : legal) {
+        if (cued.count(t)) continue;
+        bool inRing = false;
+        for (int ddx = -1; ddx <= 1 && !inRing; ++ddx) {
+          for (int ddy = -1; ddy <= 1 && !inRing; ++ddy) {
+            if (!ddx && !ddy) continue;
+            std::array<std::int16_t, kMaxDims> vv{};
+            vv[0] = static_cast<std::int16_t>(ddx);
+            vv[1] = static_cast<std::int16_t>(ddy);
+            Walker w = v.geom.start(c, Direction::make(vv, 2));
+            for (int k = 1; k <= 30; ++k) {
+              v.geom.step(w);
+              const int ex = co.c[0] + ddx * k, ey = co.c[1] + ddy * k;
+              if (ex < -nx || ex >= 2 * nx || ey < -nz || ey >= 2 * nz) break;
+              if (w.cell == t && (sym == 'Q' || k == 1)) inRing = true;
+            }
+          }
+        }
+        if (inRing) ++missingInRing;
+      }
+    }
+  }
+  CHECK(extra == 0);
+  CHECK(wrong == 0);
+  CHECK(missingInRing == 0);
+  CHECK(onCopy == 4700);
+}

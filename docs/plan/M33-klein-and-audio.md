@@ -47,3 +47,10 @@ Commit: `render: Klein seams stay closed under a slide, tied-route copy cues, au
 - Section 2: `tracePath` records up to 4 equal-length tied routes (`MovePath::ties`); `tiledPath` tries them when the first has no in-ring route. Tests: Q a1-d3 shows a cue on a copy; every Klein copy cue names a legal target.
 - Section 3: `audio::MixerStart` runs `Mixer::create` on a detached worker, waits 3 s in `main.cpp`, then reports "audio unavailable" on stderr and goes on silent; the loop adopts the mixer if it arrives late. Tests inject a blocking and an instant init. Capture paths unchanged.
 - Deviation: none.
+2026-12-04: review fixes (round 1).
+- Defect 1: the sweep is now a test, "the Klein copy cues are exact for a lone Q, N and K on every cell (M33)": every target cue is legal, its drawn displacement walked with `geom.step` lands on the cued cell, no legal target with an in-ring straight route lacks a cue, and exactly 4700 cues sit on copies.
+- Defect 3: the locus-test comment now says a Klein bottle takes no file slide at all.
+- Defect 4: the timeout log line prints `status()` ("audio unavailable: start-up did not answer in N ms; continuing silent").
+- Defect 5: comment in `MixerStart` records that SDL init off the main thread is accepted for the timeout case only. The manual quit-after-timeout check was not run (needs a hung PipeWire); the worker only holds shared state, so exit does not join it.
+- Defect 6: `out/` is untracked scratch, not listed; sheet halves are labelled in this entry (left before, right after).
+- Defect 2: gates (2026-12-04): `precommit: OK`; `[render]~[slow]` 427 cases, `[app]` 239, `[view]` 229, `[audio]` 7 all pass; `ctest -L gui` 65/65 pass, run serially. Not done: a full capture diff against a parent-commit build (no second build was made). Only Klein slide captures and tied-route ADJ cues can change by construction; `--slide 2` on Klein renders byte-identical to slide 0 (checked in review).
