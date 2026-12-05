@@ -1141,3 +1141,20 @@ on each rail (rails rise by at least 5 levels: left 35 -> 60, right 72 -> 113) a
 middle must not change; the `gui-tutorial` timeout is 900 s. Observation for M31.7: the
 doughnut is drawn small (about 500 px of 1920). The "Sonnet 5.5" trailer is the attribution the
 harness specifies, so it stays.
+
+**M31.4 review fixes, round 2, 2026-12-05 (Claude Sonnet 5.5).** Both defects were right.
+(1) The solved tiles of lessons 4 and 5 were failed captures of step 1 (`--tutorial-solved`
+without `--tutorial-step 1`); reshot with the step flag, and `out/m31/4r2/` holds the sheets
+(`sheet_l3`..`sheet_l6`, tile order in the file name's lesson: settled / rung 2 / rung 3 / solved;
+lessons 4 and 5: press step, its rung 2, step 1 settled, rung 2, rung 3, solved). All four looked
+at: the solved tiles now show the "Solved." card, `1. b2g5` with the copies still drawn and the
+doughnut with the rook on the top. ImageMagick's `-label` captions do not render on this machine,
+so the order is the caption. `check_tutorial.cmake` now shoots both solved frames (and fails if one
+equals its unsolved step). (2) `setupTutorialCapture` (`src/gui/main.cpp`) returns false when
+`tutorial hint`/`wrong`/`solve` is refused, and after `--tutorial-wrong` the phase must be `Wrong`,
+after `--tutorial-solved` `Solved` or `Complete`; `WILL_FAIL` ctest `gui-tutorial-bad-solve`
+(`--tutorial 4 --tutorial-solved`) sits beside the bad-lesson/bad-card tests (checked: rc=1 with the
+refusal on stderr, and lessons 1/2 `--tutorial-wrong`/`-solved` still exit 0). Minor: the sheet_lab
+"rung 3" tiles of lessons 4/5 are rung 3 of the press step (ADJ/SHAPE ringed); the Status above said
+"rung 3" without saying so - no lab frame of the copy highlight or the shape at rung 3 exists, and
+the spec asks only for lab on and off, so none was added.

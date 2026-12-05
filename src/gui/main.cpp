@@ -2292,9 +2292,24 @@ bool setupTutorialCapture(app::Shell& shell) {
   }
   for (int k = 0; k < gTutorialStep; ++k)
     if (!run("tutorial press")) return false;
-  for (int r = 0; r < gTutorialHint; ++r) (void)run("tutorial hint");
-  if (gTutorialWrong) (void)run("tutorial wrong");
-  if (gTutorialSolved) (void)run("tutorial solve");
+  for (int r = 0; r < gTutorialHint; ++r)
+    if (!run("tutorial hint")) return false;
+  // A refusal is not the only failure: the phase says whether the flag did what it names.
+  if (gTutorialWrong) {
+    if (!run("tutorial wrong")) return false;
+    if (shell.tutorial().phase() != app::TutorPhase::Wrong) {
+      std::fprintf(stderr, "--tutorial-wrong: the lesson did not take a wrong move\n");
+      return false;
+    }
+  }
+  if (gTutorialSolved) {
+    if (!run("tutorial solve")) return false;
+    const app::TutorPhase ph = shell.tutorial().phase();
+    if (ph != app::TutorPhase::Solved && ph != app::TutorPhase::Complete) {
+      std::fprintf(stderr, "--tutorial-solved: the lesson is not solved\n");
+      return false;
+    }
+  }
   shell.advanceTutorial(0.016f);
   return true;
 }

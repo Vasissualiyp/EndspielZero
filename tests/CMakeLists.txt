@@ -239,7 +239,12 @@ if(TARGET endspielzero_gui)
     COMMAND $<TARGET_FILE:endspielzero_gui> --tutorial-card 99
             --shot ${CMAKE_BINARY_DIR}/render-captures/tutorial-bad-card.ppm
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-  set_tests_properties(gui-tutorial-bad-lesson gui-tutorial-bad-card PROPERTIES
+  # --tutorial-solved on a press step is refused; the capture must not exit 0 with the unsolved board.
+  add_test(NAME gui-tutorial-bad-solve
+    COMMAND $<TARGET_FILE:endspielzero_gui> standard --tutorial 4 --tutorial-solved
+            --shot ${CMAKE_BINARY_DIR}/render-captures/tutorial-bad-solve.ppm
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  set_tests_properties(gui-tutorial-bad-lesson gui-tutorial-bad-card gui-tutorial-bad-solve PROPERTIES
     LABELS "render;gui" TIMEOUT 120 WILL_FAIL TRUE
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
   add_test(NAME gui-m27-seamhover

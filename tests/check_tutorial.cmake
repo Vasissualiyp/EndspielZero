@@ -60,6 +60,13 @@ shot(l5shape --tutorial 5 --tutorial-step 1)
 shot(l5s0 --tutorial 5 --tutorial-step 1 --hud-framing 0)
 shot(l5s2 --tutorial 5 --tutorial-step 1 --tutorial-hint 2 --hud-framing 0)
 shot(l6 --tutorial 6)
+# The solved card of a lesson that opens with a press step (the flag needs --tutorial-step 1, and
+# a capture that did not solve exits nonzero), and it is not the unsolved step's picture.
+shot(l4solved --tutorial 4 --tutorial-step 1 --tutorial-solved --hud-framing 0)
+shot(l5solved --tutorial 5 --tutorial-step 1 --tutorial-solved --hud-framing 0)
+if(hash_l4solved STREQUAL hash_l4r0 OR hash_l5solved STREQUAL hash_l5s0)
+  message(FATAL_ERROR "a solved capture equals its unsolved step")
+endif()
 shot(l3settled --tutorial 3 --theme manifold --lab 1 --deploy-t 30)
 shot(l3deploy --tutorial 3 --theme manifold --lab 1 --deploy-t 1.0)
 
