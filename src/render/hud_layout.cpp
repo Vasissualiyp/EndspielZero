@@ -116,7 +116,7 @@ CoachPlacement coachRect(HudRect viewport, HudRect left, HudRect right, float he
   }
   // Docked it is a column of the right edge, and the board stays framed on the screen's
   // centre: the floor is a quarter of the screen at most, or at 3x it would reach past it.
-  const float floorWidth = std::min(320 * scale, viewport.width * .25f);
+  const float floorWidth = std::min(320 * scale, viewport.width * .3f);
   const float width = std::min({560 * scale, viewport.width - 2 * margin,
                                 std::max(floorWidth, right.width)});
   const float x = std::max(viewport.x + margin, right.x + right.width - width);

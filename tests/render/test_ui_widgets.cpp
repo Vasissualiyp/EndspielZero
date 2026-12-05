@@ -546,4 +546,20 @@ TEST_CASE("a flat copy token's packed ink carries I(d) in alpha once (M26.7b)",
     CHECK(std::abs(byte(IM_COL32_B_SHIFT) - 102) <= 1);
   }
 }
+TEST_CASE("a screen title steps down to fit its pane, never below half (M31.3 round 2)",
+          "[render][widgets]") {
+  CHECK(render::widgets::fitTitleSize(40, 300, 400) == 40);   // it fits: untouched
+  CHECK(render::widgets::fitTitleSize(40, 800, 400) == 20);   // twice too wide: half
+  CHECK(render::widgets::fitTitleSize(40, 500, 400) == 32);   // a quarter too wide
+  CHECK(render::widgets::fitTitleSize(40, 4000, 400) == 20);  // never below half
+  CHECK(render::widgets::fitTitleSize(40, 500, 0) == 40);     // no pane measured: untouched
+}
+TEST_CASE("the hub caption counts the loaded lessons and sums their target seconds (M31.3 round 2)",
+          "[render][widgets]") {
+  using render::widgets::lessonsCaption;
+  CHECK(lessonsCaption({30, 30}) == "Two short lessons, about a minute");
+  CHECK(lessonsCaption({45}) == "One short lesson, about a minute");
+  CHECK(lessonsCaption({60, 60, 60}) == "Three short lessons, about 3 minutes");
+  CHECK(lessonsCaption(std::vector<int>(13, 60)) == "13 short lessons, about 13 minutes");
+}
 #endif

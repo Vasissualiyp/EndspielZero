@@ -3430,9 +3430,15 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     const bool done = phase == app::TutorPhase::Solved || phase == app::TutorPhase::Complete;
     auto* label = static_cast<ImFont*>(fontLabel_);
     auto* actionF = actionFont();
+    const HudRect viewport{vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y};
+    const float sc = px(1.0f);
+    const CoachPlacement probe = coachRect(viewport, variantRect, statusRect, 0, sc);
+    // A narrow docked column keeps the eyebrow to one line: the variant is on the dock's
+    // own panel anyway.
     const std::string eyebrow =
         "LESSON " + std::to_string(tutor.current().value_or(0) + 1) + " OF " +
-        std::to_string(tutor.levels().size()) + " - " + upper(doc.variant);
+        std::to_string(tutor.levels().size()) +
+        (probe.docked ? std::string() : " - " + upper(doc.variant));
     std::string body;
     std::string gloss;
     std::string hintLine;
@@ -3448,34 +3454,49 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
             if (g.term == term)
               gloss += (gloss.empty() ? "" : "  ") + std::string(g.term) + ": " +
                        std::string(g.definition);
-      if (tutor.rung() >= 1 && !step.hint.empty()) hintLine = step.hint;
+      if (tutor.rung() >= 1 && !step.hint.empty()) {
+        hintLine = step.hint;
+        // Docked, the hint is what the player asked for: it takes the gloss's place.
+        if (probe.docked) gloss.clear();
+      }
     }
     // Place first with the width alone, measure the text in that width, then place again.
-    const HudRect viewport{vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y};
-    const float sc = px(1.0f);
-    const float wrap = coachRect(viewport, variantRect, statusRect, 0, sc).rect.width -
-                       2 * hudPad;
+    const float wrap = probe.rect.width - 2 * hudPad;
     auto* bodyF = static_cast<ImFont*>(fontBody_);
-    const auto lines = [&](ImFont* f, const std::string& text) {
-      return text.empty() ? 0.0f
-                          : f->CalcTextSizeA(f->FontSize, FLT_MAX, wrap, text.c_str()).y;
-    };
     const float gapY = ImGui::GetStyle().ItemSpacing.y;
     const bool pieceLink = tutor.current() == std::optional<std::size_t>(0) && !done;
     const float buttonH = std::ceil(controlHeight());
-    // The instruction is set in the body font; the gloss and the hint are captions.
-    const float headH = lines(label, eyebrow) + lines(actionF, doc.title) + 2 * gapY;
-    const float textH =
-        lines(small, done ? std::string("Solved.") : std::string()) + lines(bodyF, body) +
-        lines(small, gloss) + lines(small, hintLine) + (pieceLink ? label->FontSize : 0.0f) +
-        gapY * static_cast<float>(1 + (gloss.empty() ? 0 : 1) + (hintLine.empty() ? 0 : 1) +
-                                  (pieceLink ? 1 : 0) + (done ? 1 : 0));
-    float h = headH + textH + buttonH + 2 * hudPad + px(4.0f);
-    CoachPlacement place = coachRect(viewport, variantRect, statusRect, h, sc);
-    // Never run into the dock: past that, the text scrolls inside the panel.
-    const float room = dockRect.y - margin - place.rect.y;
-    const bool scrolls = h > room;
+    // The instruction is set in the body font; the gloss and the hint are captions. When the
+    // docked column cannot hold it all at full size the type steps down (to 60%) until it
+    // fits, so no word is ever behind a scrollbar.
+    constexpr const char* kPieceLink = "New to chess? How the pieces move";
+    float k = 1.0f;
+    float headH = 0, textH = 0, h = 0;
+    CoachPlacement place;
+    float room = 0;
+    bool scrolls = false;
+    for (;; k -= .05f) {
+      const auto lines = [&](ImFont* f, const std::string& text) {
+        return text.empty()
+                   ? 0.0f
+                   : f->CalcTextSizeA(f->FontSize * k, FLT_MAX, wrap, text.c_str()).y;
+      };
+      headH = lines(label, eyebrow) + lines(actionF, doc.title) + 2 * gapY;
+      textH = lines(small, done ? std::string("Solved.") : std::string()) +
+              lines(bodyF, body) + lines(small, gloss) + lines(small, hintLine) +
+              (pieceLink ? lines(label, kPieceLink) : 0.0f) +
+              gapY * static_cast<float>(1 + (gloss.empty() ? 0 : 1) +
+                                        (hintLine.empty() ? 0 : 1) + (pieceLink ? 1 : 0) +
+                                        (done ? 1 : 0));
+      h = headH + textH + buttonH + 2 * hudPad + px(4.0f);
+      place = coachRect(viewport, variantRect, statusRect, h, sc);
+      // Never run into the dock.
+      room = dockRect.y - margin - place.rect.y;
+      scrolls = h > room;
+      if (!scrolls || !place.docked || k <= .6f) break;
+    }
     if (scrolls) {
+      // Past the smallest type the text scrolls inside the panel.
       h = std::max(room, headH + buttonH + 2 * hudPad + px(44.0f));
       place = coachRect(viewport, variantRect, statusRect, h, sc);
     }
@@ -3483,8 +3504,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     // The two buttons share the panel's width: narrower than the pair wants, both shrink.
     const auto pair = [&](float a, float b) {
       const float want = px(a) + px(b) + ImGui::GetStyle().ItemSpacing.x;
-      const float k = std::min(1.0f, wrap / want);
-      return std::pair<float, float>{px(a) * k, px(b) * k};
+      const float shrink = std::min(1.0f, wrap / want);
+      return std::pair<float, float>{px(a) * shrink, px(b) * shrink};
     };
     coachDocked = place.docked;
     coachPanel = place.rect;
@@ -3493,6 +3514,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
                 (scrolls || coachDocked) ? ImVec2(place.rect.width, h) : ImVec2(0, 0));
     ImGui::Dummy(ImVec2(wrap, 0));
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+    ImGui::SetWindowFontScale(k);
     ImGui::PushFont(label);
     ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
     ImGui::TextUnformatted(eyebrow.c_str());
@@ -3506,6 +3528,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     if (scrolls) {
       ImGui::BeginChild("##tutortext", ImVec2(wrap, viewH), false,
                         ImGuiWindowFlags_NoBackground);
+      ImGui::SetWindowFontScale(k);
       ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap - px(12.0f));
     }
     if (done) {
@@ -3535,7 +3558,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     if (pieceLink) {
       ImGui::PushFont(label);
       ImGui::PushStyleColor(ImGuiCol_Text, col(t.rift));
-      ImGui::TextUnformatted("New to chess? How the pieces move");
+      ImGui::TextUnformatted(kPieceLink);
       ImGui::PopStyleColor();
       ImGui::PopFont();
       if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -3546,6 +3569,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       ImGui::EndChild();
     }
     ImGui::PopTextWrapPos();
+    ImGui::SetWindowFontScale(1.0f);
     const bool keys = !ImGui::GetIO().WantTextInput && !session.hotSeat() &&
                       hudContent_ >= 1.0f && !ImGui::IsAnyItemActive();
     bool next = false, again = false, wantHint = false, skip = false, library = false;
@@ -3591,13 +3615,20 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   // older rows fading. The rows are measured with the strings and fonts they are drawn
   // in.
   HudRect ledgerRect;
+  bool ledgerLeft = false;
   if (game.plyCount() > 0) {
     auto* readout = static_cast<ImFont*>(fontMono_);
+    // Beside a docked coach the right column has no room left for it: the ledger moves to the
+    // left column, under the variant panel, and the captured trays go below it.
+    ledgerLeft = coachDocked;
     const float ledgerTop =
-        std::max(statusRect.y + statusRect.height,
-                 coachDocked ? coachPanel.y + coachPanel.height : 0.0f) +
-        margin;
-    const float ledgerHeight = std::max(px(30), dockRect.y - margin - ledgerTop);
+        ledgerLeft ? variantRect.y + variantRect.height + margin
+                   : statusRect.y + statusRect.height + margin;
+    const float rowH = readout->FontSize + px(6.0f);
+    const float ledgerHeight =
+        ledgerLeft ? std::min(std::max(px(30), dockRect.y - margin - ledgerTop),
+                              2 * hudPad + small->FontSize + px(10.0f) + 5 * rowH)
+                   : std::max(px(30), dockRect.y - margin - ledgerTop);
     const auto& moves = game.moveHistory();
     const std::size_t show = moves.size();
     std::vector<HudTextRow> recent;
@@ -3647,8 +3678,10 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     ImGui::PopFont();
     ledger.size = ImVec2(ledgerWidth, ledgerHeight);
     ledgerRect = drawHudText("##recent", recent,
-                             ImVec2(vp->WorkPos.x + vp->WorkSize.x - margin, ledgerTop),
-                             ImVec2(1, 0), overlayFlags, px(1), &ledger);
+                             ImVec2(ledgerLeft ? vp->WorkPos.x + margin
+                                               : vp->WorkPos.x + vp->WorkSize.x - margin,
+                                    ledgerTop),
+                             ImVec2(ledgerLeft ? 0.0f : 1.0f, 0), overlayFlags, px(1), &ledger);
   }
 
   HudRect trayRect;
@@ -3707,8 +3740,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
                         ImGui::CalcTextSize("CAPTURED").x + 7 * small->FontSize * .12f);
       ImGui::PopFont();
       const float top = small->FontSize + px(6);
-      const float trayRoom =
-          dockRect.y - margin - variantRect.y - variantRect.height - margin;
+      const float trayTop = ledgerLeft ? ledgerRect.y + ledgerRect.height : variantRect.y + variantRect.height;
+      const float trayRoom = dockRect.y - margin - trayTop - margin;
       if (y + top + 2 * hudPad > trayRoom) {
         // On a short, highly scaled screen put both sections in one row, retaining both
         // labels and full-size icons. Each section is measured before Begin.
@@ -3730,8 +3763,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         widest = std::max(widest, x - gap);
       }
       ImGui::SetNextWindowPos(
-          ImVec2(vp->WorkPos.x + margin, variantRect.y + variantRect.height + margin),
-          ImGuiCond_Always, ImVec2(0, 0));
+          ImVec2(vp->WorkPos.x + margin, trayTop + margin), ImGuiCond_Always, ImVec2(0, 0));
       ImGui::SetNextWindowSize(ImVec2(widest + 2 * hudPad, y + top + 2 * hudPad),
                                ImGuiCond_Always);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(hudPad, hudPad));
@@ -3800,7 +3832,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   StagePanel stagePanels[] = {{variantRect, StageEdge::Left},
                               {statusRect, StageEdge::Top},
                               {trayRect, StageEdge::Left},
-                              {ledgerRect, StageEdge::Right},
+                              {ledgerRect, ledgerLeft ? StageEdge::Left : StageEdge::Right},
                               {dockRect, StageEdge::Bottom},
                               {coachPanel, coachDocked ? StageEdge::Right : StageEdge::Top}};
   auto stage = render::stageRect(screen, stagePanels, px(4));

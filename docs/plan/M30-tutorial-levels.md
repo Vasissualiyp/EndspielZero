@@ -1069,3 +1069,32 @@ and 3 px (the pulse moves its size, not its opacity). Noted, not fixed (outside 
 Right/Top panel under the 960 px coach) was tried and removed because of the centred framing
 above. Tests: `[render],[app],[view]` 947 cases / 21,715,551 assertions pass; `[render]` 451
 cases; `gui-tutorial` passes (now 13 captures, taken twice); precommit OK; `ctest -L gui` 75/75.
+
+**M31.3 review fixes 2026-12-05 (round 2, Claude Sonnet 5.5).** All four points were right.
+(1) At 3x the docked coach scrolled its words away. The column cannot be wider (the board is
+framed on the screen's centre, and 0.3 of the screen is the most it leaves), so the coach now
+fits its content: the eyebrow is "LESSON n OF N" only when docked (the variant is on the
+variant panel), the hint takes the gloss's place while it is lit, the "New to chess?" link is
+measured wrapped (it was measured as one line and so ran into the buttons), `coachRect`'s
+docked floor is `min(320*scale, 0.3 * the screen)`, and the type steps down in 5% steps to
+60% until the text fits; the scroll child stays only as the last resort. Test: the real-UI
+`[tutorial]` case asserts the `##tutortext` child has no scroll range (or does not exist) for
+lesson 1 at rungs 0-3, lesson 1 `Wrong` and `Solved`, lesson 2 `Solved`, at scales 1 and 3 in
+both themes (it failed with ranges of 49..193 px before the fix). (2) The ledger is
+no longer squeezed between the coach and the dock: beside a docked coach it moves to the left
+column under the variant panel (five rows tall), the captured trays go below it, and the stage
+takes its left edge; test: after the lesson 1 move at scale 3 the ledger's row child is at
+least one row high (it was 4 px). (3) `screenTitle` steps a title down to fit its pane
+(`widgets::fitTitleSize`, never below half), so "PICK UP, PUT DOWN" stays inside the card at
+3x; unit test of `fitTitleSize`. The review's "every card window's content width is no more
+than its size" check was tried as a vertex scan of the pane's draw list and dropped: the
+pane's own frame draws past its edge at 1x as well, so it could not tell the title from the
+frame; the sheet `card3x` and the pure-function test stand in. (4) The lab sheets are retaken
+settled (`--deploy-t 30`, `l1_lab`, `card_lab`) in `out/m31/3r2/`, `out/m31/3/` carries a
+STALE.txt, and rung 2 is on the sheet (`l1_3x_r2`; on lesson 1 it draws nothing extra: no
+seam, no control, as the review allowed). The hub caption is now the pure
+`widgets::lessonsCaption(seconds)` with a unit test (30+30 s -> "Two short lessons, about a
+minute"); the capture flags' non-zero exit is covered by `gui-tutorial-bad-lesson` and
+`gui-tutorial-bad-card` (`WILL_FAIL`, `--tutorial 99`, `--tutorial-card 99`). Deviation: the
+hint replaces the gloss on step 0 when docked (the gloss is on the card and shows again at
+rung 0). Gates: see the commit message.

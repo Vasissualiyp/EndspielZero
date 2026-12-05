@@ -832,6 +832,22 @@ void eyebrow(const char* text, const view::Theme& theme, ImFont* monoFont, float
   ImGui::Dummy(ImVec2(0, size + 6.0f * scale));
 }
 
+std::string lessonsCaption(const std::vector<int>& targetSeconds) {
+  static const char* const words[] = {"Zero", "One",   "Two", "Three", "Four",  "Five", "Six",
+                                      "Seven", "Eight", "Nine", "Ten",  "Eleven", "Twelve"};
+  const std::size_t loaded = targetSeconds.size();
+  int seconds = 0;
+  for (const int s : targetSeconds) seconds += s;
+  const int minutes = std::max(1, (seconds + 30) / 60);
+  return (loaded <= 12 ? std::string(words[loaded]) : std::to_string(loaded)) +
+         " short lesson" + (loaded == 1 ? "" : "s") + ", about " +
+         (minutes == 1 ? std::string("a minute") : std::to_string(minutes) + " minutes");
+}
+
+float fitTitleSize(float size, float wide, float room) noexcept {
+  return room > 0 && wide > room ? std::max(size * 0.5f, size * room / wide) : size;
+}
+
 void screenTitle(const char* text, const view::Theme& theme, ImFont* displayFont,
                  float scale, float sizeMul) {
   const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -839,7 +855,13 @@ void screenTitle(const char* text, const view::Theme& theme, ImFont* displayFont
   const std::string caption = upper(text);
   const float base =
       displayFont != nullptr ? displayFont->FontSize : ImGui::GetFontSize();
-  const float size = base * sizeMul;
+  float size = base * sizeMul;
+  // A title longer than its pane steps down to fit it (not below half), never past the edge.
+  if (displayFont != nullptr) {
+    const float room = ImGui::GetContentRegionAvail().x;
+    const float wide = displayFont->CalcTextSizeA(size, FLT_MAX, 0.0f, caption.c_str()).x;
+    size = fitTitleSize(size, wide, room);
+  }
   if (displayFont != nullptr) {
     dl->AddText(displayFont, size, at, u32(theme.bone), caption.c_str());
   } else {

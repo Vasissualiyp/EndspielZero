@@ -5180,6 +5180,12 @@ TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (
             (coach->Pos.y < st[1] + st[3] && st[1] < coach->Pos.y + coach->Size.y);
         INFO("coach " << coach->Pos.x << "," << coach->Pos.y << " " << coach->Size.x << "x" << coach->Size.y << " stage " << st[0] << "," << st[1] << " " << st[2] << "x" << st[3]);
         CHECK_FALSE(onStage);
+        // The text fits: the coach never scrolls its words away (M31.3 review, round 2).
+        for (const ImGuiWindow* c : coach->DC.ChildWindows)
+          if (std::strstr(c->Name, "##tutortext") != nullptr) {
+            INFO("scroll range " << c->ScrollMax.y << " at " << scale);
+            CHECK(c->ScrollMax.y <= 0.5f);
+          }
         CHECK(coach->Pos.x >= 0);
         CHECK(coach->Pos.y >= 0);
         CHECK(coach->Pos.x + coach->Size.x <= 1920.5f);
@@ -5203,12 +5209,36 @@ TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (
       shell->tutorial().requestHint(*shell->session());
       settle();
       checkCoach();
+      for (int rung = 2; rung <= 3; ++rung) {
+        shell->tutorial().requestHint(*shell->session());
+        settle();
+        checkCoach();
+      }
       shell->restartLevel();
       settle();
       CHECK((*ui)->tutorRing().empty());
       CHECK((*ui)->dockRect("UNDO").has_value());
       CHECK((*ui)->dockRect("RESET").has_value());
       CHECK((*ui)->dockRect("MENU").has_value());
+      // Solved: the success line is whole too (a move is on the ledger, it keeps its rows).
+      clickCell(*shell, "d1");
+      clickCell(*shell, "d4");
+      while (shell->session()->advanceAnimation(1.0f)) {
+      }
+      shell->advanceTutorial(0.016f);
+      REQUIRE(shell->tutorial().phase() == app::TutorPhase::Solved);
+      settle();
+      checkCoach();
+      {
+        // At least the newest row of the move ledger is drawn beside the dock (round 2).
+        const auto* ledger = ImGui::FindWindowByName("##recent");
+        REQUIRE(ledger != nullptr);
+        REQUIRE(ledger->DC.ChildWindows.size() == 1);
+        INFO("ledger " << ledger->Size.y << " rows " << ledger->DC.ChildWindows[0]->Size.y);
+        CHECK(ledger->DC.ChildWindows[0]->Size.y >= 10.0f * scale);
+      }
+      shell->restartLevel();
+      settle();
       // A wrong move: the coach says so and UNDO is ringed.
       clickCell(*shell, "d1");
       clickCell(*shell, "d2");
