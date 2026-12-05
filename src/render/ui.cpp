@@ -3121,8 +3121,19 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     }
   }
   auto* labelFont = static_cast<ImFont*>(fontLabel_);
-  const float hintWidth =
-      dockWidths.empty() ? vp->WorkSize.x - 2 * margin - 2 * hudPad : dock.width;
+  // The hint widens the panel rather than wrapping under a narrow icon dock (M29 merge
+  // review): the button row is centred in it, and only a hint wider than the screen wraps.
+  const float hintLimit = vp->WorkSize.x - 2 * margin - 2 * hudPad;
+  const float hintOneLine =
+      hint.empty() ? 0.0f
+                   : std::ceil(labelFont->CalcTextSizeA(labelFont->FontSize, FLT_MAX, 0,
+                                                        hint.c_str())
+                                   .x) +
+                         2.0f;  // slack: a wrap at exactly the text's width breaks it
+  const float panelWidth =
+      dockWidths.empty() ? hintLimit : std::min(std::max(dock.width, hintOneLine), hintLimit);
+  const float dockShift = dockWidths.empty() ? 0.0f : (panelWidth - dock.width) * .5f;
+  const float hintWidth = panelWidth;
   const ImVec2 hintSize = hint.empty()
                               ? ImVec2(0, 0)
                               : labelFont->CalcTextSizeA(labelFont->FontSize, FLT_MAX,
@@ -3134,7 +3145,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
               ImVec2(.5f, 1.0f),
               dockWidths.empty()
                   ? ImVec2(0, 0)
-                  : ImVec2(dock.width + 2 * hudPad, dockHeight + 2 * hudPad));
+                  : ImVec2(panelWidth + 2 * hudPad, dockHeight + 2 * hudPad));
   const ImVec2 dockOrigin = ImGui::GetCursorScreenPos();
   std::size_t dockIndex = 0;
   const int dockFirstVertex = ImGui::GetWindowDrawList()->VtxBuffer.Size;
@@ -3150,7 +3161,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     float width = iconFor(iconName) != nullptr ? fullRowHeight : px(wordWidth);
     if (!dockWidths.empty()) {
       const auto& rect = dock.buttons.at(dockIndex++);
-      ImGui::SetCursorScreenPos(ImVec2(dockOrigin.x + rect.x, dockOrigin.y + rect.y));
+      ImGui::SetCursorScreenPos(
+          ImVec2(dockOrigin.x + dockShift + rect.x, dockOrigin.y + rect.y));
       width = rect.width;
     }
     return controlButton(id, iconName, title, shortcut, lit, primary, cold, enabled,
@@ -3478,10 +3490,14 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       shell.pause();
 
     if (!hint.empty()) {
-      ImGui::SetCursorScreenPos(ImVec2(dockOrigin.x, dockOrigin.y + dock.height + px(6)));
+      const float hintShift = hintSize.y <= labelFont->FontSize * 1.5f
+                                  ? (panelWidth - hintSize.x) * .5f
+                                  : 0.0f;
+      ImGui::SetCursorScreenPos(
+          ImVec2(dockOrigin.x + hintShift, dockOrigin.y + dock.height + px(6)));
       ImGui::PushFont(labelFont);
       ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
-      ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + dock.width);
+      ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + panelWidth - hintShift);
       ImGui::TextUnformatted(hint.c_str());
       ImGui::PopTextWrapPos();
       ImGui::PopStyleColor();
@@ -3493,8 +3509,9 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   ImDrawList* dockDl = ImGui::GetWindowDrawList();
   for (const auto& rule : dock.rules)
     dockDl->AddRectFilled(
-        ImVec2(dockOrigin.x + rule.x, dockOrigin.y + rule.y),
-        ImVec2(dockOrigin.x + rule.x + rule.width, dockOrigin.y + rule.y + rule.height),
+        ImVec2(dockOrigin.x + dockShift + rule.x, dockOrigin.y + rule.y),
+        ImVec2(dockOrigin.x + dockShift + rule.x + rule.width,
+               dockOrigin.y + rule.y + rule.height),
         u32(t.ember, .35f));
   // Custom draw-list controls don't inherit ImGui alpha. Multiply their actual vertices
   // once, including text/fill, while leaving the panel's edge trace independent.
@@ -3507,7 +3524,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   }
   if (!dockWidths.empty()) {
     ImGui::SetCursorScreenPos(ImVec2(dockOrigin.x, dockOrigin.y));
-    ImGui::Dummy(ImVec2(dock.width, dockHeight));
+    ImGui::Dummy(ImVec2(panelWidth, dockHeight));
   }
   endFramed(hudLevel_, !dockWidths.empty() || shell.attracting() || shell.watching());
   const HudRect dockRect = lastPanel;

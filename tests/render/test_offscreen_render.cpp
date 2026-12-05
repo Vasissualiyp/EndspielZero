@@ -4228,6 +4228,121 @@ TEST_CASE("the dock is icon squares with no words, centred, named on hover (M29)
 }
 
 TEST_CASE(
+    "INITIAL is an icon square on a 2-D board off its initial view; the hint is one line "
+    "(M29 merge review)",
+    "[render][gpu][icons][hud-layout]") {
+  if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
+  SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+  REQUIRE(SDL_Init(SDL_INIT_VIDEO));
+  struct SdlGuard {
+    ~SdlGuard() { SDL_Quit(); }
+  } sdl;
+  SDL_Window* window = SDL_CreateWindow("initial icon", 1280, 720, SDL_WINDOW_HIDDEN);
+  REQUIRE(window);
+  struct WindowGuard {
+    SDL_Window* w;
+    ~WindowGuard() { SDL_DestroyWindow(w); }
+  } guard{window};
+  auto shell = app::Shell::create({"standard"}, {});
+  shell->setVariantLoader(
+      [](const std::string& n) -> Result<VariantSpec> { return test::loadVariant(n); });
+  REQUIRE(shell->startGame("standard").has_value());
+  for (const bool manifold : {true, false}) {
+    CAPTURE(manifold);
+    auto ui = Ui::create(gpu().ctx, window,
+                         manifold ? view::Theme::manifold() : view::Theme::console());
+    REQUIRE(ui);
+    const auto frame = [&] {
+      (*ui)->newFrame();
+      (void)(*ui)->build(*shell, 60);
+      (*ui)->endFrame();
+    };
+    const auto glyphSpread = [&](const ImDrawList& dl) {
+      float lo = 1e9f, hi = -1e9f, quad = 0;
+      for (const auto& v : dl.VtxBuffer)
+        if (glyphVertex(v)) {
+          lo = std::min(lo, v.pos.y);
+          hi = std::max(hi, v.pos.y);
+        }
+      for (int i = 0; i + 2 < dl.VtxBuffer.Size; ++i)
+        if (glyphVertex(dl.VtxBuffer[i]) && glyphVertex(dl.VtxBuffer[i + 2]))
+          quad = std::max(quad, std::abs(dl.VtxBuffer[i + 2].pos.y - dl.VtxBuffer[i].pos.y));
+      return std::pair{hi - lo, quad};
+    };
+    SECTION("the opening hint is one line at 1x and 2x") {
+      for (const float scale : {1.0f, 2.0f}) {
+        CAPTURE(scale);
+        REQUIRE((*ui)->setScale(scale).has_value());
+        frame();
+        frame();
+        REQUIRE(shell->session()->game().plyCount() == 0);
+        const auto* dock = ImGui::FindWindowByName("##controls");
+        REQUIRE(dock);
+        const auto [spread, quad] = glyphSpread(*dock->DrawList);
+        REQUIRE(quad > 0);
+        CHECK(spread < quad * 1.3f);  // a second line would add a full line height
+        // The widened panel keeps the button row centred in it.
+        const auto undo = (*ui)->controlRect("UNDO");
+        const auto menu = (*ui)->controlRect("MENU");
+        REQUIRE(undo.has_value());
+        REQUIRE(menu.has_value());
+        CHECK(std::abs(((*undo)[0] + (*menu)[2]) * .5f -
+                       (dock->Pos.x + dock->Size.x * .5f)) <= 1.5f);
+      }
+    }
+    SECTION("INITIAL follows the view on a 2-D board") {
+      REQUIRE((*ui)->setScale(1).has_value());
+      frame();
+      frame();
+      const float side = std::ceil(widgets::controlHeight());
+      CHECK_FALSE((*ui)->controlRect("INITIAL", "##controls").has_value());
+      app::Action a;
+      a.kind = app::ActionKind::SetScreenAxes;
+      a.text = "rank,file";
+      REQUIRE(shell->session()->apply(a).has_value());
+      frame();
+      frame();
+      const auto* dock = ImGui::FindWindowByName("##controls");
+      REQUIRE(dock);
+      const auto initial = (*ui)->controlRect("INITIAL", "##controls");
+      REQUIRE(initial.has_value());
+      const auto reset = (*ui)->controlRect("RESET", "##controls");
+      const auto mode = (*ui)->controlRect("3D", "##controls");
+      REQUIRE(reset.has_value());
+      REQUIRE(mode.has_value());
+      CHECK(std::abs((*initial)[2] - (*initial)[0] - side) < 1.01f);
+      CHECK(std::abs((*initial)[3] - (*initial)[1] - side) < 1.01f);
+      CHECK((*initial)[0] >= dock->Pos.x);
+      CHECK((*initial)[2] <= dock->Pos.x + dock->Size.x);
+      CHECK((*initial)[0] >= (*reset)[2]);
+      CHECK((*initial)[2] <= (*mode)[0]);
+      shell->settings().controlIcons = false;
+      frame();
+      frame();
+      const auto word = (*ui)->controlRect("INITIAL", "##controls");
+      REQUIRE(word.has_value());
+      CHECK((*word)[2] - (*word)[0] > side + 1);
+      shell->settings().controlIcons = true;
+      app::Action back;
+      back.kind = app::ActionKind::SetScreenAxes;
+      back.text = "file,rank";
+      REQUIRE(shell->session()->apply(back).has_value());
+      frame();
+      frame();
+      CHECK_FALSE((*ui)->controlRect("INITIAL", "##controls").has_value());
+      // The 2D/3D toggle is a view change too (M27 item 1).
+      shell->session()->setFlatView(true);
+      frame();
+      frame();
+      const auto flat = (*ui)->controlRect("INITIAL", "##controls");
+      REQUIRE(flat.has_value());
+      CHECK(std::abs((*flat)[2] - (*flat)[0] - side) < 1.01f);
+      shell->session()->setFlatView(false);
+    }
+  }
+}
+
+TEST_CASE(
     "the trailer's shape controls are the dock's icons; the neural dock is backed "
     "(M29 review)",
     "[render][gpu][icons][hud-layout]") {

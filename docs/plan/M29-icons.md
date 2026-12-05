@@ -293,3 +293,51 @@ were formatted so `tools/precommit.sh` (which checks every staged file) passes.
 Gates: `precommit: OK`; `[render]` 458 cases, `[app]` 264, `[view]` 231, `[figurines]` 31,
 `[icons]` 12, all passed; `ctest -L gui` serial 75 of 75. Sheets looked at:
 `out/m29merge/{dock,hover,dock-manifold,pause,pause-manifold,torus}.png`.
+
+**Review fixes, merge round 1 (2026-12-04; review in `m29merge.r1.review.md`).**
+
+1. *`gui-m27-dock` passed vacuously - fixed.* The review was right: the word-dock's box
+   (x 775..825) now holds the 2D/3D icon's edge whether or not INITIAL exists (peak 217 in
+   both). The INITIAL guard moved to a test with no pixel coordinates -
+   `tests/render/test_offscreen_render.cpp`, "INITIAL is an icon square on a 2-D board off
+   its initial view; the hint is one line": standard at its start has no INITIAL
+   (`controlRect("INITIAL", "##controls")` absent); after `SetScreenAxes rank,file` it is a
+   square of the row height inside the dock, right of RESET and left of 2D/3D; it is absent
+   again after the axes return, and present after a 2D/3D flip (M27 item 1); with
+   `controlIcons = false` it is wider than a square. Both themes. `tests/check_m27_dock.cmake`
+   is re-derived for the icon dock (panel x 688..910 at 1600 x 900): the halves diff frames
+   UNDO/RESET (x 694..796) and MENU (x 853..906), and the INITIAL pixel check is the panel's
+   left edge, which moves from x 688 to x 666 when the slot appears - a box at x 662..674 that
+   is dark at the initial view (peak 9, the negative control, asserted <= 30) and holds the
+   border after `axes rank,file` (peak 55, asserted >= 40). Stale comments fixed.
+2. *Evidence of the merged behaviour* - `out/m29merge/r1/`: `sheet-initial-1x-2x.png`
+   (INITIAL on a 2-D board after `axes rank,file`, and after `--flat` then the 2D/3D click;
+   console, manifold and lab, at 1x and 2x, dock crops enlarged), `sheet-hover-review-torus.png`
+   (the INITIAL hover tooltip "Back to the initial view" in the three looks, the review dock,
+   the lab/console/manifold torus dock) and `sheet-result.png` (the result panel after
+   checkmate, three looks). Looked at all: INITIAL reads as the axes with a target in every
+   look, sits between RESET and 2D/3D, the tooltip names it, the review and torus docks
+   keep their icons, and the opening hint is on one line everywhere (point 3).
+3. *The first-ply hint wrapped to an orphan word - fixed.* `Ui::build` (`src/render/ui.cpp`,
+   the dock block) now sizes the panel `max(dock.width, the hint's one-line width)`
+   (capped to the screen, +2 px so a wrap at exactly the text width does not break it);
+   the button row, its rules and a one-line hint are centred in it. The dock keeps its
+   width when there is no hint (every ply after the first), so only the first frame of a
+   new game is wider (223 px against 196 px at 1x). Test: the same new test case, "the
+   opening hint is one line at 1x and 2x", both themes - the glyph rows in the dock draw
+   list span less than 1.3 glyph heights (the old layout measured 25 px against 12) and
+   the UNDO..MENU row is centred in the panel within 1.5 px.
+4. *Lab-off identity for the merged tree - recorded.* Main d7c5424 was built in a separate
+   worktree and its menu and settings screens (console, manifold, lab: `--screen menu|settings`,
+   `--theme manifold`, `--lab 1 --station menu|settings`, 1280-default captures) compared by
+   sha256 with ee64d88 plus this round: all six equal (`out/m29merge/main.sha` ==
+   `merged.sha`): menu console `3dce03e6...`, menu lab `f410b6e0...`, menu manifold
+   `e008622d...`, settings console `dbbb8d12...`, settings lab `f7b5b916...`, settings
+   manifold `3e40462f...`.
+   Notes not acted on, as the review said: the formatting churn against main is known, and M30
+   should use `Ui::controlRect` rather than add a second registry.
+
+Gates (2026-12-04, lavapipe through the gfx shell): `tools/precommit.sh`: `precommit: OK`.
+`[render]`: 459 test cases, 21,087,028 assertions, all passed. `[app],[view]`: 495 cases,
+636,221 assertions, all passed.
+`ctest -L gui` (serial): 75 of 75 passed (1205 s).
