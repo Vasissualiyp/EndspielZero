@@ -71,7 +71,7 @@ std::string gSeamHover;
 std::string gTutorial, gTutorialCard;
 int gTutorialStep = 0;
 int gTutorialHint = 0;
-bool gTutorialSolved = false, gTutorialWrong = false;
+bool gTutorialSolved = false, gTutorialWrong = false, gTutorialLive = false;
 int gCoach = -1;  // --coach 0|1: draw the lesson's coach panel (default on)
 bool gMatteCapture = false;
 bool gDevOverlay = false;
@@ -2303,7 +2303,8 @@ bool setupTutorialCapture(app::Shell& shell) {
     }
   }
   if (gTutorialSolved) {
-    if (!run("tutorial solve")) return false;
+    // `--move-t` pins the solving move mid-animation, so it is left running.
+    if (!run(gTutorialLive ? "tutorial solve live" : "tutorial solve")) return false;
     const app::TutorPhase ph = shell.tutorial().phase();
     if (ph != app::TutorPhase::Solved && ph != app::TutorPhase::Complete) {
       std::fprintf(stderr, "--tutorial-solved: the lesson is not solved\n");
@@ -4185,7 +4186,7 @@ int main(int argc, char** argv) {
     else if (arg == "--shape-follow" && i + 1 < argc)
       shapeFollow = argv[++i];
     else if (arg == "--move-t" && i + 1 < argc)
-      moveT = std::strtof(argv[++i], nullptr);
+      moveT = std::strtof(argv[++i], nullptr), gTutorialLive = moveT >= 0.0f;
     else if (arg == "--bench-frame" && i + 1 < argc)
       benchFrames = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
     else if (arg == "--ui-click" && i + 1 < argc)

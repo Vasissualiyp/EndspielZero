@@ -1,0 +1,17 @@
+# M30 lesson 8: on a Klein bottle the twisted edge moves a bishop onto the other colour.
+schema = 1
+id = "colour"
+title = "A bishop changes colour"
+idea = "On a Klein bottle the twisted edge moves a bishop onto the other colour."
+variant = "klein"
+start = "8/2B5/8/8/8/8/8/7K/8/4k3/8/8/2n5/8 w - - 0 1"
+terms = ["Klein bottle"]
+solved = "A twist can break a rule you thought was fixed, like a bishop's colour."
+target_seconds = 45
+
+[[step]]
+text = "On a Klein bottle a bishop that crosses the twisted edge changes colour. Take the knight on the light square."
+goal = "capture"
+cell = "c2"
+hint = "Go up and to the right, over the top edge."
+seam = "rank"

@@ -76,6 +76,15 @@ void doPresses(Shell& sh) {
     if (step.control == "ADJ") sh.settings().showAdjacent = true;
     if (step.control == "SHAPE") sh.settings().geometryView = true;
     if (step.control == "CAMERA") sh.settings().cameraMode = "route";
+    if (step.control == "AXES" || step.control == "INITIAL") {
+      // The dock's AXES lays the boards out along another pair of axes; INITIAL undoes it.
+      Action a;
+      a.kind = ActionKind::SetScreenAxes;
+      const DimSpec& d = sh.session()->variant().dims;
+      a.text = step.control == "INITIAL" ? std::string("initial") : d.name(0) + "," + d.name(1);
+      a.gridVertical = step.control == "AXES";
+      REQUIRE(sh.session()->apply(a).has_value());
+    }
     sh.advanceTutorial(0.016f);
     REQUIRE(sh.tutorial().step() == at + 1);
   }
@@ -428,6 +437,49 @@ TEST_CASE("lessons 3-6 are the cylinder and the torus, in course order", "[app][
   CHECK(lv[4].doc->steps[0].control == "SHAPE");
 }
 
+TEST_CASE("lessons 7-10 are the twist, the colour, the cube and the fourth axis, in order",
+          "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-order2.conf"));
+  const auto& lv = shell->tutorial().levels();
+  REQUIRE(lv.size() >= 10);
+  const char* ids[] = {"twist", "colour", "up", "fourth"};
+  const char* variants[] = {"mobius", "klein", "cube5", "hyper4"};
+  for (std::size_t i = 0; i < 4; ++i) {
+    REQUIRE(lv[6 + i].doc.has_value());
+    CHECK(lv[6 + i].doc->id == ids[i]);
+    CHECK(lv[6 + i].doc->variant == variants[i]);
+  }
+  const auto& twist = lv[6].doc->steps;
+  REQUIRE(twist.size() == 3);
+  CHECK(twist[0].control == "SHAPE");
+  CHECK(twist[1].control == "CAMERA");
+  CHECK(twist[2].goal == io::TutorGoal::Capture);
+  const auto& up = lv[8].doc->steps;
+  REQUIRE(up.size() == 3);
+  CHECK(up[0].control == "AXES");
+  CHECK(up[1].control == "INITIAL");
+  CHECK(lv[9].doc->steps.size() == 1);
+}
+
+TEST_CASE("lesson 9's AXES then INITIAL steps run in order and INITIAL cannot come first",
+          "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-axes.conf"));
+  REQUIRE(shell->tutorial().levels().size() >= 9);
+  REQUIRE(shell->startLevel(8).has_value());
+  CHECK(shell->tutorial().step() == 0);
+  shell->advanceTutorial(0.016f);
+  CHECK(shell->tutorial().step() == 0);  // the initial view is not the AXES answer
+  doPresses(*shell);
+  CHECK(shell->tutorial().step() == 2);
+  CHECK(shell->session()->atInitialView());
+  // The validator refuses INITIAL before AXES.
+  auto levels = shell->tutorial().levels();
+  io::LoadedLevel bad = levels[8];
+  std::swap(bad.doc->steps[0], bad.doc->steps[1]);
+  const VariantSpec v = test::loadVariant("cube5");
+  CHECK_FALSE(validateLevel(*bad.doc, v).has_value());
+}
+
 TEST_CASE("a press step is satisfied by its predicate and a move during it is wrong",
           "[app][tutorial]") {
   auto shell = makeShell(tempSettings("tutor-press.conf"));
@@ -477,6 +529,19 @@ TEST_CASE("the console drives the tutor", "[app][tutorial][debug]") {
   CHECK(shell->settings().tutorialSkipped.empty());
   CHECK(has(c.run(*shell, "tutorial nonsense"), "usage"));
   CHECK(has(DebugConsole::help(), "tutorial [start"));
+}
+
+TEST_CASE("`tutorial solve live` solves the lesson but leaves its move animating",
+          "[app][tutorial][debug]") {
+  auto shell = makeShell(tempSettings("tutor-live.conf"));
+  DebugConsole c;
+  REQUIRE(has(c.run(*shell, "tutorial start twist"), "twist"));
+  while (shell->tutorial().step() < 2) (void)c.run(*shell, "tutorial press");
+  CHECK(has(c.run(*shell, "tutorial solve live"), "solved"));
+  CHECK(shell->tutorial().phase() == TutorPhase::Solved);
+  CHECK(shell->session()->animation().active());
+  shell->session()->setMoveProgress(0.5f);
+  CHECK(shell->session()->animation().active());
 }
 
 TEST_CASE("the session's tutor focus and lock", "[app][tutorial]") {

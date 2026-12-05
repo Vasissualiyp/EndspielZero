@@ -1,0 +1,26 @@
+# M30 lesson 9: a third axis stacks five boards, and moving between them is one more direction.
+schema = 1
+id = "up"
+title = "Up through the boards"
+idea = "A third axis stacks five boards, and moving between them is one more direction."
+variant = "cube5"
+start = "5/5/2R2/5/K4|5/5/5/5/5|5/5/5/5/5|5/5/2n2/5/5|4k/5/5/5/5 w - - 0 1"
+terms = ["dimension"]
+solved = "Every axis is one more direction for every piece."
+target_seconds = 60
+
+[[step]]
+text = "This board is five boards stacked into a cube. Press AXES to lay them out another way."
+goal = "press"
+control = "AXES"
+
+[[step]]
+text = "Press INITIAL to put them back."
+goal = "press"
+control = "INITIAL"
+
+[[step]]
+text = "The knight is on your rook's square, three boards up. Take it."
+goal = "capture"
+cell = "(2,2,3)"
+hint = "Your rook also moves straight up through the boards."

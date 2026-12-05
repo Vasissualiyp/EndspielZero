@@ -119,8 +119,9 @@ std::string tutorStatus(const Shell& shell) {
          std::to_string(t.rung()) + ", failures " + std::to_string(t.failures());
 }
 
-/// Play `from` -> `to` through the click path, settling the animation and the tutor.
-void tutorClicks(Shell& shell, CellId from, CellId to) {
+/// Play `from` -> `to` through the click path, settling the animation (unless `live`) and the
+/// tutor. A live move stays mid-animation, so a capture can pin `--move-t` on it.
+void tutorClicks(Shell& shell, CellId from, CellId to, bool live = false) {
   Session& s = *shell.session();
   Action a;
   a.kind = ActionKind::ClickCell;
@@ -128,14 +129,14 @@ void tutorClicks(Shell& shell, CellId from, CellId to) {
   (void)s.apply(a);
   a.cell = to;
   (void)s.apply(a);
-  while (s.advanceAnimation(1.0f)) {
+  while (!live && s.advanceAnimation(1.0f)) {
   }
   shell.advanceTutorial(0.0f);
 }
 
 std::string tutorialCommand(Shell& shell, const std::vector<std::string>& w) {
   const std::string usage =
-      "usage: tutorial [start <n|id>|card <n|id>|hint|solve|wrong|press|skip|next|"
+      "usage: tutorial [start <n|id>|card <n|id>|hint|solve [live]|wrong|press|skip|next|"
       "progress reset|off]";
   if (w.size() == 1) return tutorStatus(shell);
   const std::string& sub = w[1];
@@ -219,7 +220,7 @@ std::string tutorialCommand(Shell& shell, const std::vector<std::string>& w) {
     if (sub == "solve") {
       const auto goal = goalMoves(s->game(), *step);
       if (goal.empty()) return "this step is not a move: press its control";
-      tutorClicks(shell, goal.front().from, goal.front().to);
+      tutorClicks(shell, goal.front().from, goal.front().to, w.size() > 2 && w[2] == "live");
       return tutorStatus(shell);
     }
     const auto goal = goalMoves(s->game(), *step);
@@ -786,7 +787,7 @@ std::string DebugConsole::help() {
          "leaves\n"
          "hudfx [turn|move|think|all]  preview the HUD turn flip, new ledger row, or "
          "toggle the thinking indicator\n"
-         "tutorial [start <n|id>|card <n|id>|hint|solve|wrong|press|skip|next|progress "
+         "tutorial [start <n|id>|card <n|id>|hint|solve [live]|wrong|press|skip|next|progress "
          "reset|off]\n"
          "                           the lessons: status; start one; raise the hint; "
          "play the first\n"

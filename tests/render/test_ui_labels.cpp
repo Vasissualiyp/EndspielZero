@@ -132,7 +132,7 @@ TEST_CASE(
 TEST_CASE("every control a lesson asks the player to press is offered on its variant (M31.4)",
           "[render][tutorial]") {
   const auto levels = io::loadTutorialLevels(test::repoRoot() / "assets/tutorial/levels");
-  REQUIRE(levels.size() >= 6);
+  REQUIRE(levels.size() >= 10);
   int pressed = 0;
   for (const io::LoadedLevel& lv : levels) {
     REQUIRE(lv.doc.has_value());
@@ -152,12 +152,15 @@ TEST_CASE("every control a lesson asks the player to press is offered on its var
         CHECK(b.offered);
         CHECK(b.enabled);
         CHECK_FALSE(b.lit);
-      } else if (step.control == "SHAPE") {
+      } else if (step.control == "SHAPE" || step.control == "CAMERA") {
+        // CAMERA is offered only while SHAPE is on, so the lesson's variant needs a surface.
         CHECK(hasPlaySurface(v));
+      } else if (step.control == "AXES" || step.control == "INITIAL") {
+        CHECK(v.dims.dims() > 2);  // the dock draws AXES only when there is a third axis
       }
     }
   }
-  CHECK(pressed >= 2);
+  CHECK(pressed >= 6);
 }
 
 TEST_CASE("the 2D/3D button is re-purposed on the shape view", "[render]") {

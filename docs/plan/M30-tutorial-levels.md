@@ -1158,3 +1158,29 @@ refusal on stderr, and lessons 1/2 `--tutorial-wrong`/`-solved` still exit 0). M
 "rung 3" tiles of lessons 4/5 are rung 3 of the press step (ADJ/SHAPE ringed); the Status above said
 "rung 3" without saying so - no lab frame of the copy highlight or the shape at rung 3 exists, and
 the spec asks only for lab on and off, so none was added.
+
+**M31.5 built 2026-12-05 (Claude Sonnet 5.5).** Lessons 7-10: `assets/tutorial/levels/07-twist.toml`
+(mobius: `press` SHAPE, `press` CAMERA, then c13-f2 over the twisted edge; seam `rank`),
+`08-colour.toml` (klein: the bishop c13-c2; seam `rank`), `09-up.toml` (cube5: `press` AXES, `press`
+INITIAL, then the rook up to the knight at (2,2,3); term `dimension`) and `10-fourth.toml`
+(hyper4: the rook to the knight at (1,1,0,3)), each worded as section 1 has it. They loaded and
+validated unchanged; CAMERA, AXES and INITIAL already worked through their predicates. Tests:
+`[app][tutorial]` "lessons 7-10 are ... in order" (ids, variants, step shapes) and "lesson 9's AXES
+then INITIAL steps run in order and INITIAL cannot come first" (the initial view does not satisfy
+AXES, `doPresses` now plays the real `SetScreenAxes` action for AXES/INITIAL, and the validator
+refuses the swapped order); the table-driven solve/fail case and the no-dead-end walk now cover
+all ten lessons; the render case "every control a lesson asks the player to press is offered on
+its variant" also checks CAMERA (a play surface) and AXES/INITIAL (more than two axes).
+`gui-tutorial` gained nine captures, each taken twice: lesson 7 mid-move (`--move-t 0.5`) is not
+the settled solved board, lesson 8 rung 3 differs from rung 0 and nothing far from the board
+moves, lesson 9 after AXES is not the initial layout, lesson 10 rung 3 lights something and its
+lab (VR) capture differs from the lab-off grid. Sheets in `out/m31/5/` (`sheet_l7`..`sheet_l10`,
+`sheet_l9_crop`), all looked at. Deviation (a gap the spec's capture needed): `--tutorial-solved`
+settled the solving move's animation, so `--move-t` could not show it mid-flight; the console gained
+`tutorial solve live` (the move is left animating), which `main.cpp` uses when `--move-t` is given;
+help and `docs/debug-console.md` name it, a `[tutorial][debug]` test pins it. Observed, not fixed
+(for M31.7): in the stacked initial layout of `cube5` the upper boards hide the rook on the bottom
+board and the knight on the fourth, so lesson 9's rung 3 shows only thin cell marks - the
+lesson stays solvable (AXES lays the boards out side by side where every piece is visible), but
+a readability pass should consider lighting the target's board; the lab VR capture of lesson 10
+is the same grid on the hologram floor, and lesson 7's shape is small at 1920x1080.
