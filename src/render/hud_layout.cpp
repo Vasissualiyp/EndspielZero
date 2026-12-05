@@ -114,8 +114,11 @@ CoachPlacement coachRect(HudRect viewport, HudRect left, HudRect right, float he
     const float top = std::min(left.y, right.y);
     return {{from + (gap - width) * .5f, top, width, height}, false};
   }
+  // Docked it is a column of the right edge, and the board stays framed on the screen's
+  // centre: the floor is a quarter of the screen at most, or at 3x it would reach past it.
+  const float floorWidth = std::min(320 * scale, viewport.width * .25f);
   const float width = std::min({560 * scale, viewport.width - 2 * margin,
-                                std::max(320 * scale, right.width)});
+                                std::max(floorWidth, right.width)});
   const float x = std::max(viewport.x + margin, right.x + right.width - width);
   return {{x, right.y + right.height + margin, width, height}, true};
 }

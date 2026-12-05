@@ -255,6 +255,8 @@ class Ui {
   /// Point the library at a variant, for a capture that names one - the same forcing the
   /// overture player gets from `jumpTo`. No effect once the player has picked.
   void pickVariant(const std::string& name) { pickedVariant_ = name; }
+  /// The library's selected variant (a lesson's card never changes it).
+  [[nodiscard]] const std::string& pickedVariant() const noexcept { return pickedVariant_; }
   /// Swap the palette. The theme is read every frame, so a change is immediate - and a
   /// retheme never touches the renderer.
   void setTheme(const view::Theme& t) noexcept;
@@ -503,6 +505,7 @@ class Ui {
   /// The library's object: the selected variant's overture, in the half the
   /// decoration would otherwise occupy.
   void refreshOvertureCache(app::Shell& shell);
+  [[nodiscard]] const std::string& overtureSubject(const app::Shell& shell) const;
   void drawOvertureObject(app::Shell& shell, const ImVec2& min, const ImVec2& max,
                           float zoom, float alpha);
   /// Let the player turn whatever object the screen is showing, by dragging it.
@@ -788,6 +791,10 @@ class Ui {
   VkPipeline boardFieldHdrPipeline_{VK_NULL_HANDLE};
   /// Which variant the new-game screen is showing details for.
   std::string pickedVariant_;
+  /// The variant a lesson card previews (the card never touches the library's selection).
+  std::string cardVariant_;
+  /// The variant whose overture the screen last drew; the departing ghost compares to it.
+  std::string lastSubject_;
   /// That variant's own one-line description, and the name it was read for, so the file
   /// is read once per selection rather than once per frame.
   std::string pickedDescription_;

@@ -5156,10 +5156,11 @@ TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (
       auto ui = Ui::create(gpu().ctx, window, theme);
       REQUIRE(ui.has_value());
       REQUIRE((*ui)->setScale(scale).has_value());
+      UiRequest lastRequest;
       const auto frame = [&](float dt = 0.1f) {
         (*ui)->tick(dt);
         (*ui)->newFrame();
-        (void)(*ui)->build(*shell, 60);
+        lastRequest = (*ui)->build(*shell, 60);
         (*ui)->endFrame();
       };
       const auto settle = [&] {
@@ -5169,6 +5170,16 @@ TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (
         const auto* coach = ImGui::FindWindowByName("##tutor");
         REQUIRE(coach != nullptr);
         CHECK(coach->Active);
+        // Never into the dock, and never over the board's stage (M31.3 review 2).
+        const auto* dockWin = ImGui::FindWindowByName("##controls");
+        REQUIRE(dockWin != nullptr);
+        CHECK(coach->Pos.y + coach->Size.y <= dockWin->Pos.y + 0.5f);
+        const float* st = lastRequest.stageRect;
+        const bool onStage =
+            (coach->Pos.x < st[0] + st[2] && st[0] < coach->Pos.x + coach->Size.x) &&
+            (coach->Pos.y < st[1] + st[3] && st[1] < coach->Pos.y + coach->Size.y);
+        INFO("coach " << coach->Pos.x << "," << coach->Pos.y << " " << coach->Size.x << "x" << coach->Size.y << " stage " << st[0] << "," << st[1] << " " << st[2] << "x" << st[3]);
+        CHECK_FALSE(onStage);
         CHECK(coach->Pos.x >= 0);
         CHECK(coach->Pos.y >= 0);
         CHECK(coach->Pos.x + coach->Size.x <= 1920.5f);
@@ -5188,6 +5199,12 @@ TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (
       REQUIRE(shell->startLevel(0).has_value());
       settle();
       checkCoach();
+      // The hint ladder's text and the lesson-1 link make the coach as tall as it gets.
+      shell->tutorial().requestHint(*shell->session());
+      settle();
+      checkCoach();
+      shell->restartLevel();
+      settle();
       CHECK((*ui)->tutorRing().empty());
       CHECK((*ui)->dockRect("UNDO").has_value());
       CHECK((*ui)->dockRect("RESET").has_value());
@@ -5221,11 +5238,21 @@ TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (
       shell->advanceTutorial(0.016f);
       REQUIRE(shell->tutorial().phase() == app::TutorPhase::Solved);
       REQUIRE(shell->session()->game().result() != GameResult::InProgress);
+      // The front end feeds the end event's age every frame; it must not open the panel.
+      (*ui)->setResultAge(1000.0f);
+      (void)shell->session()->showResult();
       for (int i = 0; i < 40; ++i) frame(0.5f);
       checkCoach();
       CHECK(shell->tutorialSuppressesResult());
       const auto* result = ImGui::FindWindowByName("##result");
       CHECK((result == nullptr || !result->Active));
+      // The control: outside a lesson the same mate shows its result panel.
+      shell->tutorial().end();
+      REQUIRE_FALSE(shell->tutorialSuppressesResult());
+      for (int i = 0; i < 10; ++i) frame(0.5f);
+      result = ImGui::FindWindowByName("##result");
+      REQUIRE(result != nullptr);
+      CHECK(result->Active);
       CHECK(gpu().ctx.takeValidationMessages().empty());
       // The hub: the first row is clickable and opens that lesson's card.
       shell->leaveTutorial();
@@ -5263,6 +5290,11 @@ TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (
           CHECK(w->Pos.y + w->Size.y <= 1080.5f);
         }
       CHECK(card);
+      // Looking at a card leaves the library's selection alone (M31.3 review 5).
+      (*ui)->pickVariant("torus");
+      shell->showCard(0);
+      settle();
+      CHECK((*ui)->pickedVariant() == "torus");
       CHECK(gpu().ctx.takeValidationMessages().empty());
     }
   }

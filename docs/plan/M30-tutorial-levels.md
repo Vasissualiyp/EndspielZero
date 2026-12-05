@@ -201,7 +201,8 @@ second thirty. The short route a curated "Start here" row takes (section 2.8) re
 game on the chosen board in **two to three minutes**.
 
 For a player who does not know how the pieces move: the Lesson 1 card and the coach carry the
-link **"New to chess? How the pieces move"**, which opens the existing `Piece moves` screen
+link **"New to chess? How the pieces move"** (decided in M31.3: on the coach only, not on the
+card - the screen draws the *loaded* game's pieces and a card has no game yet), which opens the existing `Piece moves` screen
 (`Screen::PieceMoves`, the pause menu's row 5) over the lesson's board; Back returns to the
 lesson. That screen already draws every piece's moves for the loaded variant: it is the
 one-screen refresher, and nothing new is drawn for it.
@@ -1038,3 +1039,33 @@ caption counts the lessons that loaded ("Two short lessons ..." until the course
 lesson-2-solved `Wrong`/`Solved` phase buttons use the words HINT/SKIP/NEXT/REPLAY, not M29
 icons (M29 is on another branch).
 
+
+**M31.3 review fixes 2026-12-05 (round 1, Claude Sonnet 5.5).** All six points were right. (1)
+The result panel's condition now has `&& !shell.tutorialSuppressesResult()` (the built-entry
+claim that it "already was not reachable" was false). The render test now feeds
+`setResultAge(1000)` and `showResult()` after the lesson 2 mate and expects no `##result`, then
+ends the tutor and expects the panel; `gui-tutorial` compares `--tutorial 2 --tutorial-solved
+--result --end-t 9` with the same capture without `--result` (equal in the panel's region).
+(2) At 3x on 1080p the docked coach covered the board. The board is framed on the screen's
+*centre* (`applyStage` takes the symmetric half-extents), so a stage beside or under a 960 px
+coach collapses; the fix is a narrower docked column: `coachRect`'s floor is
+`min(320*scale, a quarter of the viewport)` (480 px at 1080p 3x), the docked coach is a
+fixed-size panel, the stage keeps the edge (right or top) that leaves the larger *centred* area,
+the coach is clamped above the dock and its text scrolls in a child when it does not fit, and the
+button pairs shrink to the panel's width. Tests: `coachRect` at 1080p 3x; the real-UI case checks
+the coach is clear of the dock and of `request.stageRect` at scales 1 and 3 with the hint line
+on; `gui-tutorial` checks the 3x rung-3 target is lit left of the coach. (3) The instruction is in
+the body font (gloss and hint stay captions); heights re-measured with the same fonts. (4) Sheets
+regenerated from the final build in `out/m31/3r1/` (lesson 1 at rungs 0/1/3, wrong with a legible
+UNDO ring crop, solved, lesson 2 with `--result`, 3x, hub and card at 1x and 3x, manifold, lab).
+(5) A card now keeps its own subject (`Ui::cardVariant_`, `overtureSubject`), so the library's
+`pickedVariant_` is untouched; render test: pick torus, show a card, still torus. (6) The hub
+caption's time is the sum of the loaded lessons' `target_seconds` ("Two short lessons, about a
+minute"); `setupTutorialCapture` checks `tutorialActive()` / `cardLevel()` after the command
+instead of matching output text; the missing card link is a decision, recorded in section 1 (the
+pieces screen draws the *loaded* game's pieces and a card has no game); the ring is full alpha
+and 3 px (the pulse moves its size, not its opacity). Noted, not fixed (outside the review): at
+3x the card's title runs past its panel edge. Deviation: the first fix attempt (stage as a
+Right/Top panel under the 960 px coach) was tried and removed because of the centred framing
+above. Tests: `[render],[app],[view]` 947 cases / 21,715,551 assertions pass; `[render]` 451
+cases; `gui-tutorial` passes (now 13 captures, taken twice); precommit OK; `ctest -L gui` 75/75.

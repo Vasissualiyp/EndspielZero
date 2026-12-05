@@ -234,5 +234,11 @@ TEST_CASE("the tutor coach sits top centre, clear of the status panels, or docks
   const auto docked = coachRect(narrow, {16, 16, 190, 70}, {500, 16, 220, 60}, 100, 1);
   CHECK(docked.docked);
   CHECK(docked.rect.y >= 76 + 16);
+  // 1080p at 3x (M31.3 review 2): docked, it is a column of the right edge that leaves the
+  // screen's centre free, because the board is framed on the centre.
+  const auto big = coachRect(wide, {48, 48, 427, 141}, {1435, 48, 437, 171}, 500, 3);
+  CHECK(big.docked);
+  CHECK(big.rect.x > 960.0f + 100.0f);
+  CHECK(big.rect.x + big.rect.width <= 1920.0f);
 }
 #endif

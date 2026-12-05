@@ -39,6 +39,10 @@ shot(hub --screen welcome)
 shot(labless --tutorial 1 --lab 0)
 shot(coach --tutorial 1 --hud-framing 0)
 shot(nocoach --tutorial 1 --hud-framing 0 --coach 0)
+shot(res --tutorial 2 --tutorial-solved --result --end-t 9)
+shot(resless --tutorial 2 --tutorial-solved --end-t 9)
+shot(x3 --tutorial 1 --ui-scale 3)
+shot(x3r3 --tutorial 1 --tutorial-hint 3 --ui-scale 3)
 
 if(NOT hash_r0 STREQUAL hash_labless)
   message(FATAL_ERROR "--lab 0 differs from the default capture")
@@ -69,6 +73,27 @@ if(band LESS 3000)
 endif()
 if(NOT below EQUAL 0 OR NOT left EQUAL 0 OR NOT right EQUAL 0)
   message(FATAL_ERROR "the coach changed pixels outside its band")
+endif()
+
+# A puzzle lesson has no result panel, even when one is asked for (M31.3 review 1): with
+# `--result` the panel's region is the same as without it.
+ppm_diff(res resless 1100 380 1700 820 8 resultpanel)
+message(STATUS "--result vs not, on a solved puzzle lesson: ${resultpanel}")
+if(NOT resultpanel EQUAL 0)
+  message(FATAL_ERROR "a result panel is drawn over a puzzle lesson (${resultpanel})")
+endif()
+
+# At 3x the coach takes room from the board instead of covering it (review 2): the coach
+# is a column right of x=1390, so the target is lit on the board to its left, and nothing moves
+# in the far left column.
+ppm_diff(x3 x3r3 800 530 970 700 4 board3x)
+ppm_diff(x3 x3r3 0 300 470 900 20 far3x)
+message(STATUS "3x rung 3 vs 0: board ${board3x}, far ${far3x}")
+if(board3x LESS 2000)
+  message(FATAL_ERROR "at 3x the lit target is not on the visible board (${board3x})")
+endif()
+if(NOT far3x EQUAL 0)
+  message(FATAL_ERROR "3x rung 3 changed pixels far from the board (${far3x})")
 endif()
 
 # A wrong move rings UNDO: the dock band differs from the quiet lesson's.

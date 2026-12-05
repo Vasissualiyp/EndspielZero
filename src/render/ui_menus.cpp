@@ -502,8 +502,14 @@ UiRequest Ui::buildWelcome(app::Shell& shell) {
     static const char* const words[] = {"Zero", "One",  "Two",   "Three", "Four",
                                         "Five", "Six",  "Seven", "Eight", "Nine",
                                         "Ten",  "Eleven", "Twelve"};
+    // The time is the sum of what the loaded lessons ask for, not a promise about the course.
+    int seconds = 0;
+    for (std::size_t i = 0; i < levels.size(); ++i)
+      if (loadable(i)) seconds += levels[i].doc->targetSeconds;
+    const int minutes = std::max(1, (seconds + 30) / 60);
     std::string note = (loaded <= 12 ? std::string(words[loaded]) : std::to_string(loaded)) +
-                       " short lesson" + (loaded == 1 ? "" : "s") + ", about ten minutes";
+                       " short lesson" + (loaded == 1 ? "" : "s") + ", about " +
+                       (minutes == 1 ? std::string("a minute") : std::to_string(minutes) + " minutes");
     if (progress && next) {
       label = "Continue: lesson " + std::to_string(*next + 1) + " - " +
               levels[*next].doc->title;

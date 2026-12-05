@@ -2238,8 +2238,19 @@ bool setupTutorialCapture(app::Shell& shell) {
     }
     return true;
   };
-  if (!gTutorialCard.empty()) return run("tutorial card " + gTutorialCard);
+  // A refusal's wording is not a contract (a validator message matches no pattern): the
+  // state is. A capture that did not reach a lesson or a card must not exit 0.
+  if (!gTutorialCard.empty()) {
+    if (!run("tutorial card " + gTutorialCard)) return false;
+    if (shell.cardLevel().has_value()) return true;
+    std::fprintf(stderr, "--tutorial-card: no card for %s\n", gTutorialCard.c_str());
+    return false;
+  }
   if (!run("tutorial start " + gTutorial)) return false;
+  if (!shell.tutorialActive()) {
+    std::fprintf(stderr, "--tutorial: lesson %s did not start\n", gTutorial.c_str());
+    return false;
+  }
   for (int k = 0; k < gTutorialStep; ++k)
     if (!run("tutorial press")) return false;
   for (int r = 0; r < gTutorialHint; ++r) (void)run("tutorial hint");
