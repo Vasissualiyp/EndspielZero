@@ -243,4 +243,16 @@ TEST_CASE(
   CHECK(big.rect.x > 960.0f + 100.0f);
   CHECK(big.rect.x + big.rect.width <= 1920.0f);
 }
+
+TEST_CASE("the coach never names a control the dock no longer labels (M29 review)",
+          "[render][hud-layout]") {
+  // With icons on the dock has no UNDO word: the text points at the ringed button and
+  // the key. With the words back it may say UNDO.
+  const std::string icons = coachWrongText(true);
+  CHECK(icons.find("UNDO") == std::string::npos);
+  CHECK(icons.find("undo") != std::string::npos);
+  CHECK(icons.find("ringed") != std::string::npos);
+  CHECK(icons.find("or U)") != std::string::npos);
+  CHECK(coachWrongText(false).find("UNDO") != std::string::npos);
+}
 #endif

@@ -241,6 +241,30 @@ paths = [
 ]
 
 [[icon]]
+name = "hint"
+title = "Hint"
+paths = [
+  { d = "A 12 10 6 6 120 420 L 14.5 17.5 L 9.5 17.5 Z" },
+  { d = "M 10 20.5 L 14 20.5" },
+]
+
+[[icon]]
+name = "skip"
+title = "Skip the lesson"
+paths = [
+  { d = "M 4.5 5.5 L 11 12 L 4.5 18.5" },
+  { d = "M 12.5 5.5 L 19 12 L 12.5 18.5" },
+]
+
+[[icon]]
+name = "next"
+title = "Next lesson"
+paths = [
+  { d = "M 4.5 12 L 19 12" },
+  { d = "M 15.26 16.24 L 19.5 12 L 15.26 7.76" },
+]
+
+[[icon]]
 name = "review"
 title = "Review the game"
 paths = [

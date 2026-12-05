@@ -71,6 +71,11 @@ struct CoachPlacement {
 [[nodiscard]] CoachPlacement coachRect(HudRect viewport, HudRect left, HudRect right,
                                        float height, float scale) noexcept;
 
+/// The coach's line after a wrong move. With the dock's icons on there is no UNDO word to
+/// look for, so it points at the ringed button and its key (M29 review); with the words
+/// back it names the button.
+[[nodiscard]] std::string coachWrongText(bool controlIcons);
+
 struct CapturedGroup {
   Piece piece;
   int count{};

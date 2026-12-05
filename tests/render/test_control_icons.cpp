@@ -83,7 +83,7 @@ TEST_CASE("icon paths flatten to polylines with the authored weights",
 TEST_CASE("every shipped icon sits in its safe area, centred and distinct",
           "[render][icons]") {
   const ControlIcons& set = shipped();
-  REQUIRE(set.size() >= 29);
+  REQUIRE(set.size() >= 32);
   const float grid = static_cast<float>(set.grid());
   const float safe = set.safe();
   std::map<std::string, std::vector<std::uint8_t>> masks;
@@ -121,6 +121,22 @@ TEST_CASE("every shipped icon sits in its safe area, centred and distinct",
   REQUIRE(menu != nullptr);
   CHECK(iconOverlap(rasterIcon(*menu, 48, false), rasterIcon(*menu, 48, true)) == 1.0f);
   CHECK(set.find("absent") == nullptr);
+}
+
+TEST_CASE("the tutor coach's controls have pictures (M29 picks up M30's HINT / SKIP)",
+          "[render][icons]") {
+  const ControlIcons& set = shipped();
+  for (const char* name : {"hint", "skip", "next"}) {
+    CAPTURE(name);
+    REQUIRE(set.find(name) != nullptr);
+  }
+  // SKIP is a double chevron: distinct from the single triangles of play, the review
+  // steps and restart, which it sits beside in the family.
+  const auto skip = rasterIcon(*set.find("skip"), 48, false);
+  for (const char* other : {"play", "step-forward", "step-back", "restart", "next"}) {
+    CAPTURE(other);
+    CHECK(iconOverlap(skip, rasterIcon(*set.find(other), 48, false)) < 0.5f);
+  }
 }
 
 TEST_CASE("a raster covers the strokes it should and nothing else", "[render][icons]") {

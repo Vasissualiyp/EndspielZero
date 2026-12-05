@@ -2633,6 +2633,10 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   UiRequest request;
   const view::Theme& t = theme_;
   app::Session& session = *shell.session();
+  // A lesson's restart, skip and next swap the shell's session, and this frame still
+  // holds references into the old one (`v`, `game`, the ledger rows): they run once the
+  // frame is built.
+  std::function<void()> afterBuild;
   pinnedSeam_ = session.seamHoverPin();
   tutorRing_.clear();
   coachHeight_ = 0.0f;
@@ -3329,10 +3333,11 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         (void)session.apply(a);
       }
       ImGui::SameLine();
-      if (dockButton("RESET", "reset", "Reset the game", "R", false, false, false, true,
-                     84)) {
+      if (dockButton("RESET", "reset",
+                     shell.tutorialActive() ? "Restart the lesson" : "Reset the game", "R",
+                     false, false, false, true, 84)) {
         if (shell.tutorialActive()) {
-          shell.restartLevel();  // a lesson restarts from its own position
+          afterBuild = [&shell] { shell.restartLevel(); };  // from its own position
         } else {
           app::Action a;
           a.kind = app::ActionKind::Reset;
@@ -3612,7 +3617,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     if (done) {
       body = doc.solved;
     } else if (phase == app::TutorPhase::Wrong) {
-      body = "Not that one. Press UNDO to try again.";
+      body = coachWrongText(controlIconsOn_);
     } else {
       body = step.text;
       if (tutor.step() == 0)
@@ -3739,6 +3744,16 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     ImGui::SetWindowFontScale(1.0f);
     const bool keys = !ImGui::GetIO().WantTextInput && !session.hotSeat() &&
                       hudContent_ >= 1.0f && !ImGui::IsAnyItemActive();
+    // M29: the coach's own controls are icons like the dock under it (a square, the name
+    // and key on hover), the word at its old width where the picture is missing. LIBRARY
+    // and LESSONS on the course-complete card stay words: they are destinations, not
+    // actions, and have no picture that says "library" or "lessons" at a glance.
+    const auto coachControl = [&](const char* id, const char* icon, const char* title,
+                                  const char* shortcut, bool primary, bool cold,
+                                  bool enabled, float wordWidth) {
+      return controlButton(id, icon, title, shortcut, false, primary, cold, enabled,
+                           iconFor(icon) != nullptr ? std::ceil(controlHeight()) : wordWidth);
+    };
     bool next = false, again = false, wantHint = false, skip = false, library = false;
     if (done) {
       const bool course = phase == app::TutorPhase::Complete;
@@ -3749,30 +3764,33 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         next = widgets::button("LESSONS", t, w.second, false, false, true, actionF);
       } else {
         const auto w = pair(90, 100);
-        next = widgets::button("NEXT", t, w.first, true, false, true, actionF);
+        next = coachControl("NEXT", "next", "Next lesson", "N", true, false, true, w.first);
         ImGui::SameLine();
-        again = widgets::button("REPLAY", t, w.second, false, false, true, actionF);
+        again = coachControl("REPLAY", "reset", "Replay the lesson", nullptr, false, false,
+                             true, w.second);
         if (keys && (ImGui::IsKeyPressed(ImGuiKey_N, false) ||
                      ImGui::IsKeyPressed(ImGuiKey_Enter, false)))
           next = true;
       }
       if (course) {
         if (library) shell.go(app::Screen::NewGame);
-        if (next) shell.leaveTutorial();
+        if (next) afterBuild = [&shell] { shell.leaveTutorial(); };
         next = false;
       }
     } else {
       const auto w = pair(78, 78);
-      wantHint = widgets::button("HINT", t, w.first, false, true, tutor.rung() < 3, actionF);
+      wantHint = coachControl("HINT", "hint", "Hint", "H", false, true, tutor.rung() < 3,
+                          w.first);
       ImGui::SameLine();
-      skip = widgets::button("SKIP", t, w.second, false, true, true, actionF);
+      skip = coachControl("SKIP", "skip", "Skip the lesson", nullptr, false, true, true,
+                      w.second);
       if (keys && ImGui::IsKeyPressed(ImGuiKey_H, false) && tutor.rung() < 3) wantHint = true;
     }
     endFramed(1.0f);
     if (wantHint) tutor.requestHint(session);
-    if (skip) shell.skipLevel();
-    if (again) shell.restartLevel();
-    if (next) shell.nextLevel();
+    if (skip) afterBuild = [&shell] { shell.skipLevel(); };
+    if (again) afterBuild = [&shell] { shell.restartLevel(); };
+    if (next) afterBuild = [&shell] { shell.nextLevel(); };
     coachPanel_ = lastPanel;
     coachPanel = lastPanel;
   }
@@ -4452,6 +4470,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     }
   }
 
+  if (afterBuild) afterBuild();
   return request;
 }
 

@@ -193,4 +193,9 @@ std::array<ArrowStroke, 3> arrowStrokes(HudPoint c, float size, ArrowDir dir) no
   return out;
 }
 
+std::string coachWrongText(bool controlIcons) {
+  return controlIcons ? "Not that one. Press undo (the ringed button, or U) to try again."
+                      : "Not that one. Press UNDO to try again.";
+}
+
 }  // namespace cb::render

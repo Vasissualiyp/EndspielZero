@@ -313,6 +313,24 @@ def icons():
         path(dot(12, 12, 3.5)),
     ])
 
+    # --- the tutor's coach (M30 lessons) ---------------------------------------------
+    # A bulb: the round glass, a collar under it, one short bar for the cap.
+    icon("hint", "Hint", [
+        path(f"{arc(12, 10, 6, 120, 420)} L {pt(14.5, 17.5)} L {pt(9.5, 17.5)} Z"),
+        path(line(10, 20.5, 14, 20.5)),
+    ])
+    # Two chevrons running on: open strokes, so it cannot be mistaken for the filled-in
+    # triangle of play or the review steps.
+    icon("skip", "Skip the lesson", [
+        path(poly([(4.5, 5.5), (11, 12), (4.5, 18.5)])),
+        path(poly([(12.5, 5.5), (19, 12), (12.5, 18.5)])),
+    ])
+    # A plain arrow: go on to the next one.
+    icon("next", "Next lesson", [
+        path(line(4.5, 12, 19, 12)),
+        path(arrowhead((19.5, 12), 0, 6.0)),
+    ])
+
     # --- the result panel and the pause menu -------------------------------------------
     icon("review", "Review the game", [
         path(circle(10, 10, 6)),

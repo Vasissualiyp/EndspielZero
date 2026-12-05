@@ -4655,8 +4655,12 @@ int main(int argc, char** argv) {
               break;
             case SDLK_R:
               if (inGame && !twoPlayer) {
-                a.kind = app::ActionKind::Reset;
-                (void)shell->session()->apply(a);
+                if (shell->tutorialActive()) {
+                  shell->restartLevel();  // the dock's RESET does the same in a lesson
+                } else {
+                  a.kind = app::ActionKind::Reset;
+                  (void)shell->session()->apply(a);
+                }
               }
               break;
             case SDLK_F:

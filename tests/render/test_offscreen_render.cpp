@@ -4155,7 +4155,7 @@ TEST_CASE("the dock is icon squares with no words, centred, named on hover (M29)
     auto ui = Ui::create(gpu().ctx, window,
                          manifold ? view::Theme::manifold() : view::Theme::console());
     REQUIRE(ui);
-    REQUIRE((*ui)->controlIcons().size() >= 29);  // the shipped set was found
+    REQUIRE((*ui)->controlIcons().size() >= 32);  // the shipped set was found
     const auto frame = [&] {
       (*ui)->newFrame();
       (void)(*ui)->build(*shell, 60);
@@ -5632,6 +5632,45 @@ TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (
       REQUIRE(shell->startLevel(0).has_value());
       settle();
       checkCoach();
+      {
+        // M29 picks up M30's HINT / SKIP: square icon buttons in the coach's own window,
+        // no word drawn for them, the words back with `control_icons false`.
+        const float side = std::ceil(widgets::controlHeight());
+        const auto* coach = ImGui::FindWindowByName("##tutor");
+        REQUIRE(coach != nullptr);
+        for (const char* id : {"HINT", "SKIP"}) {
+          CAPTURE(id);
+          const auto r = (*ui)->controlRect(id, "##tutor");
+          REQUIRE(r.has_value());
+          CHECK(std::abs((*r)[2] - (*r)[0] - side) < 1.01f);
+          CHECK(std::abs((*r)[3] - (*r)[1] - side) < 1.01f);
+        }
+        const int iconGlyphs = glyphVertices(*coach->DrawList);
+        shell->settings().controlIcons = false;
+        frame();
+        frame();
+        const auto word = (*ui)->controlRect("HINT", "##tutor");
+        REQUIRE(word.has_value());
+        CHECK((*word)[2] - (*word)[0] > side + 1);
+        // "HINT" and "SKIP": eight letters, four vertices each, and nothing else changed.
+        CHECK(glyphVertices(*ImGui::FindWindowByName("##tutor")->DrawList) ==
+              iconGlyphs + 8 * 4);
+        shell->settings().controlIcons = true;
+        settle();
+        // A press on the HINT icon climbs the ladder; a press on SKIP leaves the lesson.
+        const auto hint = (*ui)->controlRect("HINT", "##tutor");
+        REQUIRE(hint.has_value());
+        REQUIRE(shell->tutorial().rung() == 0);
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(((*hint)[0] + (*hint)[2]) * .5f, ((*hint)[1] + (*hint)[3]) * .5f);
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+        CHECK(shell->tutorial().rung() == 1);
+        shell->restartLevel();
+        settle();
+      }
       // The hint ladder's text and the lesson-1 link make the coach as tall as it gets.
       shell->tutorial().requestHint(*shell->session());
       settle();
@@ -5644,6 +5683,31 @@ TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (
       shell->restartLevel();
       settle();
       CHECK((*ui)->tutorRing().empty());
+      {
+        // RESET inside a lesson restarts the lesson (the tutor too), by a real press.
+        clickCell(*shell, "d1");
+        clickCell(*shell, "d2");
+        while (shell->session()->advanceAnimation(1.0f)) {
+        }
+        shell->advanceTutorial(0.016f);
+        REQUIRE(shell->tutorial().phase() == app::TutorPhase::Wrong);
+        REQUIRE(shell->session()->game().plyCount() == 1);
+        settle();
+        const auto reset = (*ui)->controlRect("RESET", "##controls");
+        REQUIRE(reset.has_value());
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(((*reset)[0] + (*reset)[2]) * .5f,
+                            ((*reset)[1] + (*reset)[3]) * .5f);
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+        CHECK(shell->tutorial().phase() == app::TutorPhase::Playing);
+        CHECK(shell->tutorial().step() == 0);
+        CHECK(shell->tutorial().current() == std::optional<std::size_t>(0));
+        CHECK(shell->session()->game().plyCount() == 0);
+        settle();
+      }
       CHECK((*ui)->dockRect("UNDO").has_value());
       CHECK((*ui)->dockRect("RESET").has_value());
       CHECK((*ui)->dockRect("MENU").has_value());

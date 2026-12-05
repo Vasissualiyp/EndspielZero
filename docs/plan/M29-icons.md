@@ -370,3 +370,62 @@ Gates (2026-12-05, lavapipe through the gfx shell): `tools/precommit.sh`: `preco
 Sheets in `out/m29merge2/` (`sheet-a/b/c.png`): pause menu with and without a lesson (icon
 commands, `LESSONS` row), the dock (plain and in a lesson with the coach and its HINT / SKIP),
 the Welcome hub with the lesson rows, a game screen lab off and lab on (settled), a lesson in the lab.
+
+### 2026-12-05 - review fixes for M26 section 29m2 (round 1)
+
+The reviewer's six points, each answered (none was wrong):
+
+1. **The coach's HINT / SKIP and the success card's NEXT / REPLAY are icons.** The generator
+   gained `hint` (a bulb: round glass, collar, one cap bar), `skip` (two open chevrons, so it
+   cannot be read as the filled triangle of `play` / `restart`) and `next` (a plain arrow);
+   REPLAY wears `reset` (it restarts the lesson, as RESET does). All four go through
+   `Ui::controlButton` (the `coachControl` lambda in `Ui::buildGameHud`): squares of the control
+   height inside `##tutor`, names "Hint" (H), "Skip the lesson", "Next lesson" (N), "Replay the
+   lesson" on hover, automation ids `HINT` / `SKIP` / `NEXT` / `REPLAY` unchanged, HINT disabled
+   at rung 3 (drawn dim), words back at their old widths with `control_icons false`. Colours as
+   before: HINT / SKIP cold, NEXT the accent, REPLAY plain. **LIBRARY / LESSONS stay words**
+   (decision, as for CAM: / EDIT CAMERA): they are destinations rather than actions and no
+   picture says "library" or "lessons" at a glance. No shipped lesson ends the course (the
+   Complete card needs a `play` goal step), so that card has no capture. The set is 32 icons;
+   the design tests (safe area, centring, IoU < 0.6 against every other icon) cover the three
+   new ones, and a named test pins `skip` against `play`, `step-forward`, `step-back`,
+   `restart` and `next` at IoU < 0.5. A render test (the coach test, 1x and 3x, both themes)
+   checks HINT / SKIP are squares in `##tutor`, that turning icons off adds exactly the eight
+   letters' glyph vertices and widens the buttons, and that a mouse press on HINT climbs the
+   ladder. `tests/check_tutorial.cmake` measures regions, not word pixels: unchanged and green.
+2. **Sheets** in `out/m29merge2r1/`: `sheet-a` (coach 1x console and manifold, rung 3 with HINT
+   dim, hover tooltips on HINT, SKIP and a dock icon in a lesson, the success card in both
+   themes), `sheet-b` (the settled lab lesson at rung 3 and its success card at 2x, 2x and 3x
+   console, 2x manifold, the wrong-move ring at 2x with the new wording), `sheet-c` (4x crops of
+   the coach buttons, NEXT / REPLAY, the lesson dock in both themes, the ring on UNDO, dim HINT).
+   `set.png` is the generator's own preview. The earlier sheet-b's lab panels were unsettled
+   deploy frames; these use `--deploy-t 30 --focus 1`, with the HUD, dock and coach on screen.
+3. **Lab-off byte identity.** main 83c4535 built in a separate worktree, then the six screens
+   captured with it and with this tree, `out/m29merge2r1/id/{main,new}.sha` (identical, and equal
+   to the first merge's hashes):
+   in full:
+   ```
+   3dce03e6c3b9bf341f3a99d99825ba23a16480d8393a4796f44a7a6ee64435a7  menu-console
+   e008622d1147c45ccfc880884bfac09a639614edb5605ba050c59f13be1be9bb  menu-manifold
+   f410b6e04228b7c392ac791c6b44d7871b7caf4a42b7c8712a717b613808eb78  menu-lab (--lab 1 --station menu)
+   dbbb8d128c6a46f564a80df3e12eaaf03d75437013f5f815c57e24647ebb5642  settings-console
+   3e40462fcb4149fe455e40fcc8c1ded5a8582f1fd58caddab57a7d286bf4e99d  settings-manifold
+   f7b5b916da643dbf8ea8821199f0c06a879766e10b04db0a136ef2299dec367f  settings-lab (--lab 1 --station settings)
+   ```
+4. **The coach no longer names a control the dock does not label.** `render::coachWrongText`
+   (`hud_layout.*`): with icons on, "Not that one. Press undo (the ringed button, or U) to try
+   again."; with the words back, the old "Press UNDO". A unit test pins both, and that the icon
+   wording never contains `UNDO`.
+5. **RESET in a lesson.** Its tooltip reads "Restart the lesson", and the R key calls
+   `Shell::restartLevel()` when a lesson is active (`src/gui/main.cpp`), so key and button agree.
+6. **A test for the RESET branch**, by a real mouse press on `controlRect("RESET", "##controls")`
+   after a wrong move: the tutor is back at `Playing`, step 0, lesson 0, with ply 0.
+   **Writing it found a crash the reviewer had not seen:** `restartLevel`, `skipLevel`,
+   `nextLevel` and `leaveTutorial` swapped or reset the session in the middle of
+   `Ui::buildGameHud`, which still held `v`, `game` and the ledger rows from the old one
+   (`moveText` indexed past the piece table). They now run in an `afterBuild` closure after the
+   frame is built.
+
+Gates (lavapipe through the gfx shell): `tools/precommit.sh`: `precommit: OK`.
+`[render],[app],[view],[figurines],[io]`: 1028 test cases, 21,725,613 assertions, all passed.
+`ctest -L gui` (serial): 78 of 78 passed (1330 s), including `gui-tutorial*`, `gui-m27-dock`.
