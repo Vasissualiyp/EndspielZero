@@ -118,6 +118,29 @@ void panelCorners(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& the
   }
 }
 
+void implantScrim(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& theme,
+                  float scale, float level) {
+  if (!theme.implantFrameless || level <= 0.0f) return;
+  const float width = max.x - min.x;
+  const float height = max.y - min.y;
+  if (width <= 0.0f || height <= 0.0f) return;
+  // Nested translucent rounded rects, each inset a little further, stand in for a
+  // feather (the hover wash of `drawLiveControl` is built the same way): the outermost
+  // is the dock's own rectangle, faint; the core, 20 px in at 1x, is the sum of them.
+  constexpr int layers = 8;
+  constexpr float core = 0.78f;
+  // Stacked translucent layers compound, so the per-layer alpha is the one whose eight
+  // coats leave 1 - core of the scene through at the centre.
+  const float coat =
+      1.0f - std::pow(1.0f - core * level, 1.0f / static_cast<float>(layers));
+  const float inset = std::min({2.5f * scale, width * 0.1f, height * 0.1f});
+  for (int i = 0; i < layers; ++i) {
+    const float in = static_cast<float>(i) * inset;
+    dl->AddRectFilled(ImVec2(min.x + in, min.y + in), ImVec2(max.x - in, max.y - in),
+                      u32(theme.soot, coat), std::max(0.0f, 12.0f * scale - in));
+  }
+}
+
 void hudPanel(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& theme,
               float scale, float draw, float level, float corner) {
   const float width = max.x - min.x;

@@ -231,7 +231,11 @@ def icons():
     # everyone draws the same way, and with the flat sheet and the cube beside it the
     # three view icons read as flat, solid and curved. (v3's torus was an ellipse in an
     # ellipse and read as an eye beside NOCLIP's eye; v4's two-arc hole read as a mouth
-    # and sat too close to the flat puck in coverage.)
+    # and sat too close to the flat puck in coverage; v6 drew the brief's "flat sheet
+    # curling into a tube" seven ways - a scroll with and without grid lines, a sheet in
+    # perspective with a rolled far edge, a page curl, a bent ribbon, a larger roll with
+    # a dot for its axis - and the two best in the engine at 1x and 2x: at 2x the rolled
+    # sheet reads, at 1x the roll collapses to a tag or a badge. See the M29 Status.)
     icon("shape", "Shape: play on the surface", [
         path(circle(12, 12, 8.5)),
         path(arc(12, 12, 8.5, 0, 360, ry=3.4) + " Z", w="detail"),

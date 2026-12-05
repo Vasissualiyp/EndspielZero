@@ -65,6 +65,14 @@ void panelCorners(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& the
 void hudPanel(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& theme,
               float scale, float draw = 1.0f, float level = 1.0f, float corner = 1.0f);
 
+/// The neural look's backing for the dock (M29): the implant draws no panel, so over a
+/// busy board (the tiled view) its controls were lost. A soft dim in the implant's own
+/// `soot`, feathered inward from the dock's edge so it has no outline and spills nothing
+/// outside `min`..`max`; `level` scales it (the HUD's own level). Nothing is drawn for a
+/// theme that is not `implantFrameless` - those have `hudPanel`.
+void implantScrim(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& theme,
+                  float scale, float level = 1.0f);
+
 /// The same panel at screen size (M23.11 section 5): chamfer and brackets `corner` times
 /// the HUD's, so a pane reads as a larger sibling of the status panel rather than a
 /// different object.

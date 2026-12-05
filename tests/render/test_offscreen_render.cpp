@@ -4157,6 +4157,165 @@ TEST_CASE("the dock is icon squares with no words, centred, named on hover (M29)
   }
 }
 
+TEST_CASE(
+    "the trailer's shape controls are the dock's icons; the neural dock is backed "
+    "(M29 review)",
+    "[render][gpu][icons][hud-layout]") {
+  if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
+  SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+  REQUIRE(SDL_Init(SDL_INIT_VIDEO));
+  struct SdlGuard {
+    ~SdlGuard() { SDL_Quit(); }
+  } sdl;
+  SDL_Window* window = SDL_CreateWindow("trailer icons", 1280, 720, SDL_WINDOW_HIDDEN);
+  REQUIRE(window);
+  struct WindowGuard {
+    SDL_Window* w;
+    ~WindowGuard() { SDL_DestroyWindow(w); }
+  } guard{window};
+  auto shell = app::Shell::create({"torus"}, {});
+  shell->setVariantLoader(
+      [](const std::string& n) -> Result<VariantSpec> { return test::loadVariant(n); });
+  shell->setShippedVariantLoader(
+      [](const std::string& n) -> Result<VariantSpec> { return test::loadVariant(n); });
+  // The control height reads the interface's font, so it is measured once a Ui exists.
+  const auto side = [] { return std::ceil(widgets::controlHeight()); };
+  const auto square = [&](const std::array<float, 4>& r) {
+    return std::abs(r[2] - r[0] - side()) < 1.01f &&
+           std::abs(r[3] - r[1] - side()) < 1.01f;
+  };
+
+  SECTION("trailer rows") {
+    // A shaped beat in edit mode offers SHAPE, INVERT, GHOST and PIECES above the dock:
+    // the same controls the game dock draws as icons, so they are the same pictures.
+    app::AttractStep step;
+    step.variant = "torus";
+    step.moves = {"e2e4"};
+    shell->startAttract({step});
+    REQUIRE(shell->attracting());
+    shell->setTrailerEditing(true);
+    auto ui = Ui::create(gpu().ctx, window, view::Theme::manifold());
+    REQUIRE(ui);
+    const auto frame = [&] {
+      (*ui)->newFrame();
+      (void)(*ui)->build(*shell, 60);
+      (*ui)->endFrame();
+    };
+    frame();
+    frame();
+    for (const char* name : {"SHAPE", "INVERT", "GHOST", "PIECES"}) {
+      CAPTURE(name);
+      const auto r = (*ui)->controlRect(name, "##controls");
+      REQUIRE(r.has_value());
+      CHECK(square(*r));
+    }
+    // The camera cycle and the edit toggle stay words (decision 1), wider than a square.
+    const auto cam = (*ui)->controlRect("CAM: AUTHORED", "##controls");
+    REQUIRE(cam.has_value());
+    CHECK((*cam)[2] - (*cam)[0] > side() + 1);
+    const auto done = (*ui)->controlRect("DONE", "##controls");
+    REQUIRE(done.has_value());
+    CHECK((*done)[2] - (*done)[0] > side() + 1);
+    // With the icons off the four take their words' widths back.
+    shell->settings().controlIcons = false;
+    frame();
+    frame();
+    for (const char* name : {"SHAPE", "INVERT", "GHOST", "PIECES"}) {
+      CAPTURE(name);
+      const auto r = (*ui)->controlRect(name, "##controls");
+      REQUIRE(r.has_value());
+      CHECK((*r)[2] - (*r)[0] > side() + 1);
+    }
+    shell->settings().controlIcons = true;
+    shell->setTrailerEditing(false);
+    shell->stopAttract();
+    CHECK(gpu().ctx.takeValidationMessages().empty());
+  }
+
+  SECTION("neural dock backing") {
+    // The implant look draws no HUD panel; the dock gets a soft dim in the implant's
+    // soot behind its icons (the tiled view used to swallow them), the manifold does not.
+    REQUIRE(shell->startGame("torus").has_value());
+    REQUIRE(shell->session()->playMoveText("e2e4").has_value());
+    shell->settings().showAdjacent = true;
+    const auto sootVertices = [](const view::Theme& theme) {
+      const auto* dock = ImGui::FindWindowByName("##controls");
+      REQUIRE(dock);
+      int n = 0;
+      for (const auto& v : dock->DrawList->VtxBuffer) {
+        const auto ch = [&](int shift, float want) {
+          return ((v.col >> shift) & 255) == static_cast<ImU32>(want * 255 + .5f);
+        };
+        if (ch(IM_COL32_R_SHIFT, theme.soot.r) && ch(IM_COL32_G_SHIFT, theme.soot.g) &&
+            ch(IM_COL32_B_SHIFT, theme.soot.b) && ((v.col >> IM_COL32_A_SHIFT) & 255) > 0)
+          ++n;
+      }
+      return n;
+    };
+    for (const bool implant : {true, false}) {
+      CAPTURE(implant);
+      const view::Theme theme =
+          implant ? view::implantTheme(view::Theme::manifold()) : view::Theme::manifold();
+      auto ui = Ui::create(gpu().ctx, window, theme);
+      REQUIRE(ui);
+      for (int i = 0; i < 2; ++i) {
+        (*ui)->newFrame();
+        (void)(*ui)->build(*shell, 60);
+        (*ui)->endFrame();
+      }
+      const auto* dock = ImGui::FindWindowByName("##controls");
+      REQUIRE(dock);
+      // The icons are still squares of the row height, inside the dock.
+      const auto adj = (*ui)->controlRect("ADJ", "##controls");
+      REQUIRE(adj.has_value());
+      CHECK(square(*adj));
+      CHECK((*adj)[0] >= dock->Pos.x);
+      if (implant)
+        CHECK(sootVertices(theme) > 0);
+      else
+        CHECK(sootVertices(theme) == 0);
+      CHECK(gpu().ctx.takeValidationMessages().empty());
+    }
+  }
+
+  SECTION("a click that adds controls") {
+    // Switching the follow camera on offers NOCLIP and UPRIGHT/TILT. The dock is measured
+    // before its buttons are drawn, so the two join on the next frame rather than being
+    // drawn into a layout that has no slot for them (found by the follow-camera sheet:
+    // the click threw out_of_range and the capture aborted).
+    REQUIRE(shell->startGame("torus").has_value());
+    shell->settings().geometryView = true;
+    shell->settings().cameraMode = "off";
+    auto ui = Ui::create(gpu().ctx, window, view::Theme::console());
+    REQUIRE(ui);
+    const auto frame = [&] {
+      (*ui)->newFrame();
+      (void)(*ui)->build(*shell, 60);
+      (*ui)->endFrame();
+    };
+    frame();
+    frame();
+    const auto camera = (*ui)->controlRect("CAMERA", "##controls");
+    REQUIRE(camera.has_value());
+    CHECK_FALSE((*ui)->controlRect("UPRIGHT", "##controls").has_value());
+    const float cx = ((*camera)[0] + (*camera)[2]) * .5f;
+    const float cy = ((*camera)[1] + (*camera)[3]) * .5f;
+    (*ui)->injectMouse(cx, cy, false);
+    frame();
+    (*ui)->injectMouse(cx, cy, true);
+    frame();
+    (*ui)->injectMouse(cx, cy, false);
+    frame();  // the frame of the click: the setting flips, the dock keeps its count
+    CHECK(shell->settings().cameraMode == "route");
+    frame();
+    CHECK((*ui)->controlRect("NOCLIP", "##controls").has_value());
+    CHECK((*ui)->controlRect("UPRIGHT", "##controls").has_value());
+    (*ui)->injectMouse(-10, -10, false);
+    frame();
+    CHECK(gpu().ctx.takeValidationMessages().empty());
+  }
+}
+
 TEST_CASE("the first HUD frame measures current turn and recent rows",
           "[render][gpu][capture-hud]") {
   if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);

@@ -194,3 +194,85 @@ no `--icons` flag - `set control_icons false` is the way to the words, and captu
 to icons. One run of the render suite was cut off from outside the session (no summary,
 exit 0) and was simply rerun. The earlier interrupted attempt's loader and flattening code
 was kept with two sign-conversion fixes and the name-first parser diagnostic.
+
+**Review fixes, round 1 (2026-12-04, Claude Fable; review in `m29.r1.review.md`).**
+
+1. *SHAPE and the brief's "flat sheet curling into a torus" - tried, in the engine, and
+   the globe kept, with the evidence the review asked for.* **v6**
+   (`out/m29/v6-shape-candidates-a.png`, the generator's preview at 1x/2x/4x of seven
+   sheet-curl drawings beside the globe, the eye and the puck: a scroll with grid lines
+   (c1), the same plain (c1b), a sheet in perspective with its far edge rolled into a tube
+   (c2), a page curl (c3), a bent ribbon (c4), a larger roll with and without an axis dot
+   (c5, c5b); `out/m29/v6/sheet-shape-candidates.png` and
+   `sheet-shape-candidates-zoom.png`, the two best - c1b and c5 - swapped into the icon
+   file and captured on the real torus dock in both themes at 1x and 2x, beside the
+   shipped globe). What the sheets show: at 2x the rolled sheet (c1b) reads as a sheet
+   rolling up; at 1x, in the engine's anti-aliased stroke, the roll's inner turn collapses
+   and c1b reads as a tag or a label and c5 as an ID badge or a cassette - a stranger would
+   not guess "the shape" from either, and the perspective, page-curl and ribbon drawings
+   were worse (a boot, a note, a speaker). The globe stays: it is the one of the three view
+   pictures (sheet, cube, globe) that says "curved surface" at 24 px, and the user's own
+   rule in this spec - "choose each icon's meaning so a stranger can guess it" - is the
+   test the sheet-curl fails at 1x. The generator's comment on `shape` records the v6
+   attempts; the icon file is unchanged by this round (`gen_icons.py --check` is clean).
+2. *The trailer's SHAPE / INVERT / GHOST / PIECES are the dock's icons* - the same
+   pictures (`shape`, `invert`, `ghost`, `pieces-flat`/`pieces-solid` showing the state),
+   the same names on hover, squares of the row height, through `controlButton` in
+   `Ui::buildTrailerEditRows`, so `controlRect` finds them and the word fallback keeps the
+   old widths. Decision 1 extended, explicitly: `CAM: AUTO|FOLLOW|AUTHORED` and
+   `EDIT CAMERA`/`DONE` stay words (a three-state cycle names its state; both are authoring
+   tools), and so do `< STEP`/`STEP >`, `GRID`, `< BEAT`/`BEAT >`, `REC KEY`/`DEL KEY` and
+   `SPREAD` - authoring tools with no game-dock twin, in the editing rows only.
+3. *The missing sheets*, all in `out/m29/v6/`: `sheet-disabled.png` (ADJ greyed on the
+   shape and SHAPE greyed on the flat board, console / manifold / lab, 4x crops of the dock
+   on its own plate), `sheet-trailer.png` (the lab-implant trailer dock playing and in edit
+   mode, and the manifold and console edit rows with the four icons), `sheet-pause.png`
+   (the pause menu's command row at 4x in the three looks), `sheet-review.png` (the review
+   dock at 4x, console / manifold / lab), `sheet-follow.png` (the follow camera on the
+   torus: CAMERA lit, NOCLIP lit and idle, UPRIGHT and TILT, console and manifold at 4x;
+   a capture's `--follow` is the move camera, not the setting, so CAMERA is switched on
+   by `--ui-click` on the control itself, and the idle NOCLIP and the TILT by a second
+   click), `sheet-lab-adjacent.png` (point 4). RENDER is on every trailer dock capture.
+4. *The lab dock over the tiled view* - the review is right, it was not acceptable: the
+   implant draws no panel and the icons sat on the lit copies. `widgets::implantScrim`
+   (M29) is a soft dim in the implant's own `soot` behind the dock only - eight nested
+   rounded rects feathered inward from the dock's edge, so there is no outline and nothing
+   spills past the dock; the hover wash of `drawLiveControl` is built the same way, so it
+   is the implant's language, not a hardware plate (M24.4c's attentional veil is the same
+   idea, "room dimming, never painted", but it exists only with living vision on and tops
+   out at 0.38, which the tiled view's lit copies shine through). The coats compound, so
+   the per-coat alpha is derived from the 0.78 the centre should reach (a first cut summed
+   them and landed at 0.54). `endFramed(level, dim)` draws it for `##controls` alone (game,
+   review, trailer and watch docks); the status, variant and ledger panels are unchanged;
+   it follows `hudContent_` and `hudLevel_`, so it boots and powers down with the dock. The
+   plate looks draw nothing new. `sheet-lab-adjacent.png` shows the v5 lab tiled dock
+   beside the backed one (flat and 3D tiled views), with console and manifold for
+   comparison; the icons and the hint now read (measured pixel for pixel against the v5
+   capture, the copies under the dock keep 0.37 of their brightness through the implant
+   composite, the feather 0.8 at the edge, and nothing outside the dock changes).
+5. *Found while making the follow sheet: clicking CAMERA on the shape dock aborted a
+   capture* (`std::out_of_range`, slot 9 of 9). The dock is measured before its buttons
+   are drawn (the AXES and ADJ states were already sampled with the layout for this
+   reason), but NOCLIP and UPRIGHT/TILT read `cameraMode` live, so the CAMERA click that
+   switches it on mid-frame drew two controls into a layout with no slot for them. The
+   code predates M29 (`dock.buttons.at` is older), and it is the same frame-count rule, so
+   it is fixed here: `following` is sampled once with the layout and the two controls join
+   on the next frame. Tested in "a click that adds controls".
+
+Tests added: `tests/render/test_ui_widgets.cpp` ("the neural dock dims the vision behind
+it": covers the centre and the edge, nothing outside, every vertex soot and translucent,
+nothing at level 0 or in the plate themes) · `tests/render/test_offscreen_render.cpp`
+("the trailer's shape controls are the dock's icons; the neural dock is backed": a torus
+trailer beat in edit mode has SHAPE, INVERT, GHOST and PIECES as squares found by name,
+CAM: and DONE wider words, the four take their word widths back with the icons off; the
+tiled torus dock in the implant theme carries soot vertices and ADJ stays a square, the
+manifold dock carries none).
+
+Gates (2026-12-04, lavapipe through the gfx shell): `tools/precommit.sh`: `precommit: OK`
+(format, dev build, arch, unit, property; the changed files clang-formatted first).
+`[render]~[slow]`: 434 test cases, 20,583,096 assertions, all passed. `[app],[view]`: 466
+cases, 624,528 assertions, all passed. `ctest -L gui` (serial): 65 of 65 passed.
+`tools/gen_icons.py --check`: the shipped icon file is current (unchanged this round).
+Sheets looked at: `out/m29/v6-shape-candidates-a.png` and every `out/m29/v6/sheet-*.png`;
+measured against the v5 capture, the v6 lab tiled view differs only inside the dock's
+rectangle (x 482-797, y 626-699 at 1280 x 720), nothing outside it.

@@ -85,6 +85,40 @@ TEST_CASE("neural panes have no hardware corner brackets (M25.1)",
   CHECK(dl->VtxBuffer.Size > before);
 }
 
+TEST_CASE("the neural dock dims the vision behind it, the plate looks do not (M29)",
+          "[render][implant][neural][icons]") {
+  // The implant draws no panel, so over a busy board (the tiled view) its controls were
+  // lost. A soft dim behind the dock, feathered inward so it has no edge, keeps them
+  // legible; the console and manifold looks have the HUD panel and get nothing here.
+  WidgetFrame frame(1);
+  auto* dl = ImGui::GetBackgroundDrawList();
+  const auto implant = view::implantTheme(view::Theme::manifold());
+  const int before = dl->VtxBuffer.Size;
+  render::widgets::implantScrim(dl, {100, 100}, {500, 180}, implant, 1, 1);
+  REQUIRE(dl->VtxBuffer.Size > before);
+  CHECK(covers(*dl, {300, 140}));
+  CHECK(covers(*dl, {300, 101}));       // the feather starts at the edge itself
+  CHECK_FALSE(covers(*dl, {98, 140}));  // and nothing spills outside the dock
+  // Dark, the implant's own background, never the accent: every vertex is soot.
+  for (int i = before; i < dl->VtxBuffer.Size; ++i) {
+    const ImU32 c = dl->VtxBuffer[i].col;
+    CHECK(((c >> IM_COL32_R_SHIFT) & 255) ==
+          static_cast<ImU32>(implant.soot.r * 255 + .5f));
+    CHECK(((c >> IM_COL32_G_SHIFT) & 255) ==
+          static_cast<ImU32>(implant.soot.g * 255 + .5f));
+    CHECK(((c >> IM_COL32_B_SHIFT) & 255) ==
+          static_cast<ImU32>(implant.soot.b * 255 + .5f));
+    CHECK(((c >> IM_COL32_A_SHIFT) & 255) < 255);
+  }
+  // Level 0 (the HUD not yet drawn) and the plate themes add nothing.
+  const int after = dl->VtxBuffer.Size;
+  render::widgets::implantScrim(dl, {100, 100}, {500, 180}, implant, 1, 0);
+  render::widgets::implantScrim(dl, {100, 100}, {500, 180}, view::Theme::manifold(), 1,
+                                1);
+  render::widgets::implantScrim(dl, {100, 100}, {500, 180}, view::Theme::console(), 1, 1);
+  CHECK(dl->VtxBuffer.Size == after);
+}
+
 TEST_CASE("neural headings carry text without hardware rules (M25.1)",
           "[render][implant][neural]") {
   WidgetFrame frame(1);

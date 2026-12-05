@@ -2424,25 +2424,39 @@ void Ui::buildTrailerEditRows(app::Shell& shell, app::Session& session,
   {
     app::TrailerPose& pose = shell.editPose();
     const bool formed = pose.formed > 0.5f;
+    // M29: the same pictures the game dock draws for these controls (a square of the
+    // row height, the word at its old width where the icon is missing); cold, as they
+    // were. The stepping, grid, beat and keyframe buttons above, and SPREAD below, stay
+    // words: authoring tools with no game-dock twin.
+    const auto shapeControl = [&](const char* id, const char* icon, const char* title,
+                                  const char* shortcut, bool lit, float wordWidth) {
+      return controlButton(
+          id, icon, title, shortcut, lit, false, true, true,
+          iconFor(icon) != nullptr ? std::ceil(controlHeight()) : px(wordWidth), false);
+    };
     if (editing && shaped) {
-      if (button("SHAPE", t, px(84), formed, true, true, actionFont())) {
+      if (shapeControl("SHAPE", "shape", "Play on the shape", nullptr, formed, 84)) {
         pose.formed = formed ? 0.0f : 1.0f;
       }
       ImGui::SameLine();
     }
     const bool inverted = shell.settings().geometryInvert;
-    if (button("INVERT", t, px(92), inverted, true, true, actionFont())) {
+    if (shapeControl("INVERT", "invert", "Turn the shape inside out", nullptr, inverted,
+                     92)) {
       shell.settings().geometryInvert = !inverted;
       request.settingsChanged = true;
     }
     ImGui::SameLine();
     const bool ghost = (editing ? pose.ghost : shell.settings().geometryGhost) < 0.99f;
-    if (button("GHOST", t, px(84), ghost, true, true, actionFont())) {
+    if (shapeControl("GHOST", "ghost", "Ghost: see through the shape", nullptr, ghost,
+                     84)) {
       shell.setTrailerGhost(ghost ? 1.0f : 0.35f);
     }
     ImGui::SameLine();
+    // The picture is the state, as on the dock: a flat puck or a sculpted pawn.
     const bool flat = shell.settings().shapePieceCylinders;
-    if (button("PIECES", t, px(100), flat, true, true, actionFont())) {
+    if (shapeControl("PIECES", flat ? "pieces-flat" : "pieces-solid",
+                     "Flat or sculpted pieces", nullptr, flat, 100)) {
       shell.setTrailerFlatPieces(!flat);
       request.settingsChanged = true;
     }
@@ -2738,7 +2752,9 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::clamp(hudContent_, 0.0f, 1.0f));
   };
   HudRect lastPanel;
-  const auto endFramed = [&](float level) {
+  // `dim`: the neural look's soft backing (M29), for the dock only - the implant draws
+  // no panel, and over the tiled view the icons were lost against the copies.
+  const auto endFramed = [&](float level, bool dim = false) {
     ImGui::PopStyleVar();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 wp = ImGui::GetWindowPos();
@@ -2748,6 +2764,9 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     dl->ChannelsSetCurrent(0);
     widgets::hudPanel(dl, wp, ImVec2(maxPos.x + hudPad, maxPos.y + hudPad), t, px(1.0f),
                       hudDraw_, level);
+    if (dim)
+      widgets::implantScrim(dl, wp, ImVec2(maxPos.x + hudPad, maxPos.y + hudPad), t,
+                            px(1.0f), std::clamp(hudContent_ * level, 0.0f, 1.0f));
     lastPanel = {wp.x, wp.y, maxPos.x + hudPad - wp.x, maxPos.y + hudPad - wp.y};
     dl->ChannelsMerge();
     ImGui::End();
@@ -3022,6 +3041,11 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
           ? (shell.settings().shapePieceCylinders ? "pieces-flat" : "pieces-solid")
           : (session.flatView() ? "view-flat" : "view-solid");
   const bool upright = shell.settings().followUpright;
+  // Sampled with the layout too (M29 review): the CAMERA click below switches the follow
+  // camera on mid-frame, and NOCLIP and UPRIGHT/TILT are offered only while it follows -
+  // read live, they would be drawn into a dock measured without them (an out-of-range
+  // button slot). They appear on the next frame.
+  const bool following = shell.settings().cameraMode != "off";
   if (!shell.attracting() && !shell.watching()) {
     // Review replaces the game actions with the cursor controls (M23.11 3b).
     if (reviewing)
@@ -3042,11 +3066,11 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         dockWidths.push_back(dockWidth("camera", 100));
         dockWidths.push_back(dockWidth("invert", 92));
         dockWidths.push_back(dockWidth("ghost", 84));
-        if (shell.settings().cameraMode != "off" && PlaySurface::slidesAlongRanks(v))
+        if (following && PlaySurface::slidesAlongRanks(v))
           dockWidths.push_back(dockWidth("noclip", 92));
       }
     }
-    if (shell.settings().cameraMode != "off" && shell.settings().geometryView)
+    if (following && shell.settings().geometryView)
       dockWidths.push_back(dockWidth(upright ? "upright" : "tilt", 92));
     dockWidths.push_back(dockWidth("menu", 78));
   }
@@ -3386,7 +3410,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         // screen's "Move camera" sets, so a player can turn the shot on for a capture
         // without leaving the board. Lit while it follows.
         ImGui::SameLine();
-        const bool follow = shell.settings().cameraMode != "off";
+        const bool follow = following;
         if (dockButton("CAMERA", "camera", "Move camera: follow the piece", nullptr,
                        follow, false, true, true, 100)) {
           shell.settings().cameraMode = follow ? "off" : "route";
@@ -3413,8 +3437,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         // Offered only while following, and only on a closed ring - an open tube or
         // ribbon has no inner/outer side to turn. On by default; a player who wants the
         // raw view turns it off here or in settings.
-        if (shell.settings().cameraMode != "off" &&
-            PlaySurface::slidesAlongRanks(session.variant())) {
+        if (following && PlaySurface::slidesAlongRanks(session.variant())) {
           ImGui::SameLine();
           const bool aligned = shell.settings().geometryAlign;
           if (dockButton("NOCLIP", "noclip", "Keep the piece in view", nullptr, aligned,
@@ -3428,7 +3451,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     // The two follow camera styles (M17.16, revised): upright (the piece's own up up the
     // screen) or the tilt that lets it ride the shape. Offered whenever the camera
     // follows a move, on any shape.
-    if (shell.settings().cameraMode != "off" && shell.settings().geometryView) {
+    if (following && shell.settings().geometryView) {
       ImGui::SameLine();
       // The picture is the state (M29): an upright arrow, or the same arrow tilted with
       // its ground, so the toggle needs no lit mark.
@@ -3474,7 +3497,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     ImGui::SetCursorScreenPos(ImVec2(dockOrigin.x, dockOrigin.y));
     ImGui::Dummy(ImVec2(dock.width, dockHeight));
   }
-  endFramed(hudLevel_);
+  endFramed(hudLevel_, !dockWidths.empty() || shell.attracting() || shell.watching());
   const HudRect dockRect = lastPanel;
 
   // ------------------------------------------------------- move ledger, right edge
