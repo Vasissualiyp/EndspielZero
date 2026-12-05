@@ -17,7 +17,9 @@
 #include "app/session.hpp"
 #include "app/shell.hpp"
 #include "assets/piece_model.hpp"
+#include "render/control_icons.hpp"
 #include "render/deco.hpp"
+#include "render/hud_layout.hpp"
 #include "render/overture_scene.hpp"
 #include "render/piece_icon.hpp"
 #include "render/piece_mesh.hpp"
@@ -189,6 +191,16 @@ class Ui {
   /// True while the pointer or the keyboard belongs to the interface.
   [[nodiscard]] bool capturesMouse() const;
   [[nodiscard]] bool capturesKeyboard() const;
+  /// The dock button labelled `name` as drawn last frame, or nothing (tests, M31.3).
+  [[nodiscard]] std::optional<HudRect> dockRect(std::string_view name) const {
+    for (const auto& record : controlRects_)
+      if (record.id == name && record.window.find("##controls") != std::string::npos)
+        return HudRect{record.rect[0], record.rect[1], record.rect[2] - record.rect[0],
+                       record.rect[3] - record.rect[1]};
+    return std::nullopt;
+  }
+  /// The dock control the tutor ringed in the last game frame ("" when none).
+  [[nodiscard]] const std::string& tutorRing() const noexcept { return tutorRing_; }
 
   /// Advance the shell's own clock. The menus animate continuously - the manifold
   /// turns, the field drifts - so the interface needs time, which only the main loop
@@ -209,6 +221,17 @@ class Ui {
   /// that produces blurry text is not worth having. Must not be called inside a frame.
   Result<void> setScale(float scale);
   void setIconStyle(IconStyle s) noexcept { iconStyle_ = s; }
+  /// The in-game control icons (M29). `create` loads `assets/icons/controls.toml`; an
+  /// empty set means every control shows its word.
+  void setControlIcons(ControlIcons icons) { icons_ = std::move(icons); }
+  [[nodiscard]] const ControlIcons& controlIcons() const noexcept { return icons_; }
+  /// Where the last frame drew the control with this automation name (UNDO, ADJ,
+  /// REMATCH, ...), in screen pixels as x0, y0, x1, y1 - so a test clicks a control by
+  /// its name rather than by a width it has to know. A name two windows share (the
+  /// dock's MENU and the result panel's) is told apart by `window` (`##controls`,
+  /// `##result`, `##pause`); empty takes the first drawn.
+  [[nodiscard]] std::optional<std::array<float, 4>> controlRect(
+      std::string_view id, std::string_view window = {}) const;
   /// Cinema mode: the board is the whole frame and the interface's furniture is dropped.
   /// The one thing still drawn is the frame's own look - the grade and the vignette.
   /// What the trailer panel says about a render in progress, and whether one is running
@@ -246,6 +269,10 @@ class Ui {
   /// Point the library at a variant, for a capture that names one - the same forcing the
   /// overture player gets from `jumpTo`. No effect once the player has picked.
   void pickVariant(const std::string& name) { pickedVariant_ = name; }
+  /// The library's selected variant (a lesson's card never changes it).
+  [[nodiscard]] const std::string& pickedVariant() const noexcept {
+    return pickedVariant_;
+  }
   /// Swap the palette. The theme is read every frame, so a change is immediate - and a
   /// retheme never touches the renderer.
   void setTheme(const view::Theme& t) noexcept;
@@ -436,6 +463,12 @@ class Ui {
   bool forceDevOverlay_{false};
   std::optional<std::uint8_t> seamHover_;
   std::optional<std::uint8_t> pinnedSeam_;
+  /// Every dock button drawn this frame, keyed by its label (its automation name), in
+  /// screen pixels: the tutor rings one of them (M30 section 2.2).
+  std::string tutorRing_;  ///< the dock control ringed this frame ("" when none)
+  float coachHeight_{
+      0.0f};              ///< the tutor coach's measured height this frame (0: no coach)
+  HudRect coachPanel_{};  ///< where it was drawn
   std::optional<float> captureAge_;
   HudEvents hudEvents_;
   std::optional<float> resultAge_;
@@ -488,6 +521,7 @@ class Ui {
   /// The library's object: the selected variant's overture, in the half the
   /// decoration would otherwise occupy.
   void refreshOvertureCache(app::Shell& shell);
+  [[nodiscard]] const std::string& overtureSubject(const app::Shell& shell) const;
   void drawOvertureObject(app::Shell& shell, const ImVec2& min, const ImVec2& max,
                           float zoom, float alpha);
   /// Let the player turn whatever object the screen is showing, by dragging it.
@@ -599,6 +633,25 @@ class Ui {
   /// Which flat-piece table to draw from. Pushed in from the player's settings; the
   /// interface holds no opinion of its own about it.
   IconStyle iconStyle_{IconStyle::Faceted};
+  /// The control icons (M29), the setting that switches them off for a frame, and the
+  /// controls this frame drew by name.
+  ControlIcons icons_;
+  bool controlIconsOn_{true};
+  struct ControlRecord {
+    std::string id, window;
+    std::array<float, 4> rect;
+  };
+  std::vector<ControlRecord> controlRects_;
+  /// The icon a control draws, or null when it shows its word: the set lacks it, or the
+  /// player turned icons off.
+  [[nodiscard]] const ControlIcon* iconFor(const char* name) const noexcept;
+  /// One in-game control: an icon button by its automation name `id`, drawn through
+  /// `widgets::iconButton`, its rectangle recorded for `controlRect`. `wordWidth` is the
+  /// width the word takes when the icon is missing; `lit` a toggle that is on, `primary`
+  /// the accent without the dot, `cold` the geometry hue.
+  bool controlButton(const char* id, const char* icon, const char* title,
+                     const char* shortcut, bool lit, bool primary, bool cold,
+                     bool enabled, float width, bool compact = false);
   float scale_{1.0f};
   /// True while the interface is dressing a cinema capture rather than building a screen
   /// (M18.3). Off for ordinary play, so the frame is byte-for-byte what it always was.
@@ -773,6 +826,10 @@ class Ui {
   VkPipeline boardFieldHdrPipeline_{VK_NULL_HANDLE};
   /// Which variant the new-game screen is showing details for.
   std::string pickedVariant_;
+  /// The variant a lesson card previews (the card never touches the library's selection).
+  std::string cardVariant_;
+  /// The variant whose overture the screen last drew; the departing ghost compares to it.
+  std::string lastSubject_;
   /// That variant's own one-line description, and the name it was read for, so the file
   /// is read once per selection rather than once per frame.
   std::string pickedDescription_;

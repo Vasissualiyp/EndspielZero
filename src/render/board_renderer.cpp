@@ -31,8 +31,8 @@ view::Rgba hoveredSeam(view::Rgba c, std::uint8_t axis, view::SeamKind kind,
   return view::Rgba{c.r * k, c.g * k, c.b * k, c.a};
 }
 
-/// M27 item 4: a bright rail's colour multiplier saturates in the tone curve (a cylinder's
-/// only axis hardly changed), so the hovered axis's flat rails are also wider.
+/// M27 item 4: a bright rail's colour multiplier saturates in the tone curve (a
+/// cylinder's only axis hardly changed), so the hovered axis's flat rails are also wider.
 float hoveredRailWidth(std::uint8_t axis, view::SeamKind kind, int highlight) {
   return highlight >= 0 && kind != view::SeamKind::Mirror && axis == highlight
              ? kSeamHoverWidth
@@ -101,8 +101,8 @@ constexpr float kLastMoveTint = 0.22f;
 // Intermediate cells of a selected move's route (M26.7b): lighter than a target's 0.72.
 constexpr float kMovePathTint = 0.30f;
 
-/// The `Instance::fxCell` of a cell, or of the piece standing on it. A copy cell passes its
-/// own record (`InstanceSet::adjacentFx`) in the same numbering as a cell id.
+/// The `Instance::fxCell` of a cell, or of the piece standing on it. A copy cell passes
+/// its own record (`InstanceSet::adjacentFx`) in the same numbering as a cell id.
 float fxIndex(CellId cell, bool piece) {
   return 2.0f * (static_cast<float>(cell) + 1.0f) + (piece ? 1.0f : 0.0f);
 }
@@ -490,8 +490,8 @@ Result<void> BoardRenderer::buildPipeline() {
   if (const VkResult r = vkCreateGraphicsPipelines(
           ctx_->device(), VK_NULL_HANDLE, 1, &gpiAdjacent, nullptr, &adjacentPipeline_);
       r != VK_SUCCESS) {
-    return fail(ErrorCode::Internal, "cannot create the adjacent-light pipeline: " +
-                                         describe(r));
+    return fail(ErrorCode::Internal,
+                "cannot create the adjacent-light pipeline: " + describe(r));
   }
   if (!post_.valid()) return {};
   // The float scene attachment's variants (ADR-0025): identical state, other format.
@@ -509,11 +509,12 @@ Result<void> BoardRenderer::buildPipeline() {
     return fail(ErrorCode::Internal,
                 "cannot create the HDR ghost board pipeline: " + describe(r));
   }
-  if (const VkResult r = vkCreateGraphicsPipelines(
-          ctx_->device(), VK_NULL_HANDLE, 1, &gpiAdjacent, nullptr, &hdrAdjacentPipeline_);
+  if (const VkResult r =
+          vkCreateGraphicsPipelines(ctx_->device(), VK_NULL_HANDLE, 1, &gpiAdjacent,
+                                    nullptr, &hdrAdjacentPipeline_);
       r != VK_SUCCESS) {
-    return fail(ErrorCode::Internal, "cannot create the HDR adjacent-light pipeline: " +
-                                         describe(r));
+    return fail(ErrorCode::Internal,
+                "cannot create the HDR adjacent-light pipeline: " + describe(r));
   }
   return {};
 }
@@ -1552,12 +1553,14 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       }
       // A rail colours in while its own axis's gluing closes, not at the cut (M21).
       const app::SurfaceKind railKind = app::overtureSignature(v).surface;
-      // The ribbon's stage table is written for its ring on the files; on Monteiro's board
-      // the ring is the ranks, so the two axes swap their weights (M26.7a).
+      // The ribbon's stage table is written for its ring on the files; on Monteiro's
+      // board the ring is the ranks, so the two axes swap their weights (M26.7a).
       const bool ringOnRanks =
           railKind == app::SurfaceKind::Band && app::bandRingAxis(v) == 1;
-      const float railW0 = seamRailWeight(railKind, ringOnRanks ? 1 : 0, options_.surfaceFormed);
-      const float railW1 = seamRailWeight(railKind, ringOnRanks ? 0 : 1, options_.surfaceFormed);
+      const float railW0 =
+          seamRailWeight(railKind, ringOnRanks ? 1 : 0, options_.surfaceFormed);
+      const float railW1 =
+          seamRailWeight(railKind, ringOnRanks ? 0 : 1, options_.surfaceFormed);
       const auto tinted = [&](view::Rgba base, int i, int j,
                               float* effectWeight = nullptr) {
         if (effectWeight) *effectWeight = seed > 0 ? (cue ? -1.0f : 1.0f) : 0.0f;
@@ -1780,12 +1783,14 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       const bool rails = seams != nullptr && options_.showSeams;
       const float ghostAlpha = surfaceOpacity(theme_, options_);
       const app::SurfaceKind railKind = app::overtureSignature(v).surface;
-      // The ribbon's stage table is written for its ring on the files; on Monteiro's board
-      // the ring is the ranks, so the two axes swap their weights (M26.7a).
+      // The ribbon's stage table is written for its ring on the files; on Monteiro's
+      // board the ring is the ranks, so the two axes swap their weights (M26.7a).
       const bool ringOnRanks =
           railKind == app::SurfaceKind::Band && app::bandRingAxis(v) == 1;
-      const float railW0 = seamRailWeight(railKind, ringOnRanks ? 1 : 0, options_.surfaceFormed);
-      const float railW1 = seamRailWeight(railKind, ringOnRanks ? 0 : 1, options_.surfaceFormed);
+      const float railW0 =
+          seamRailWeight(railKind, ringOnRanks ? 1 : 0, options_.surfaceFormed);
+      const float railW1 =
+          seamRailWeight(railKind, ringOnRanks ? 0 : 1, options_.surfaceFormed);
       const auto onBorder = [](int i, int j) {
         return i == 0 || j == 0 || i == kLast || j == kLast;
       };
@@ -2347,10 +2352,9 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       anim != nullptr && moving && !anim->routePlacements().empty()
           ? &anim->routePlacements().back()
           : nullptr;
-  const float handover =
-      tiledEnd != nullptr && outsideBoard(tiledEnd->x, tiledEnd->y)
-          ? view::tiledHandover(anim->progress(), true)
-          : 0.0f;
+  const float handover = tiledEnd != nullptr && outsideBoard(tiledEnd->x, tiledEnd->y)
+                             ? view::tiledHandover(anim->progress(), true)
+                             : 0.0f;
   // The board's own piece arriving under a hand-over: blended, so it fades in with the
   // copy's. Kept apart until the flourish batches exist (the travel block is later).
   std::vector<std::vector<Instance>> byShapeHandover(kShapeSlots);
@@ -2431,13 +2435,11 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     if (cell == p.selected()) {
       fill = theme_.ember;
       cue = true;
-    } else if (options_.showLegalMoves &&
-               (isHighlighted(cell) || routeTarget)) {
+    } else if (options_.showLegalMoves && (isHighlighted(cell) || routeTarget)) {
       fill = p.at(cell).empty() ? mix(fill, theme_.moss, 0.72f)
                                 : mix(fill, theme_.blood, 0.62f);
       cue = true;
-    } else if (options_.showLegalMoves &&
-               (cellIn(p.pathCells(), cell) || routePath)) {
+    } else if (options_.showLegalMoves && (cellIn(p.pathCells(), cell) || routePath)) {
       fill = mix(fill, theme_.moss, kMovePathTint);
       cue = true;
     } else if (cellIn(p.peekMoves(), cell)) {
@@ -2531,7 +2533,8 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
         rail.center[0] = pl.x + (f.screenAxis == 0 ? dir * 0.5f : 0.0f);
         rail.center[1] = pl.y + (f.screenAxis == 1 ? dir * 0.5f : 0.0f);
         rail.center[2] = pl.z + half.z * 0.6f;
-        const float railWidth = 0.07f * hoveredRailWidth(f.screenAxis, f.kind, options_.seamHighlightAxis);
+        const float railWidth =
+            0.07f * hoveredRailWidth(f.screenAxis, f.kind, options_.seamHighlightAxis);
         rail.scale[0] = (f.screenAxis == 0 ? railWidth : 0.5f) / half.x;
         rail.scale[1] = (f.screenAxis == 1 ? railWidth : 0.5f) / half.y;
         rail.scale[2] = 0.055f / half.z;
@@ -2558,8 +2561,8 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
     const Piece piece = p.at(pl.cell);
     if (piece.empty()) continue;
     // The travelling piece is drawn where it currently is, not where it has already
-    // arrived; skipping it here is what stops it being drawn twice. On a tiled landing the
-    // board's own piece fades in over the same hand-over as the copy's (M26.3).
+    // arrived; skipping it here is what stops it being drawn twice. On a tiled landing
+    // the board's own piece fades in over the same hand-over as the copy's (M26.3).
     if (anim != nullptr && anim->active() && pl.cell == anim->travellingTo()) {
       if (handover <= 0.0f) continue;
       const auto sh = static_cast<std::size_t>(shape[piece.type]);
@@ -2609,20 +2612,22 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       toFloat4(c, inst.color);
     };
     for (const view::Placement& central : placements) {
-      const view::Placement pl = view::copyPlacement(copy, central, v, cfg, adjacentAmount);
+      const view::Placement pl =
+          view::copyPlacement(copy, central, v, cfg, adjacentAmount);
       const CellId src = pl.cell;
       // The projector's strength at the cell's own place: the near squares of a side copy
-      // are the brightest, a diagonal copy's far corner the faintest. The aperture caps it
-      // to the light that lands past the board's edge: while a copy is still over the main
-      // board (the start of the arrival) neither its cell nor its piece is drawn at all, so
-      // the copies grow out of the board's edge instead of painting over it (M26.4 r1).
+      // are the brightest, a diagonal copy's far corner the faintest. The aperture caps
+      // it to the light that lands past the board's edge: while a copy is still over the
+      // main board (the start of the arrival) neither its cell nor its piece is drawn at
+      // all, so the copies grow out of the board's edge instead of painting over it
+      // (M26.4 r1).
       const view::Placement home = view::copyPlacement(copy, central, v, cfg);
       const float baseStrength = view::copyStrength(boardEdge, home.x, home.y);
       const float aperture = reveal * view::projectionMask(boardEdge, pl.x, pl.y);
       if (aperture <= 0.0f) continue;
       const auto strengthFor = [&](bool cue) {
-        return aperture * (cue ? std::max(baseStrength, view::kProjectionCueFloor)
-                               : baseStrength);
+        return aperture *
+               (cue ? std::max(baseStrength, view::kProjectionCueFloor) : baseStrength);
       };
       const Coord c = v.dims.toCoord(src);
       std::uint8_t drawn[3] = {};
@@ -2669,9 +2674,9 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       byShapeAdjacentMeta[static_cast<std::size_t>(Archetype::Cell)].push_back(
           {src, copy.order});
 
-      // M26.7b the seam colour cue, mirrored: the copy's edges carry the same coloured rails
-      // as the main board's (the copy is laid out like the board, so its local cell's faces
-      // are the faces on that edge), as light at the cell's own intensity.
+      // M26.7b the seam colour cue, mirrored: the copy's edges carry the same coloured
+      // rails as the main board's (the copy is laid out like the board, so its local
+      // cell's faces are the faces on that edge), as light at the cell's own intensity.
       if (options_.showSeams && seams != nullptr && !options_.vrLight) {
         for (const view::SeamFace& f : seams->at(central.cell)) {
           const float dir = f.side == Side::Min ? -1.0f : 1.0f;
@@ -2684,8 +2689,8 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
           rail.scale[0] = (f.screenAxis == 0 ? railWidth : 0.5f) / half.x;
           rail.scale[1] = (f.screenAxis == 1 ? railWidth : 0.5f) / half.y;
           rail.scale[2] = 0.055f / half.z;
-          lit(hoveredSeam(f.color, f.screenAxis, f.kind, options_.seamHighlightAxis), rail,
-              strengthFor(true));
+          lit(hoveredSeam(f.color, f.screenAxis, f.kind, options_.seamHighlightAxis),
+              rail, strengthFor(true));
           rail.material = shaderMaterial(view::Material::Projected, Cut::Plank, 0.0f);
           byShapeAdjacent[static_cast<std::size_t>(Archetype::Cell)].push_back(rail);
           byShapeAdjacentMeta[static_cast<std::size_t>(Archetype::Cell)].push_back(
@@ -2718,7 +2723,8 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       if (inCheck) pieceColor = mix(pieceColor, theme_.blood, 0.65f);
       pieceColor = view::tintedPiece(pieceColor, p, src, false, theme_);
       const bool pieceCue = inCheck || src == p.selected() || src == p.hover() ||
-                            cellIn(p.hintAttackers(), src) || cellIn(p.hintDefenders(), src);
+                            cellIn(p.hintAttackers(), src) ||
+                            cellIn(p.hintDefenders(), src);
       lit(pieceColor, body, strengthFor(pieceCue) * (landing ? handover : 1.0f));
       // The same light treatment as the squares: a ghost of the piece, with no specular
       // hardware and no material of its own.
@@ -3032,7 +3038,8 @@ InstanceSet BoardRenderer::buildInstances(const view::PositionView& p,
       // M26.3: through the tiled plane the route's cells are drawn in the copies the
       // move travels into, so the handoff copies stand there rather than on the board.
       const std::vector<view::Placement>& routeAt = anim->routePlacements();
-      const std::vector<view::Placement>& inPlane = routeAt.empty() ? placements : routeAt;
+      const std::vector<view::Placement>& inPlane =
+          routeAt.empty() ? placements : routeAt;
       std::unordered_map<CellId, const view::Placement*> at;
       for (const view::HandoffCopy& copy : handoff.copies) {
         if (at.count(copy.cell) != 0) continue;
@@ -3356,15 +3363,17 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
     const view::Vec3 eye = camera.eye();
     // M28b: the thresholds of the device drawing this frame, or the run's pin.
     const LodProfile profile = lodProfile();
-    const float viewportH = std::max(1.0f, boardRect.height > 0 ? boardRect.height
-                                                                 : static_cast<float>(target.height()));
+    const float viewportH =
+        std::max(1.0f, boardRect.height > 0 ? boardRect.height
+                                            : static_cast<float>(target.height()));
     const float halfTan = std::tan(0.5f * camera.fovY);
     const auto lodOf = [&](const Instance& inst, std::size_t shape) {
       const view::Vec3 centre{inst.center[0], inst.center[1], inst.center[2]};
       const float depth = camera.orthographic
                               ? camera.distance
                               : std::max(camera.nearZ, view::dot(centre - eye, fwd));
-      const float height = std::abs(inst.scale[2]) * std::max(0.3f, meshes_.heights[shape]);
+      const float height =
+          std::abs(inst.scale[2]) * std::max(0.3f, meshes_.heights[shape]);
       const float pixels = viewportH * height / std::max(1e-4f, 2.0f * depth * halfTan);
       return lodFor(pixels, profile);
     };
@@ -3417,7 +3426,8 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
     void* mapped = nullptr;
     vkMapMemory(ctx_->device(), instanceMem_[frame], 0, instanceCount * sizeof(Instance),
                 0, &mapped);
-    layOut(set.instances, opaqueKeys, set.batches, opaqueLods, static_cast<Instance*>(mapped));
+    layOut(set.instances, opaqueKeys, set.batches, opaqueLods,
+           static_cast<Instance*>(mapped));
     std::memcpy(static_cast<char*>(mapped) + flourishBase * sizeof(Instance),
                 set.flourish.data(), set.flourish.size() * sizeof(Instance));
     std::memcpy(static_cast<char*>(mapped) + scaffoldBase * sizeof(Instance),
@@ -3736,8 +3746,8 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
       vkCmdBindVertexBuffers(cmd, 1, 1, &instanceBuffer_[frame], &zero);
       vkCmdBindIndexBuffer(cmd, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
       // M27 item 2: a lab part of glass leaves the opaque pass (a batch is drawn as runs
-      // either side of it) and, when it is see-through, is drawn after it, blended, far to
-      // near. With `labGlass` 0 every batch is one draw, exactly as before.
+      // either side of it) and, when it is see-through, is drawn after it, blended, far
+      // to near. With `labGlass` 0 every batch is one draw, exactly as before.
       const auto drawLab = [&](const MeshRange& range, const InstanceSet::Batch& batch) {
         if (!batch.count) return;
         const std::uint32_t base = static_cast<std::uint32_t>(labBase) + batch.first;
@@ -3820,7 +3830,8 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
             const MeshRange& ir = lod == 0 ? opaqueBoardRange(meshes_, s, options_, set)
                                            : meshes_.lodRange(s, lod);
             if (ir.indexCount > 0)
-              vkCmdDrawIndexed(cmd, ir.indexCount, n, ir.firstIndex, ir.vertexOffset, first);
+              vkCmdDrawIndexed(cmd, ir.indexCount, n, ir.firstIndex, ir.vertexOffset,
+                               first);
             first += n;
           }
         }
@@ -3855,9 +3866,9 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
     }
     // M27 item 2: the lab's glass, blended over the opaque room, far to near so one pane
     // shows through another; depth-tested, writing none. The other blended layers (the
-    // beam, the tiled copies) write no depth either, so the glass is interleaved with them
-    // by distance from the eye (review fix 4): a pane farther than a layer is drawn under
-    // it, a nearer one over it. A layer's distance is that of its nearest instance.
+    // beam, the tiled copies) write no depth either, so the glass is interleaved with
+    // them by distance from the eye (review fix 4): a pane farther than a layer is drawn
+    // under it, a nearer one over it. A layer's distance is that of its nearest instance.
     std::stable_sort(glassDraws.begin(), glassDraws.end(),
                      [](const GlassDraw& a, const GlassDraw& b) {
                        return a.distanceSquared > b.distanceSquared;
@@ -3892,7 +3903,8 @@ Result<void> BoardRenderer::record(VkCommandBuffer cmd, const OffscreenTarget& t
       }
       return best;
     };
-    if (!glassDraws.empty() && !set.holoBeam.empty()) flushGlass(nearestSquared(set.holoBeam));
+    if (!glassDraws.empty() && !set.holoBeam.empty())
+      flushGlass(nearestSquared(set.holoBeam));
     // The projector beam is translucent, depth-tested against the opaque room.
     if (!set.holoBeam.empty()) {
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, blendPipeline);
@@ -4330,7 +4342,8 @@ BoardRenderer::~BoardRenderer() {
   if (pipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(d, pipeline_, nullptr);
   if (surfaceBlendPipeline_ != VK_NULL_HANDLE)
     vkDestroyPipeline(d, surfaceBlendPipeline_, nullptr);
-  if (adjacentPipeline_ != VK_NULL_HANDLE) vkDestroyPipeline(d, adjacentPipeline_, nullptr);
+  if (adjacentPipeline_ != VK_NULL_HANDLE)
+    vkDestroyPipeline(d, adjacentPipeline_, nullptr);
   if (hdrAdjacentPipeline_ != VK_NULL_HANDLE)
     vkDestroyPipeline(d, hdrAdjacentPipeline_, nullptr);
   for (VkPipeline hp : {hdrPipeline_, hdrBlendPipeline_, hdrBackdropPipeline_})

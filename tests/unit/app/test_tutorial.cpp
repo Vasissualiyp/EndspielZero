@@ -80,16 +80,19 @@ bool plays(Game& g, const std::string& text, const io::TutorialStep& s) {
 
 }  // namespace
 
-TEST_CASE("lessons 1 and 2 validate and their goal moves are the engine's", "[unit][app][tutorial]") {
+TEST_CASE("lessons 1 and 2 validate and their goal moves are the engine's",
+          "[unit][app][tutorial]") {
   const auto standard = test::loadVariant("standard");
   const auto one = shipped("pick-up");
   const auto two = shipped("mate");
   CHECK(validateLevel(one, standard).has_value());
   CHECK(validateLevel(two, standard).has_value());
   const Game g1 = gameFrom(standard, one.start);
-  CHECK(texts(standard, goalMoves(g1, one.steps.back())) == std::vector<std::string>{"d1d4"});
+  CHECK(texts(standard, goalMoves(g1, one.steps.back())) ==
+        std::vector<std::string>{"d1d4"});
   const Game g2 = gameFrom(standard, two.start);
-  CHECK(texts(standard, goalMoves(g2, two.steps.back())) == std::vector<std::string>{"a1a8"});
+  CHECK(texts(standard, goalMoves(g2, two.steps.back())) ==
+        std::vector<std::string>{"a1a8"});
 }
 
 TEST_CASE("goalSatisfied decides each goal kind", "[unit][app][tutorial]") {
@@ -163,10 +166,12 @@ TEST_CASE("validateLevel refuses what the engine cannot play", "[unit][app][tuto
     CHECK(r.error().message.find(word) != std::string::npos);
   };
   SECTION("a king missing") {
-    refused(lesson("standard", "8/8/8/8/3n4/8/8/3RK3 w - - 0 1", capture), standard, "king");
+    refused(lesson("standard", "8/8/8/8/3n4/8/8/3RK3 w - - 0 1", capture), standard,
+            "king");
   }
   SECTION("the side not to move is in check") {
-    refused(lesson("standard", "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1", capture), standard, "check");
+    refused(lesson("standard", "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1", capture), standard,
+            "check");
   }
   SECTION("a seam on an unglued axis") {
     auto s = capture;
@@ -199,7 +204,8 @@ TEST_CASE("validateLevel refuses what the engine cannot play", "[unit][app][tuto
     refused(lesson("standard", good, s), standard, "goal");
   }
   SECTION("timetravel only on a temporal variant") {
-    refused(lesson("standard", good, step(io::TutorGoal::TimeTravel)), standard, "timetravel");
+    refused(lesson("standard", good, step(io::TutorGoal::TimeTravel)), standard,
+            "timetravel");
   }
   SECTION("INITIAL follows AXES") {
     auto s = step(io::TutorGoal::Press);

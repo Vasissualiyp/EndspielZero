@@ -33,12 +33,19 @@ using namespace cb::render;
 namespace {
 
 using F3 = std::array<float, 3>;
-F3 sub(F3 a, F3 b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
-F3 cross(F3 a, F3 b) {
-  return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+F3 sub(F3 a, F3 b) {
+  return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
 }
-float dot(F3 a, F3 b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-float len(F3 a) { return std::sqrt(dot(a, a)); }
+F3 cross(F3 a, F3 b) {
+  return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+          a[0] * b[1] - a[1] * b[0]};
+}
+float dot(F3 a, F3 b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+float len(F3 a) {
+  return std::sqrt(dot(a, a));
+}
 
 /// The mesh with coincident vertices welded, its triangles grouped into connected shells.
 struct Welded {
@@ -100,7 +107,8 @@ F3 faceNormal(const Welded& w, std::size_t t) {
 std::string manifoldOffence(const Welded& w) {
   std::map<std::pair<std::uint32_t, std::uint32_t>, int> edges;
   for (const auto& t : w.tris) {
-    if (t[0] == t[1] || t[1] == t[2] || t[0] == t[2]) return "a triangle repeats a vertex";
+    if (t[0] == t[1] || t[1] == t[2] || t[0] == t[2])
+      return "a triangle repeats a vertex";
     for (int k = 0; k < 3; ++k) {
       const auto a = t[static_cast<std::size_t>(k)];
       const auto b = t[static_cast<std::size_t>((k + 1) % 3)];
@@ -214,8 +222,11 @@ bool coplanarOverlap(const Welded& w) {
                           (n[1] > 1e-4f || (std::abs(n[1]) <= 1e-4f && n[0] > 0))))
             ? 1.0f
             : -1.0f;
-    const auto q = [](float x, double k) { return std::llround(static_cast<double>(x) * k); };
-    planes[{q(sign * n[0], 1e3), q(sign * n[1], 1e3), q(sign * n[2], 1e3), q(sign * off, 1e4)}]
+    const auto q = [](float x, double k) {
+      return std::llround(static_cast<double>(x) * k);
+    };
+    planes[{q(sign * n[0], 1e3), q(sign * n[1], 1e3), q(sign * n[2], 1e3),
+            q(sign * off, 1e4)}]
         .push_back({t, w.shellOf[t]});
   }
   const auto overlap2d = [&](std::size_t a, std::size_t b, F3 n) {
@@ -238,8 +249,10 @@ bool coplanarOverlap(const Welded& w) {
         const float nx = -(e1[1] - e0[1]), ny = e1[0] - e0[0];
         float pMin = 1e30f, pMax = -1e30f, qMin = 1e30f, qMax = -1e30f;
         for (int j = 0; j < 3; ++j) {
-          const float pp = nx * p[static_cast<std::size_t>(j)][0] + ny * p[static_cast<std::size_t>(j)][1];
-          const float qq = nx * q[static_cast<std::size_t>(j)][0] + ny * q[static_cast<std::size_t>(j)][1];
+          const float pp = nx * p[static_cast<std::size_t>(j)][0] +
+                           ny * p[static_cast<std::size_t>(j)][1];
+          const float qq = nx * q[static_cast<std::size_t>(j)][0] +
+                           ny * q[static_cast<std::size_t>(j)][1];
           pMin = std::min(pMin, pp);
           pMax = std::max(pMax, pp);
           qMin = std::min(qMin, qq);
@@ -280,11 +293,16 @@ std::vector<bool> silhouette(const ModelMesh& m, int kRaster = kRasterDefault,
       const auto& v = m.vertices[m.indices[t + static_cast<std::size_t>(k)]];
       p[static_cast<std::size_t>(k)] = {px(v.pos[across]), py(v.pos[2])};
     }
-    const int x0 = std::max(0, static_cast<int>(std::floor(std::min({p[0][0], p[1][0], p[2][0]}))));
-    const int x1 = std::min(kRaster - 1, static_cast<int>(std::ceil(std::max({p[0][0], p[1][0], p[2][0]}))));
-    const int y0 = std::max(0, static_cast<int>(std::floor(std::min({p[0][1], p[1][1], p[2][1]}))));
-    const int y1 = std::min(kRaster - 1, static_cast<int>(std::ceil(std::max({p[0][1], p[1][1], p[2][1]}))));
-    const auto edge = [](const std::array<float, 2>& a, const std::array<float, 2>& b, float x, float y) {
+    const int x0 =
+        std::max(0, static_cast<int>(std::floor(std::min({p[0][0], p[1][0], p[2][0]}))));
+    const int x1 = std::min(
+        kRaster - 1, static_cast<int>(std::ceil(std::max({p[0][0], p[1][0], p[2][0]}))));
+    const int y0 =
+        std::max(0, static_cast<int>(std::floor(std::min({p[0][1], p[1][1], p[2][1]}))));
+    const int y1 = std::min(
+        kRaster - 1, static_cast<int>(std::ceil(std::max({p[0][1], p[1][1], p[2][1]}))));
+    const auto edge = [](const std::array<float, 2>& a, const std::array<float, 2>& b,
+                         float x, float y) {
       return (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
     };
     for (int y = y0; y <= y1; ++y) {
@@ -306,7 +324,8 @@ float silhouetteDifference(const std::vector<bool>& a, const std::vector<bool>& 
     xorCount += a[i] != b[i];
     unionCount += a[i] || b[i];
   }
-  return unionCount == 0 ? 0.0f : static_cast<float>(xorCount) / static_cast<float>(unionCount);
+  return unionCount == 0 ? 0.0f
+                         : static_cast<float>(xorCount) / static_cast<float>(unionCount);
 }
 
 const std::filesystem::path kSource = CB_SOURCE_DIR;
@@ -330,10 +349,10 @@ struct Contract {
   std::size_t minTris, maxTris;
 };
 const std::map<std::string, Contract> kContract = {
-    {"dome", {0.62f, 800, 4000}},     {"wedge", {0.88f, 1500, 8000}},
-    {"spire", {0.96f, 1500, 8000}},   {"tower", {0.86f, 1500, 8000}},
-    {"crown", {1.05f, 2000, 10000}},  {"monolith", {1.18f, 2000, 10000}},
-    {"horn", {1.00f, 800, 8000}},     {"chevron", {0.62f, 800, 4000}},
+    {"dome", {0.62f, 800, 4000}},    {"wedge", {0.88f, 1500, 8000}},
+    {"spire", {0.96f, 1500, 8000}},  {"tower", {0.86f, 1500, 8000}},
+    {"crown", {1.05f, 2000, 10000}}, {"monolith", {1.18f, 2000, 10000}},
+    {"horn", {1.00f, 800, 8000}},    {"chevron", {0.62f, 800, 4000}},
 };
 
 /// The checks every assembled body must pass, figurine or not.
@@ -363,7 +382,8 @@ void checkManifold(const ModelMesh& mesh, const std::string& what, bool smooth) 
 
 TEST_CASE("every shipped figurine is a closed, outward, consistently wound manifold",
           "[render][figurines]") {
-  for (const auto& f : shipped()) checkManifold(assembleModel(f.body), f.name, f.body.smooth);
+  for (const auto& f : shipped())
+    checkManifold(assembleModel(f.body), f.name, f.body.smooth);
 }
 
 TEST_CASE("every archetype model and every shipped variant body assembles closed",
@@ -422,7 +442,8 @@ TEST_CASE("a figurine's elements are fused with its body, visible, and never cop
       int n = 0;
       for (const auto& e : f.body.elements) {
         (void)e;
-        n += assets::copiesOf(f.body.symmetry) == 2 && f.body.symmetry.kind == assets::SymmetryKind::Mirror
+        n += assets::copiesOf(f.body.symmetry) == 2 &&
+                     f.body.symmetry.kind == assets::SymmetryKind::Mirror
                  ? (e.lateral != 0 ? 2 : 1)
                  : assets::copiesOf(f.body.symmetry);
       }
@@ -432,7 +453,8 @@ TEST_CASE("a figurine's elements are fused with its body, visible, and never cop
     // The body is the shell with the most triangles; every other shell crosses something.
     std::vector<int> count(static_cast<std::size_t>(w.shells), 0);
     for (const int s : w.shellOf) ++count[static_cast<std::size_t>(s)];
-    const int body = static_cast<int>(std::max_element(count.begin(), count.end()) - count.begin());
+    const int body =
+        static_cast<int>(std::max_element(count.begin(), count.end()) - count.begin());
     for (int s = 0; s < w.shells; ++s) {
       if (s == body) continue;
       INFO("shell " << s);
@@ -718,7 +740,8 @@ TEST_CASE("the six read apart at 64 pixels, at the level a 64-pixel piece is dra
   CHECK(lod == 1);
   const char* six[] = {"dome", "wedge", "spire", "tower", "crown", "monolith"};
   std::map<std::string, std::vector<bool>> masks;
-  for (const char* n : six) masks[n] = silhouette(assembleModel(named(all, n).body, lod), 64);
+  for (const char* n : six)
+    masks[n] = silhouette(assembleModel(named(all, n).body, lod), 64);
   for (std::size_t i = 0; i < 6; ++i) {
     for (std::size_t j = i + 1; j < 6; ++j) {
       INFO(six[i] << " vs " << six[j]);
@@ -737,7 +760,8 @@ TEST_CASE("the mesh library draws an archetype from its figurine and keeps the r
   const MeshLibrary plain = MeshLibrary::build();
   const MeshLibrary dressed = MeshLibrary::build({}, &fig);
   const auto dome = static_cast<std::size_t>(Archetype::Dome);
-  CHECK(dressed.ranges[dome].indexCount == assembleModel(*fig.at(Archetype::Dome)).indices.size());
+  CHECK(dressed.ranges[dome].indexCount ==
+        assembleModel(*fig.at(Archetype::Dome)).indices.size());
   CHECK(dressed.ranges[dome].indexCount != plain.ranges[dome].indexCount);
   // The accessories are untouched, vertex for vertex.
   for (const Archetype a : {Archetype::Cell, Archetype::Portal, Archetype::Arrow,
@@ -745,10 +769,12 @@ TEST_CASE("the mesh library draws an archetype from its figurine and keeps the r
     const auto i = static_cast<std::size_t>(a);
     REQUIRE(dressed.ranges[i].indexCount == plain.ranges[i].indexCount);
     for (std::uint32_t k = 0; k < plain.ranges[i].indexCount; ++k) {
-      const auto& pv = plain.vertices[static_cast<std::size_t>(plain.ranges[i].vertexOffset) +
-                                      plain.indices[plain.ranges[i].firstIndex + k]];
-      const auto& dv = dressed.vertices[static_cast<std::size_t>(dressed.ranges[i].vertexOffset) +
-                                        dressed.indices[dressed.ranges[i].firstIndex + k]];
+      const auto& pv =
+          plain.vertices[static_cast<std::size_t>(plain.ranges[i].vertexOffset) +
+                         plain.indices[plain.ranges[i].firstIndex + k]];
+      const auto& dv =
+          dressed.vertices[static_cast<std::size_t>(dressed.ranges[i].vertexOffset) +
+                           dressed.indices[dressed.ranges[i].firstIndex + k]];
       REQUIRE(pv.pos[0] == dv.pos[0]);
       REQUIRE(pv.pos[2] == dv.pos[2]);
       REQUIRE(pv.normal[1] == dv.normal[1]);
@@ -759,19 +785,22 @@ TEST_CASE("the mesh library draws an archetype from its figurine and keeps the r
   custom.slot = 0;
   custom.body = assets::archetypeModel("wedge");
   const MeshLibrary both = MeshLibrary::build({custom}, &fig);
-  CHECK(both.ranges[static_cast<std::size_t>(customShape(0))].indexCount == assembleModel(custom.body).indices.size());
+  CHECK(both.ranges[static_cast<std::size_t>(customShape(0))].indexCount ==
+        assembleModel(custom.body).indices.size());
   CHECK(both.ranges[dome].indexCount == dressed.ranges[dome].indexCount);
 }
 
-TEST_CASE("a rounded element is a ball when its outline is a circle", "[render][figurines]") {
+TEST_CASE("a rounded element is a ball when its outline is a circle",
+          "[render][figurines]") {
   assets::PieceModel m = assets::archetypeModel("wedge");
   m.elements.clear();
   m.smooth = true;
   assets::Element ball;
   for (int i = 0; i < 24; ++i) {
     const double a = 2.0 * std::numbers::pi * i / 24.0;
-    ball.outline.points.push_back({static_cast<std::int16_t>(std::lround(100.0 * std::cos(a))),
-                                   static_cast<std::int16_t>(std::lround(100.0 + 100.0 * std::sin(a)))});
+    ball.outline.points.push_back(
+        {static_cast<std::int16_t>(std::lround(100.0 * std::cos(a))),
+         static_cast<std::int16_t>(std::lround(100.0 + 100.0 * std::sin(a)))});
   }
   ball.radius = 0;
   ball.height = 400;
@@ -877,7 +906,7 @@ TEST_CASE("only a body a level of detail pays for is reduced", "[render][figurin
   // pre-M28 designer or variant body, 16 or 20 segments - is drawn as authored at every
   // distance, exactly as it was before this slice, whether or not figurines are on.
   CHECK(lodsPayFor(assets::archetypeModel("crown")) == false);  // 20 segments, flat
-  for (const auto& f : shipped()) CHECK(lodsPayFor(f.body));     // smooth, 48 segments
+  for (const auto& f : shipped()) CHECK(lodsPayFor(f.body));    // smooth, 48 segments
   assets::PieceModel wide = assets::archetypeModel("crown");
   wide.segments = 24;
   CHECK(lodsPayFor(wide));
@@ -902,7 +931,8 @@ TEST_CASE("only a body a level of detail pays for is reduced", "[render][figurin
     CHECK_FALSE(lib.hasLods[s]);
     CHECK(lib.ranges[s].indexCount == assembleModel(c->body).indices.size());
     // Every level the library hands out is the one authored mesh.
-    for (int lod = 0; lod < kPieceLods; ++lod) CHECK(&lib.lodRange(s, lod) == &lib.ranges[s]);
+    for (int lod = 0; lod < kPieceLods; ++lod)
+      CHECK(&lib.lodRange(s, lod) == &lib.ranges[s]);
   }
   const auto r = static_cast<std::size_t>(customShape(rich.slot));
   CHECK(lib.hasLods[r]);
@@ -962,7 +992,8 @@ TEST_CASE("the level-of-detail thresholds are chosen by the device (M28b)",
   CHECK(lodFor(kLodPixelsGpu[0] - 0.5f, LodProfile::Gpu) == 1);
   CHECK(lodFor(kLodPixelsGpu[2] - 0.5f, LodProfile::Gpu) == kPieceLods - 1);
   CHECK(lodFor(0.0f, LodProfile::Gpu) == kPieceLods - 1);
-  for (const float px : {0.0f, 3.0f, 40.0f, 400.0f}) CHECK(lodFor(px, LodProfile::Full) == 0);
+  for (const float px : {0.0f, 3.0f, 40.0f, 400.0f})
+    CHECK(lodFor(px, LodProfile::Full) == 0);
   // The default argument is the software profile, which every M28 test above assumes.
   for (const float px : {0.0f, 20.0f, 64.0f, 100.0f, 300.0f})
     CHECK(lodFor(px) == lodFor(px, LodProfile::Software));
@@ -990,8 +1021,9 @@ TEST_CASE("the level-of-detail thresholds are chosen by the device (M28b)",
   CHECK(lodProfileFor(VK_PHYSICAL_DEVICE_TYPE_OTHER) == LodProfile::Software);
 }
 
-TEST_CASE("the renderer takes its level-of-detail profile from its device; a pin overrides",
-          "[render][figurines]") {
+TEST_CASE(
+    "the renderer takes its level-of-detail profile from its device; a pin overrides",
+    "[render][figurines]") {
   auto ctx = VulkanContext::create();
   REQUIRE(ctx.has_value());
   auto renderer = BoardRenderer::create(*ctx);
@@ -1031,19 +1063,21 @@ TEST_CASE("figurine triangle counts", "[.][figcount]") {
     }
   }
   const MeshLibrary plain = MeshLibrary::build();
-  for (const char* name : {"dome", "wedge", "spire", "tower", "crown", "monolith", "horn",
-                           "chevron"}) {
+  for (const char* name :
+       {"dome", "wedge", "spire", "tower", "crown", "monolith", "horn", "chevron"}) {
     const auto i = static_cast<std::size_t>(archetypeFromName(name));
     std::printf("primitive %-9s %6u triangles\n", name, plain.ranges[i].indexCount / 3);
   }
 }
 #endif
 
-// M34: at the default play camera of a 1280x720 standard game a piece stands 30-65 px tall
-// (M28 Status). A GPU must draw those at the full model; the software rasteriser keeps its
-// coarse levels. A threshold change that hides the figurines on a real GPU fails here.
-TEST_CASE("the default camera draws the full figurine on a GPU and the coarse one in software",
-          "[render][figurines][lod]") {
+// M34: at the default play camera of a 1280x720 standard game a piece stands 30-65 px
+// tall (M28 Status). A GPU must draw those at the full model; the software rasteriser
+// keeps its coarse levels. A threshold change that hides the figurines on a real GPU
+// fails here.
+TEST_CASE(
+    "the default camera draws the full figurine on a GPU and the coarse one in software",
+    "[render][figurines][lod]") {
   for (const float px : {30.0f, 40.0f, 50.0f, 65.0f}) {
     CHECK(lodFor(px, lodProfileFor(VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)) == 0);
     CHECK(lodFor(px, lodProfileFor(VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)) == 0);

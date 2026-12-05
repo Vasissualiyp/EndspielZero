@@ -149,8 +149,8 @@ Instance LabScene::instanceOf(const io::LabPart& p,
     const view::Vec3 axis{q[0], q[1], q[2]}, local{0, 1, 0};
     const auto t = view::cross(axis, local) * 2;
     const auto out = local + t * q[3] + view::cross(axis, t);
-    const auto offset = out * (slabSlides[static_cast<std::size_t>(p.name[14] - '0')] *
-                               kCellsPerMetre);
+    const auto offset =
+        out * (slabSlides[static_cast<std::size_t>(p.name[14] - '0')] * kCellsPerMetre);
     i.center[0] += offset.x;
     i.center[1] += offset.y;
     i.center[2] += offset.z;

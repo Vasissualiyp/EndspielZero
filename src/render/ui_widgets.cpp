@@ -118,6 +118,29 @@ void panelCorners(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& the
   }
 }
 
+void implantScrim(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& theme,
+                  float scale, float level) {
+  if (!theme.implantFrameless || level <= 0.0f) return;
+  const float width = max.x - min.x;
+  const float height = max.y - min.y;
+  if (width <= 0.0f || height <= 0.0f) return;
+  // Nested translucent rounded rects, each inset a little further, stand in for a
+  // feather (the hover wash of `drawLiveControl` is built the same way): the outermost
+  // is the dock's own rectangle, faint; the core, 20 px in at 1x, is the sum of them.
+  constexpr int layers = 8;
+  constexpr float core = 0.78f;
+  // Stacked translucent layers compound, so the per-layer alpha is the one whose eight
+  // coats leave 1 - core of the scene through at the centre.
+  const float coat =
+      1.0f - std::pow(1.0f - core * level, 1.0f / static_cast<float>(layers));
+  const float inset = std::min({2.5f * scale, width * 0.1f, height * 0.1f});
+  for (int i = 0; i < layers; ++i) {
+    const float in = static_cast<float>(i) * inset;
+    dl->AddRectFilled(ImVec2(min.x + in, min.y + in), ImVec2(max.x - in, max.y - in),
+                      u32(theme.soot, coat), std::max(0.0f, 12.0f * scale - in));
+  }
+}
+
 void hudPanel(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& theme,
               float scale, float draw, float level, float corner) {
   const float width = max.x - min.x;
@@ -765,6 +788,182 @@ bool button(const char* label, const view::Theme& theme, float width, bool prima
                     s, enabled, primary, cold, -1, nullptr, compact);
 }
 
+// ------------------------------------------------------------------ M29 icon controls
+
+float iconBox(float width, float height, float scale) noexcept {
+  const float m = std::min(width, height);
+  // A full-height control keeps a 9 px margin each side at 1x (24 of 42); anything
+  // smaller - the compact dock, the result panel's close - scales the box with it.
+  return m >= 36.0f * scale ? m - 18.0f * scale : m * 0.66f;
+}
+
+namespace {
+
+ImU32 withAlpha(ImU32 colour, float factor) {
+  const auto a =
+      static_cast<ImU32>(static_cast<float>((colour >> IM_COL32_A_SHIFT) & 255u) *
+                         std::clamp(factor, 0.f, 1.f));
+  return (colour & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT);
+}
+
+bool convexPolygon(const std::vector<ImVec2>& p) {
+  const int n = static_cast<int>(p.size());
+  if (n < 3) return false;
+  bool pos = false, neg = false;
+  for (int i = 0; i < n; ++i) {
+    const float c =
+        cross2(p[static_cast<std::size_t>(i)], p[static_cast<std::size_t>((i + 1) % n)],
+               p[static_cast<std::size_t>((i + 2) % n)]);
+    if (c > 1e-6f) pos = true;
+    if (c < -1e-6f) neg = true;
+    if (pos && neg) return false;
+  }
+  return true;
+}
+
+/// ImGui's thick polylines have square ends and open joins; the design language asks
+/// for round ones, so a disc of the stroke's radius is laid at each end and at every
+/// corner sharp enough to show a notch.
+void roundJoins(ImDrawList* dl, const std::vector<ImVec2>& p, bool closed, float width,
+                ImU32 colour) {
+  if (width < 1.5f) return;
+  const float r = width * 0.5f;
+  const int segments = width > 6.0f ? 16 : 10;
+  const int n = static_cast<int>(p.size());
+  const auto at = [&](int i) { return p[static_cast<std::size_t>((i + n) % n)]; };
+  const auto corner = [&](int i) {
+    const ImVec2 a = at(i - 1), b = at(i), c = at(i + 1);
+    const float ux = b.x - a.x, uy = b.y - a.y, vx = c.x - b.x, vy = c.y - b.y;
+    const float lu = std::hypot(ux, uy), lv = std::hypot(vx, vy);
+    if (lu < 1e-6f || lv < 1e-6f) return false;
+    return (ux * vx + uy * vy) / (lu * lv) < 0.94f;  // a turn past ~20 degrees
+  };
+  if (!closed) {
+    dl->AddCircleFilled(p.front(), r, colour, segments);
+    dl->AddCircleFilled(p.back(), r, colour, segments);
+    for (int i = 1; i + 1 < n; ++i)
+      if (corner(i)) dl->AddCircleFilled(at(i), r, colour, segments);
+  } else {
+    for (int i = 0; i < n; ++i)
+      if (corner(i)) dl->AddCircleFilled(at(i), r, colour, segments);
+  }
+}
+
+}  // namespace
+
+void drawControlIcon(ImDrawList* dl, const ControlIcon& icon, const ControlIcons& set,
+                     ImVec2 centre, float box, bool lit, ImU32 colour) {
+  const float unit = box / static_cast<float>(std::max(1, set.grid()));
+  const ImVec2 origin(centre.x - static_cast<float>(set.grid()) * 0.5f * unit,
+                      centre.y - static_cast<float>(set.grid()) * 0.5f * unit);
+  std::vector<ImVec2> pts;
+  for (const IconShape& s : icon.shapes) {
+    if (!iconDrawn(s, lit) || s.points.size() < 2) continue;
+    const ImU32 col = s.alpha < 1.0f ? withAlpha(colour, s.alpha) : colour;
+    pts.clear();
+    pts.reserve(s.points.size());
+    for (const ControlIconPoint& p : s.points)
+      pts.emplace_back(origin.x + p.x * unit, origin.y + p.y * unit);
+    const int n = static_cast<int>(pts.size());
+    if (s.fill) {
+      if (n < 3) continue;
+      if (convexPolygon(pts)) {
+        dl->AddConvexPolyFilled(pts.data(), n, col);
+      } else {
+        // The ear-clipped fill is not anti-aliased (its triangles would seam); a one
+        // pixel outline in the same ink smooths the edge.
+        fillPolygon(dl, pts.data(), n, col);
+        dl->AddPolyline(pts.data(), n, col, ImDrawFlags_Closed, 1.0f);
+      }
+    } else {
+      const float w = std::max(1.0f, s.width * unit);
+      dl->AddPolyline(pts.data(), n, col,
+                      s.closed ? ImDrawFlags_Closed : ImDrawFlags_None, w);
+      roundJoins(dl, pts, s.closed, w, col);
+    }
+  }
+}
+
+void controlTooltip(const char* title, const char* shortcut, const view::Theme& theme,
+                    ImFont* font) {
+  if (title == nullptr || *title == '\0') return;
+  if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) return;
+  const float s = uiScale();
+  ImGui::PushStyleColor(ImGuiCol_PopupBg, col(theme.soot, 0.94f));
+  ImGui::PushStyleColor(ImGuiCol_Border,
+                        col(theme.rule, theme.implantFrameless ? .6f : .9f));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10 * s, 6 * s));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+  ImGui::BeginTooltip();
+  if (font != nullptr) ImGui::PushFont(font);
+  ImGui::TextColored(col(theme.bone), "%s", title);
+  if (shortcut != nullptr && *shortcut != '\0') {
+    ImGui::SameLine(0.0f, 10 * s);
+    ImGui::TextColored(col(theme.boneFaint), "%s", shortcut);
+  }
+  if (font != nullptr) ImGui::PopFont();
+  ImGui::EndTooltip();
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor(2);
+}
+
+bool iconButton(const char* id, const IconButton& b, const view::Theme& theme,
+                float width, ImFont* font) {
+  if (b.icon == nullptr || b.set == nullptr) {
+    const bool pressed =
+        button(id, theme, width, b.primary || b.lit, b.cold, b.enabled, font, b.compact);
+    controlTooltip(b.title, b.shortcut, theme, b.tooltipFont);
+    return pressed;
+  }
+  const float s = uiScale();
+  const float height = b.compact ? 20 * s : controlHeight();
+  if (width <= 0.0f) width = std::ceil(height);
+  // The plate, the input target and the id are the word's; the caption is empty and the
+  // icon takes its place.
+  const bool pressed = rowControl(id, "", theme, font, width, height, s, b.enabled,
+                                  b.primary || b.lit, b.cold, -1, nullptr, b.compact);
+  const bool usable = b.enabled && (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) == 0;
+  const bool hovered = usable && ImGui::IsItemHovered();
+  const bool held = usable && ImGui::IsItemActive();
+  const bool focused =
+      usable && theme.liveControls && ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
+  const bool hot = hovered || focused;
+  const bool accent = b.primary || b.lit;
+  // The same ink the caption would have had in this state (drawLiveControl and the
+  // console branch of rowControl), so a word and an icon side by side agree.
+  view::Rgba ink;
+  if (theme.implantFrameless) {
+    ink = !usable         ? theme.implantFaint
+          : accent        ? theme.implant
+          : b.cold        ? theme.rift
+          : (hot || held) ? theme.implant
+                          : theme.implantDim;
+  } else if (theme.liveControls) {
+    ink = !usable  ? theme.boneFaint
+          : accent ? theme.ember
+          : b.cold ? theme.rift
+                   : theme.bone;
+  } else {
+    ink = !usable  ? theme.boneFaint
+          : accent ? theme.ember
+          : b.cold ? theme.rift
+          : hot    ? theme.ember
+                   : theme.bone;
+  }
+  const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec2 centre((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+  // Pressed: the icon gives a little under the pointer, in every theme (the console
+  // plate has no held look of its own).
+  const float box = iconBox(max.x - min.x, max.y - min.y, s) * (held ? 0.88f : 1.0f);
+  drawControlIcon(dl, *b.icon, *b.set, centre, box, b.lit, u32(ink));
+  // A toggle that is on carries a dot under its icon, like a lit indicator.
+  if (b.lit)
+    dl->AddCircleFilled(ImVec2(centre.x, max.y - 4.0f * s), 1.5f * s, u32(ink), 10);
+  controlTooltip(b.title, b.shortcut, theme, b.tooltipFont);
+  return pressed;
+}
+
 bool cycleButton(const char* label, const std::string& value, const view::Theme& theme,
                  float scale, float width) {
   // The row draws the name on the left and the value on the right, so the control states
@@ -832,6 +1031,23 @@ void eyebrow(const char* text, const view::Theme& theme, ImFont* monoFont, float
   ImGui::Dummy(ImVec2(0, size + 6.0f * scale));
 }
 
+std::string lessonsCaption(const std::vector<int>& targetSeconds) {
+  static const char* const words[] = {"Zero", "One",    "Two",   "Three", "Four",
+                                      "Five", "Six",    "Seven", "Eight", "Nine",
+                                      "Ten",  "Eleven", "Twelve"};
+  const std::size_t loaded = targetSeconds.size();
+  int seconds = 0;
+  for (const int s : targetSeconds) seconds += s;
+  const int minutes = std::max(1, (seconds + 30) / 60);
+  return (loaded <= 12 ? std::string(words[loaded]) : std::to_string(loaded)) +
+         " short lesson" + (loaded == 1 ? "" : "s") + ", about " +
+         (minutes == 1 ? std::string("a minute") : std::to_string(minutes) + " minutes");
+}
+
+float fitTitleSize(float size, float wide, float room) noexcept {
+  return room > 0 && wide > room ? std::max(size * 0.5f, size * room / wide) : size;
+}
+
 void screenTitle(const char* text, const view::Theme& theme, ImFont* displayFont,
                  float scale, float sizeMul) {
   const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -839,7 +1055,14 @@ void screenTitle(const char* text, const view::Theme& theme, ImFont* displayFont
   const std::string caption = upper(text);
   const float base =
       displayFont != nullptr ? displayFont->FontSize : ImGui::GetFontSize();
-  const float size = base * sizeMul;
+  float size = base * sizeMul;
+  // A title longer than its pane steps down to fit it (not below half), never past the
+  // edge.
+  if (displayFont != nullptr) {
+    const float room = ImGui::GetContentRegionAvail().x;
+    const float wide = displayFont->CalcTextSizeA(size, FLT_MAX, 0.0f, caption.c_str()).x;
+    size = fitTitleSize(size, wide, room);
+  }
   if (displayFont != nullptr) {
     dl->AddText(displayFont, size, at, u32(theme.bone), caption.c_str());
   } else {

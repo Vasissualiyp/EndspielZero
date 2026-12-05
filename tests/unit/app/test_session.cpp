@@ -17,8 +17,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "io/game_file.hpp"
 #include "io/fen.hpp"
+#include "io/game_file.hpp"
 #include "io/notation.hpp"
 #include "support/variants.hpp"
 
@@ -763,7 +763,8 @@ TEST_CASE("INITIAL also returns the 2D/3D view the game started in (M27 item 1)"
   }
 }
 
-TEST_CASE("startFrom keeps the lesson position as the start (M31.1)", "[unit][app][tutorial]") {
+TEST_CASE("startFrom keeps the lesson position as the start (M31.1)",
+          "[unit][app][tutorial]") {
   auto s = open("standard");
   const std::string fen = "4k3/8/8/8/3n4/8/8/3RK3 w - - 0 1";
   const auto want = toFen(*fromFen(s->variant(), fen));
@@ -784,7 +785,8 @@ TEST_CASE("startFrom keeps the lesson position as the start (M31.1)", "[unit][ap
   CHECK_FALSE(s->startFrom("not a fen").has_value());
 }
 
-TEST_CASE("the undo floor stops undo at the lesson's prelude (M31.1)", "[unit][app][tutorial]") {
+TEST_CASE("the undo floor stops undo at the lesson's prelude (M31.1)",
+          "[unit][app][tutorial]") {
   auto s = open("standard");
   REQUIRE(s->applyScript("click e2\nclick e4\nclick e7\nclick e5").has_value());
   s->setUndoFloor(2);

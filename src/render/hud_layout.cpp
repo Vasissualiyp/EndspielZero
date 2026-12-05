@@ -104,6 +104,25 @@ ResultPanelFx resultPanelFx(float age, view::EndKind kind, int maxDistance,
           content * content * (3 - 2 * content),
           calm ? content * content * (3 - 2 * content) : 1};
 }
+CoachPlacement coachRect(HudRect viewport, HudRect left, HudRect right, float height,
+                         float scale) noexcept {
+  const float margin = 16 * scale;
+  const float from = left.x + left.width + margin;
+  const float gap = right.x - margin - from;
+  if (gap >= 320 * scale) {
+    const float width = std::min(560 * scale, gap);
+    const float top = std::min(left.y, right.y);
+    return {{from + (gap - width) * .5f, top, width, height}, false};
+  }
+  // Docked it is a column of the right edge, and the board stays framed on the screen's
+  // centre: the floor is a quarter of the screen at most, or at 3x it would reach past
+  // it.
+  const float floorWidth = std::min(320 * scale, viewport.width * .3f);
+  const float width = std::min(
+      {560 * scale, viewport.width - 2 * margin, std::max(floorWidth, right.width)});
+  const float x = std::max(viewport.x + margin, right.x + right.width - width);
+  return {{x, right.y + right.height + margin, width, height}, true};
+}
 DockLayout dockLayout(std::span<const float> widths, std::size_t viewStart,
                       float available, float height, float gap, float groupGap) {
   DockLayout l;
@@ -172,6 +191,11 @@ std::array<ArrowStroke, 3> arrowStrokes(HudPoint c, float size, ArrowDir dir) no
     out[static_cast<std::size_t>(i)] = {p[0], p[1]};
   }
   return out;
+}
+
+std::string coachWrongText(bool controlIcons) {
+  return controlIcons ? "Not that one. Press undo (the ringed button, or U) to try again."
+                      : "Not that one. Press UNDO to try again.";
 }
 
 }  // namespace cb::render

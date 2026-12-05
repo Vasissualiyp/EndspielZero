@@ -7,6 +7,7 @@
 
 #include <imgui.h>
 
+#include "render/control_icons.hpp"
 #include "view/theme.hpp"
 
 /// Small drawing helpers shared by the game's HUD and its menus.
@@ -63,6 +64,14 @@ void panelCorners(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& the
 /// faint scanline texture; the plate theme gets the same cut in its own ink and brass.
 void hudPanel(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& theme,
               float scale, float draw = 1.0f, float level = 1.0f, float corner = 1.0f);
+
+/// The neural look's backing for the dock (M29): the implant draws no panel, so over a
+/// busy board (the tiled view) its controls were lost. A soft dim in the implant's own
+/// `soot`, feathered inward from the dock's edge so it has no outline and spills nothing
+/// outside `min`..`max`; `level` scales it (the HUD's own level). Nothing is drawn for a
+/// theme that is not `implantFrameless` - those have `hudPanel`.
+void implantScrim(ImDrawList* dl, ImVec2 min, ImVec2 max, const view::Theme& theme,
+                  float scale, float level = 1.0f);
 
 /// The same panel at screen size (M23.11 section 5): chamfer and brackets `corner` times
 /// the HUD's, so a pane reads as a larger sibling of the status panel rather than a
@@ -126,6 +135,47 @@ bool button(const char* label, const view::Theme& theme, float width = 0.0f,
             bool primary = false, bool cold = false, bool enabled = true,
             ImFont* font = nullptr, bool compact = false);
 
+/// An in-game control drawn as an icon instead of a word (M29). The same input target
+/// and plate as `button` - the id is the automation name tests and the console click by,
+/// unchanged - with the icon drawn where the caption was, in the caption's ink for the
+/// same state: `cold` in the geometry hue, `primary` or `lit` in the accent, disabled
+/// faint. `lit` is a toggle that is on: the accent, the icon's own lit paths, and a dot
+/// under it. A missing icon (`icon == nullptr`) falls back to the word, never to an empty
+/// button. `title` (with `shortcut`) is the control's name on hover.
+struct IconButton {
+  const ControlIcon* icon{nullptr};
+  const ControlIcons* set{nullptr};
+  const char* title{nullptr};
+  const char* shortcut{nullptr};
+  ImFont* tooltipFont{nullptr};
+  bool lit{false};
+  bool primary{false};
+  bool cold{false};
+  bool enabled{true};
+  bool compact{false};
+};
+/// Returns true on a press. `width` 0 is a square of the control height; `font` is the
+/// word's typeface for the fallback.
+bool iconButton(const char* id, const IconButton& button, const view::Theme& theme,
+                float width = 0.0f, ImFont* font = nullptr);
+
+/// The side of the icon's design box inside a `width` x `height` control at UI scale
+/// `scale`: 24 px of a 42 px square at 1x, so the 2-unit stroke is 2 px.
+[[nodiscard]] float iconBox(float width, float height, float scale) noexcept;
+
+/// Draw one flattened icon with its design box centred on `centre` and `box` px wide:
+/// strokes as anti-aliased polylines with round caps and joins, fills as polygons, dots
+/// as discs, every width scaled from the set's grid units. `lit` selects the paths drawn
+/// only in that state.
+void drawControlIcon(ImDrawList* dl, const ControlIcon& icon, const ControlIcons& set,
+                     ImVec2 centre, float box, bool lit, ImU32 colour);
+
+/// The name of the control under the pointer (and its shortcut, dim), as a tooltip in
+/// the interface's own panel colours. Shown for a disabled control too, so a greyed
+/// button still says what it would do. Call right after the control.
+void controlTooltip(const char* title, const char* shortcut, const view::Theme& theme,
+                    ImFont* font = nullptr);
+
 /// A settings control that cycles its value on press. There are no drop-downs in the
 /// interface: a settings screen is a list of states, and hiding the states behind a
 /// second click makes the reader open a menu to learn what the options even are. The name
@@ -157,6 +207,14 @@ struct ActionPairLayout {
 /// A small monospaced label with a rule running out to the right. Marks what screen you
 /// are on without spending the title's weight on it.
 void eyebrow(const char* text, const view::Theme& theme, ImFont* monoFont, float scale);
+
+/// The hub's caption under "Play the lessons": how many lessons loaded and about how long
+/// they take, from their `target_seconds` ("Two short lessons, about a minute").
+[[nodiscard]] std::string lessonsCaption(const std::vector<int>& targetSeconds);
+
+/// The size a title of natural `size` and width `wide` is set at in a pane `room` wide:
+/// it steps down to fit, to half at the least (M31.3 review, round 2).
+[[nodiscard]] float fitTitleSize(float size, float wide, float room) noexcept;
 
 /// The screen's name, set large. Drawn through the draw list rather than as ordinary
 /// text because ImGui has one size per font, and a title wants several times the body.

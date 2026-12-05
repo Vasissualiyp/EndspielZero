@@ -107,8 +107,8 @@ class Mixer final : public Sink {
 
 /// Starts the audio on a worker thread and waits for it a bounded time (M33). A stuck
 /// PipeWire/WirePlumber makes SDL's audio init block forever; run inline that stops the
-/// window ever opening. Past `timeout` the game goes on silent, one line says why, and the
-/// worker is left running: `poll` hands over the mixer if it does come up later.
+/// window ever opening. Past `timeout` the game goes on silent, one line says why, and
+/// the worker is left running: `poll` hands over the mixer if it does come up later.
 class MixerStart {
  public:
   using Init = std::function<std::unique_ptr<Mixer>()>;

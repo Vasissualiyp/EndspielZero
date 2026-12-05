@@ -910,7 +910,9 @@ void smoothShade(ModelMesh& mesh, float creaseDegrees, std::size_t latheFaces) {
   std::vector<std::vector<std::pair<std::uint32_t, float>>> around(wpos.size());
   for (std::size_t f = 0; f < nf; ++f) {
     std::array<std::uint32_t, 3> w{};
-    for (int c = 0; c < 3; ++c) w[static_cast<std::size_t>(c)] = wid[mesh.indices[3 * f + static_cast<std::size_t>(c)]];
+    for (int c = 0; c < 3; ++c)
+      w[static_cast<std::size_t>(c)] =
+          wid[mesh.indices[3 * f + static_cast<std::size_t>(c)]];
     faceW[f] = w;
     const V3 a = wpos[w[0]], bb = wpos[w[1]], cc = wpos[w[2]];
     V3 n = cross3(bb - a, cc - a);
@@ -982,7 +984,8 @@ void smoothShade(ModelMesh& mesh, float creaseDegrees, std::size_t latheFaces) {
       const OutKey key{w, quant(n.x), quant(n.y), quant(n.z)};
       auto it = emitted.find(key);
       if (it == emitted.end()) {
-        const MeshVertex& src = mesh.vertices[mesh.indices[3 * f + static_cast<std::size_t>(c)]];
+        const MeshVertex& src =
+            mesh.vertices[mesh.indices[3 * f + static_cast<std::size_t>(c)]];
         MeshVertex v = src;
         v.pos[0] = wpos[w].x;
         v.pos[1] = wpos[w].y;
@@ -1098,9 +1101,12 @@ int lodFor(float pixelHeight, LodProfile profile) noexcept {
 
 std::string_view lodProfileName(LodProfile profile) noexcept {
   switch (profile) {
-    case LodProfile::Software: return "software";
-    case LodProfile::Gpu: return "gpu";
-    case LodProfile::Full: return "full";
+    case LodProfile::Software:
+      return "software";
+    case LodProfile::Gpu:
+      return "gpu";
+    case LodProfile::Full:
+      return "full";
   }
   return "software";
 }

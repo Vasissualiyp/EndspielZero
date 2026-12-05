@@ -66,7 +66,8 @@ TEST_CASE("checkRipple: calm has none, and the same inputs give the same answer"
 // M27 item 8: the wave runs on outward across the tiled copies.
 namespace {
 
-cb::view::Placement placementOf(const std::vector<cb::view::Placement>& all, cb::CellId c) {
+cb::view::Placement placementOf(const std::vector<cb::view::Placement>& all,
+                                cb::CellId c) {
   for (const auto& p : all)
     if (p.cell == c) return p;
   return {};
@@ -81,9 +82,10 @@ TEST_CASE("planeSteps: king steps on the tiled plane", "[unit][view]") {
   CHECK(planeSteps(0.0f, 0.0f, 7.9999f, 0.0f) == 8);  // placements carry float noise
 }
 
-TEST_CASE("a copy cell's wave distance is its tiled-plane distance and starts after the "
-          "front has left the central board",
-          "[unit][view]") {
+TEST_CASE(
+    "a copy cell's wave distance is its tiled-plane distance and starts after the "
+    "front has left the central board",
+    "[unit][view]") {
   const cb::VariantSpec v = cb::test::loadAny("torus");
   const ViewConfig cfg = ViewConfig::forBoard(v.dims);
   const auto central = layout(v.dims, cfg);
@@ -106,7 +108,8 @@ TEST_CASE("a copy cell's wave distance is its tiled-plane distance and starts af
       // from the king than the central cell it abuts.
       // (Rows farther from the king than the board is wide are ruled by the rank
       // distance, which the copy shares with the cell it abuts.)
-      if (copy.stepU == 1 && copy.stepV == 0 && home.x - k.x > static_cast<float>(n) - 0.5f &&
+      if (copy.stepU == 1 && copy.stepV == 0 &&
+          home.x - k.x > static_cast<float>(n) - 0.5f &&
           std::abs(home.y - k.y) < static_cast<float>(n) - 0.5f) {
         // The central board's own adjacency distance (what `Session::distancesFrom` hands
         // the main board's wave, wrapping through the seams): the farthest cell of the

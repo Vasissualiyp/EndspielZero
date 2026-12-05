@@ -28,12 +28,12 @@ TEST_CASE("the ledger numbers each pair and stands both moves in one column (M27
   // The next pair is numbered 2, and a three-digit number still leaves the moves aligned.
   CHECK(ledgerRowText(2, "Nf3") == "  2.  Nf3");
   CHECK(ledgerRowText(3, "Nc6") == "  2.. Nc6");
-  CHECK(ledgerRowText(198, "Qxh8+").find("Qxh8+") == ledgerRowText(199, "Qxh8+").find("Qxh8+"));
+  CHECK(ledgerRowText(198, "Qxh8+").find("Qxh8+") ==
+        ledgerRowText(199, "Qxh8+").find("Qxh8+"));
   CHECK(ledgerRowText(198, "x") == "100.  x");
   // Every digit has the same width in the ledger's mono face, so no row is wider than
   // another with the same number of characters; the column the moves start in is fixed.
-  for (std::size_t ply = 0; ply < 400; ++ply)
-    CHECK(ledgerRowText(ply, "m").size() == 7);
+  for (std::size_t ply = 0; ply < 400; ++ply) CHECK(ledgerRowText(ply, "m").size() == 7);
 }
 
 TEST_CASE("the public menu omits unfinished entries and renumbers the remaining rows",
@@ -86,8 +86,9 @@ TEST_CASE("coordinate labels are drawn only in the flat 2-D view", "[render]") {
   CHECK_FALSE(coordinateLabelsShown(settings, **cube));
 }
 
-TEST_CASE("the ADJ button is offered only where there are neighbours, and greyed on the shape",
-          "[render]") {
+TEST_CASE(
+    "the ADJ button is offered only where there are neighbours, and greyed on the shape",
+    "[render]") {
   // M22.3. Offered exactly where `adjacentCopies` is non-empty; lit while the switch is
   // on; live in 2D and 3D; greyed only while the shape stands in for the board.
   app::Settings settings;

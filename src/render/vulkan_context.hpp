@@ -61,7 +61,8 @@ class VulkanContext {
   /// implementation such as lavapipe. The renderer picks its piece level-of-detail
   /// thresholds from this (M28b): a software rasteriser pays per triangle, a GPU barely.
   [[nodiscard]] VkPhysicalDeviceType deviceType() const noexcept { return deviceType_; }
-  /// Whether a 4x multisampled depth image can be read in a shader (M24.4c depth of field).
+  /// Whether a 4x multisampled depth image can be read in a shader (M24.4c depth of
+  /// field).
   [[nodiscard]] bool depthSampleable() const noexcept;
   [[nodiscard]] bool validationEnabled() const noexcept {
     return debugMessenger_ != VK_NULL_HANDLE;

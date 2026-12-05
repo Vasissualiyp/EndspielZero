@@ -21,19 +21,20 @@ using namespace cb;
 namespace {
 
 bool isPawn(const VariantSpec& v, const Piece& p) {
-  return !p.empty() && (v.pieces[p.type].name == "pawn" ||
-                        v.pieces[p.type].name == "backward pawn");
+  return !p.empty() &&
+         (v.pieces[p.type].name == "pawn" || v.pieces[p.type].name == "backward pawn");
 }
 
 /// Alberto Monteiro's toroidal array on his 8x14 board (chessvariants.com, "Chess in a
-/// Toroidal Board"), shifted three ranks (M26.7c) so both armies have two empty ranks behind
-/// them and four between them, listed from rank 14 down: W/w is the backward pawn (White's
-/// on rank 3, Black's on rank 12).
+/// Toroidal Board"), shifted three ranks (M26.7c) so both armies have two empty ranks
+/// behind them and four between them, listed from rank 14 down: W/w is the backward pawn
+/// (White's on rank 3, Black's on rank 12).
 constexpr const char* kMonteiroTorus =
     "8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8";
 
 /// The Möbius and Klein arrays: the same army with the twisted seam moved to the board's
-/// edge, our rank = ((his + 2) mod 14) + 1 (his 12 is our 1, his 1 is our 4, his 11 our 14).
+/// edge, our rank = ((his + 2) mod 14) + 1 (his 12 is our 1, his 1 is our 4, his 11 our
+/// 14).
 constexpr const char* kMonteiroTwisted =
     "8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8";
 
@@ -41,9 +42,9 @@ std::string startFen(const VariantSpec& v) {
   return toFen(Position::startPosition(v));
 }
 
-/// Monteiro's claim, as engine queries: at the start no non-pawn piece is attacked, and for
-/// either side to move no capture of a non-pawn is legal and the side to move is neither in
-/// check nor without a move.
+/// Monteiro's claim, as engine queries: at the start no non-pawn piece is attacked, and
+/// for either side to move no capture of a non-pawn is legal and the side to move is
+/// neither in check nor without a move.
 void checkSettledStart(const VariantSpec& v) {
   const Position p = Position::startPosition(v);
   const MoveGen gen(v);
@@ -74,9 +75,9 @@ void checkSettledStart(const VariantSpec& v) {
 TEST_CASE("torus starts from Monteiro's 8x14 array", "[golden][variants]") {
   const VariantSpec v = test::loadVariant("torus");
   REQUIRE(startFen(v) == std::string(kMonteiroTorus) + " w - - 0 1");
-  // The 8x8 published array of M26.6 left the a/h files open across the rank seam (a1 touched
-  // a8) and the d-file open from d3 through the seam to d6: here every heavy piece is
-  // shielded on both sides, so the position is settled.
+  // The 8x8 published array of M26.6 left the a/h files open across the rank seam (a1
+  // touched a8) and the d-file open from d3 through the seam to d6: here every heavy
+  // piece is shielded on both sides, so the position is settled.
   checkSettledStart(v);
 
   // "A move must change the position": our rays end on orbit closure, so a lap is never
@@ -85,8 +86,10 @@ TEST_CASE("torus starts from Monteiro's 8x14 array", "[golden][variants]") {
   for (const Move& m : g.legalMoves()) CHECK(m.from != m.to);
 }
 
-TEST_CASE("cylinder's standard start is settled across its file seam", "[golden][variants]") {
-  // The spec asks for every glued variant; the 3-D ones are out of scope for that sentence.
+TEST_CASE("cylinder's standard start is settled across its file seam",
+          "[golden][variants]") {
+  // The spec asks for every glued variant; the 3-D ones are out of scope for that
+  // sentence.
   checkSettledStart(test::loadVariant("cylinder"));
 }
 
@@ -102,8 +105,8 @@ TEST_CASE("atomic_torus uses the same array, and the blast spares both pawns",
 TEST_CASE("mobius starts from Monteiro's array with the twisted seam at the edge",
           "[golden][variants]") {
   const VariantSpec v = test::loadVariant("mobius");
-  // Castling is kept, as Monteiro keeps it: this board's files are not glued, so the rights
-  // are the ordinary ones and the start FEN carries them.
+  // Castling is kept, as Monteiro keeps it: this board's files are not glued, so the
+  // rights are the ordinary ones and the start FEN carries them.
   REQUIRE(startFen(v) == std::string(kMonteiroTwisted) + " w KQkq - 0 1");
   checkSettledStart(v);
 }

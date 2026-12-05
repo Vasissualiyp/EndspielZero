@@ -3,8 +3,8 @@
 
 #include <filesystem>
 #include <optional>
-#include "view/living_vision.hpp"
 #include <string>
+#include "view/living_vision.hpp"
 
 #include "base/result.hpp"
 
@@ -30,6 +30,10 @@ struct Settings {
   float guiScale{1.0f};
   /// Multiply by framebuffer height / 720, rounded to quarter steps (M23.11).
   bool guiScaleAuto{true};
+  /// The in-game controls (the dock, the result panel, the pause commands) draw icons
+  /// (M29); off brings the words back. A control whose icon is missing shows its word
+  /// either way. Saved as `control_icons`.
+  bool controlIcons{true};
   /// Frame within HUD clearance; debug A/B for material and camera captures.
   bool hudFraming{true};
   bool labScene{true};
@@ -230,9 +234,9 @@ struct Settings {
   /// reload starts aligned to nothing.
   float geometryAlignOffset{0.0f};
   float geometryAlignOffsetV{0.0f};
-  /// The board rests on a lab slab this frame (M25.7b, `SurfacePose::onSlab`): the shape's
-  /// slide comes in with the bend, so the flat sheet stays on its slab. Set by the front
-  /// end from the lab game path before anything poses the surface; transient.
+  /// The board rests on a lab slab this frame (M25.7b, `SurfacePose::onSlab`): the
+  /// shape's slide comes in with the bend, so the flat sheet stays on its slab. Set by
+  /// the front end from the lab game path before anything poses the surface; transient.
   bool boardOnSlab{false};
   /// Which flat-piece icon set to draw: "faceted" or "primitive". A name rather than an
   /// enum because this layer is below the renderer, where the sets are defined, and a
@@ -286,6 +290,15 @@ struct Settings {
   /// The first-run welcome screen has been seen (M14.1). Persisted, so the sequence plays
   /// once.
   bool seenWelcome{false};
+  /// The tutorial's progress (M30 section 2.5), as comma-separated lesson ids: solved,
+  /// skipped, and the last one started. Ids, not indices, so reordering keeps progress.
+  std::string tutorialDone;
+  std::string tutorialSkipped;
+  std::string tutorialLast;
+  /// Development: draw the lesson's coach panel (M31.3). Off lets a capture show the
+  /// board and HUD of a lesson with nothing of the coach on it; console `set
+  /// tutorial_coach false`.
+  bool tutorialCoach{true};
 
   // ---- audio --------------------------------------------------------------
   // Sound effects are generated in code at startup and played through SDL3 (M18.5);

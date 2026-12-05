@@ -621,7 +621,8 @@ TEST_CASE("the lod command pins the level-of-detail profile for the run (M28b)",
   CHECK(console.run(*shell, "lod auto") == "lod auto");
   CHECK(console.lodPin().empty());
   CHECK(console.run(*shell, "lod bad") == "usage: lod [auto|software|gpu|full|status]");
-  CHECK(console.run(*shell, "lod gpu extra") == "usage: lod [auto|software|gpu|full|status]");
+  CHECK(console.run(*shell, "lod gpu extra") ==
+        "usage: lod [auto|software|gpu|full|status]");
   CHECK(console.lodPin().empty());
   // `status` (or a bare `lod`) prints the front end's report: the device and the
   // thresholds in force; with no renderer there is nothing to report.

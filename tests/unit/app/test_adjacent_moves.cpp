@@ -3,9 +3,9 @@
 // the copies the moves actually travel into, a click on such a copy plays the move, and
 // the move is drawn as one slide across the tiled plane - no portal, no cut.
 #include <algorithm>
-#include <set>
 #include <array>
 #include <cmath>
+#include <set>
 #include <tuple>
 
 #include <catch2/catch_test_macros.hpp>
@@ -58,8 +58,7 @@ std::pair<float, float> pixelOf(const Session& s, int su, int sv, CellId local) 
     for (const auto& pl : s.placements()) {
       if (pl.cell != local) continue;
       const auto at = view::copyPlacement(copy, pl, s.variant(), s.viewConfig());
-      const auto sp =
-          s.camera().project(view::Vec3{at.x, at.y, at.z}, kW / kH, kW, kH);
+      const auto sp = s.camera().project(view::Vec3{at.x, at.y, at.z}, kW / kH, kW, kH);
       return {sp.x, sp.y};
     }
   }
@@ -72,7 +71,8 @@ using Highlight = std::tuple<int, int, CellId>;
 std::vector<Highlight> highlights(const Session& s) {
   std::vector<Highlight> out;
   // M26.3's cases below inspect route targets on copies only. M26.7b adds central-board
-  // and intermediate-step cues; its own test below inspects the complete role-bearing set.
+  // and intermediate-step cues; its own test below inspects the complete role-bearing
+  // set.
   for (const view::CopyHighlight& h : s.copyHighlights())
     if ((h.stepU != 0 || h.stepV != 0) && h.target)
       out.emplace_back(h.stepU, h.stepV, h.source);
@@ -101,21 +101,37 @@ TEST_CASE("a piece's targets are marked on the copies its moves reach (M26.3)",
   const Crossing cases[] = {
       // A cylinder: the file seam only, so the copy to the right shows the rank. The
       // pawn on g1 blocks the shorter way round, so every target has one route.
-      {"cylinder", "8/8/8/8/8/8/8/6PR w - - 0 1", {7, 0}, 1, 0,
+      {"cylinder",
+       "8/8/8/8/8/8/8/6PR w - - 0 1",
+       {7, 0},
+       1,
+       0,
        std::vector<std::array<int, 2>>{{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}, {5, 0}}},
       // A torus: the rank seam, up into the copy above; the pawns close both other ways
       // round.
-      {"torus8", "RP5P/P7/8/8/8/8/8/8 w - - 0 1", {0, 7}, 0, 1,
+      {"torus8",
+       "RP5P/P7/8/8/8/8/8/8 w - - 0 1",
+       {0, 7},
+       0,
+       1,
        std::vector<std::array<int, 2>>{{0, 0}, {0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}}},
       // A Mobius band: the seam reverses the rank, so the targets are the mirrored rank.
-      {"mobius_files", "8/8/8/8/7R/8/8/8 w - - 0 1", {7, 3}, 1, 0,
-       std::vector<std::array<int, 2>>{{0, 4}, {1, 4}, {2, 4}, {3, 4}, {4, 4}, {5, 4},
-                                       {6, 4}}},
+      {"mobius_files",
+       "8/8/8/8/7R/8/8/8 w - - 0 1",
+       {7, 3},
+       1,
+       0,
+       std::vector<std::array<int, 2>>{
+           {0, 4}, {1, 4}, {2, 4}, {3, 4}, {4, 4}, {5, 4}, {6, 4}}},
       // A Klein bottle: the seam reverses the file. The knights beside the rook close the
       // file, which would otherwise have a tied way round.
-      {"klein8", "2NRN3/8/8/8/8/8/8/8 w - - 0 1", {3, 7}, 0, 1,
-       std::vector<std::array<int, 2>>{{4, 0}, {4, 1}, {4, 2}, {4, 3}, {4, 4}, {4, 5},
-                                       {4, 6}}},
+      {"klein8",
+       "2NRN3/8/8/8/8/8/8/8 w - - 0 1",
+       {3, 7},
+       0,
+       1,
+       std::vector<std::array<int, 2>>{
+           {4, 0}, {4, 1}, {4, 2}, {4, 3}, {4, 4}, {4, 5}, {4, 6}}},
   };
   for (const Crossing& c : cases) {
     CAPTURE(c.variant);
@@ -124,8 +140,7 @@ TEST_CASE("a piece's targets are marked on the copies its moves reach (M26.3)",
     s->setAdjacent(on());
     click(*s, cell(*s, c.from));
     std::vector<Highlight> want;
-    for (const auto& t : c.targets)
-      want.emplace_back(c.stepU, c.stepV, cell(*s, t));
+    for (const auto& t : c.targets) want.emplace_back(c.stepU, c.stepV, cell(*s, t));
     std::sort(want.begin(), want.end());
     CHECK(highlights(*s) == want);
   }
@@ -157,7 +172,8 @@ TEST_CASE("no mark on a copy the move does not reach (M26.3)", "[unit][app]") {
   CHECK(cylinder->copyHighlights().empty());
 }
 
-TEST_CASE("the copies' marks are only shown while the copies are (M26.3)", "[unit][app]") {
+TEST_CASE("the copies' marks are only shown while the copies are (M26.3)",
+          "[unit][app]") {
   auto s = open("cylinder");
   REQUIRE(s->loadFen("8/8/8/8/8/8/8/6PR w - - 0 1").has_value());
   s->setAdjacent(on());
@@ -240,7 +256,8 @@ TEST_CASE("clicking a marked copy cell plays the move, and it slides into the co
   }
 }
 
-TEST_CASE("with the copies off a seam move still opens its portal (M26.3)", "[unit][app]") {
+TEST_CASE("with the copies off a seam move still opens its portal (M26.3)",
+          "[unit][app]") {
   auto s = open("torus8");
   REQUIRE(s->loadFen("R7/P7/8/8/8/8/8/8 w - - 0 1").has_value());
   s->setAnimationSeconds(0.3f);
@@ -277,8 +294,8 @@ TEST_CASE("every marked copy agrees with the path walk it came from (M26.3)",
   for (const Move& m : s->game().legalMoves()) {
     if (m.from != queen) continue;
     const view::MovePath path =
-        view::tracePath(s->variant(), s->game().position(), s->variant().findPiece("queen"),
-                        Color::White, m);
+        view::tracePath(s->variant(), s->game().position(),
+                        s->variant().findPiece("queen"), Color::White, m);
     int su = 0;
     int sv = 0;
     for (const view::PathStep& step : path.steps) {
@@ -316,8 +333,8 @@ TEST_CASE("every selected move path step is lit on its own board (M26.7b)",
   for (const Move& m : s->game().legalMoves()) {
     if (m.from != queen) continue;
     const Piece mover = s->game().position().at(m.from);
-    const view::MovePath path = view::tracePath(
-        s->variant(), s->game().position(), mover.type, Color::White, m);
+    const view::MovePath path =
+        view::tracePath(s->variant(), s->game().position(), mover.type, Color::White, m);
     const auto copies = view::fitAdjacent(
         view::adjacentCopies(s->variant(), s->viewConfig(), view::kAdjacentRings),
         2 * s->placements().size());
@@ -337,15 +354,17 @@ TEST_CASE("every selected move path step is lit on its own board (M26.7b)",
   std::vector<CellId> centralPath;
   for (const view::CopyHighlight& cue : s->copyHighlights()) {
     got.emplace_back(cue.stepU, cue.stepV, cue.source, cue.target);
-    if (cue.stepU == 0 && cue.stepV == 0 && !cue.target) centralPath.push_back(cue.source);
+    if (cue.stepU == 0 && cue.stepV == 0 && !cue.target)
+      centralPath.push_back(cue.source);
   }
   std::sort(got.begin(), got.end());
   got.erase(std::unique(got.begin(), got.end()), got.end());
   CHECK(got == want);
   std::sort(centralPath.begin(), centralPath.end());
-  centralPath.erase(std::unique(centralPath.begin(), centralPath.end()), centralPath.end());
-  CHECK(std::vector<CellId>(s->snapshot().pathCells().begin(), s->snapshot().pathCells().end()) ==
-        centralPath);
+  centralPath.erase(std::unique(centralPath.begin(), centralPath.end()),
+                    centralPath.end());
+  CHECK(std::vector<CellId>(s->snapshot().pathCells().begin(),
+                            s->snapshot().pathCells().end()) == centralPath);
   CHECK(std::any_of(got.begin(), got.end(), [](const Cue& cue) {
     return std::get<0>(cue) != 0 && !std::get<3>(cue);
   }));
@@ -358,9 +377,9 @@ TEST_CASE("every selected move path step is lit on its own board (M26.7b)",
   std::set<std::pair<int, int>> entered;
   for (const Move& m : s->game().legalMoves()) {
     if (m.from != queen) continue;
-    const view::MovePath path = view::tracePath(
-        s->variant(), s->game().position(), s->game().position().at(m.from).type,
-        Color::White, m);
+    const view::MovePath path =
+        view::tracePath(s->variant(), s->game().position(),
+                        s->game().position().at(m.from).type, Color::White, m);
     int su = 0;
     int sv = 0;
     for (const view::PathStep& step : path.steps) {
@@ -373,15 +392,16 @@ TEST_CASE("every selected move path step is lit on its own board (M26.7b)",
     }
   }
   REQUIRE(entered.size() >= 2);  // a8 reaches the side and the top copy at least
-  CHECK(std::includes(litCopies.begin(), litCopies.end(), entered.begin(), entered.end()));
+  CHECK(
+      std::includes(litCopies.begin(), litCopies.end(), entered.begin(), entered.end()));
   // The capture through the corner lights a cell on the diagonal copy it lands on too.
   CHECK(litCopies.count({-1, 1}) == 1);
 }
 
 TEST_CASE("a tied queen route that leaves the ring falls back to its twin (M33)",
           "[unit][app]") {
-  // Q a1 -> d3 on the 8x14 Klein bottle is two equal 12-step diagonals: one ends inside the
-  // ring of copies, the other outside it. The cue must be drawn from the first.
+  // Q a1 -> d3 on the 8x14 Klein bottle is two equal 12-step diagonals: one ends inside
+  // the ring of copies, the other outside it. The cue must be drawn from the first.
   auto s = open("klein");
   REQUIRE(s->loadFen("8/8/8/8/8/8/8/8/8/8/8/8/8/Q7 w - - 0 1").has_value());
   s->setAdjacent(on());
@@ -389,7 +409,8 @@ TEST_CASE("a tied queen route that leaves the ring falls back to its twin (M33)"
   const CellId d3 = cell(*s, {3, 2});
   click(*s, a1);
   bool legal = false;
-  for (const Move& m : s->game().legalMoves()) legal = legal || (m.from == a1 && m.to == d3);
+  for (const Move& m : s->game().legalMoves())
+    legal = legal || (m.from == a1 && m.to == d3);
   REQUIRE(legal);
   bool onCopy = false;
   for (const view::CopyHighlight& h : s->copyHighlights()) {
@@ -416,13 +437,14 @@ TEST_CASE("every cue on the Klein copies names a legal target (M33)", "[unit][ap
 
 TEST_CASE("the Klein copy cues are exact for a lone Q, N and K on every cell (M33)",
           "[unit][app]") {
-  // The Klein audit's sweep (M33 review): a lone piece on each cell, selected with the tiled
-  // view on. Every target cue names a legal target; its drawn displacement, walked with the
-  // engine's own transport, lands on the cued cell; and no legal target that an in-ring
-  // straight route reaches goes without a cue. 4700 cues sit on copies.
+  // The Klein audit's sweep (M33 review): a lone piece on each cell, selected with the
+  // tiled view on. Every target cue names a legal target; its drawn displacement, walked
+  // with the engine's own transport, lands on the cued cell; and no legal target that an
+  // in-ring straight route reaches goes without a cue. 4700 cues sit on copies.
   auto probe = open("klein");
   const VariantSpec& v = probe->variant();
-  const int nx = static_cast<int>(v.dims.extent(0)), nz = static_cast<int>(v.dims.extent(1));
+  const int nx = static_cast<int>(v.dims.extent(0)),
+            nz = static_cast<int>(v.dims.extent(1));
   int onCopy = 0, extra = 0, wrong = 0, missingInRing = 0;
   for (const char sym : {'Q', 'N', 'K'}) {
     for (CellId c = 0; c < v.dims.cellCount(); ++c) {
@@ -468,8 +490,8 @@ TEST_CASE("the Klein copy cues are exact for a lone Q, N and K on every cell (M3
         REQUIRE(copy != nullptr);
         if (h.stepU || h.stepV) ++onCopy;
         const view::Placement at = view::copyPlacement(
-            *copy, placeOf(view::copyLocalCell(*copy, h.source, s->variant())), s->variant(),
-            s->viewConfig());
+            *copy, placeOf(view::copyLocalCell(*copy, h.source, s->variant())),
+            s->variant(), s->viewConfig());
         int dx = static_cast<int>(std::lround(at.x - from.x));
         int dy = static_cast<int>(std::lround(at.y - from.y));
         const bool knight = (std::abs(dx) == 1 && std::abs(dy) == 2) ||

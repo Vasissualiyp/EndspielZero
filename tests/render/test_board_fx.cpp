@@ -262,8 +262,8 @@ TEST_CASE("seam hover brightens one axis and dims the other", "[render][seams]")
           Instance restored = b;
           std::copy_n(a.color, 4, restored.color);
           const int railAxis = a.scale[0] < a.scale[1] ? 0 : 1;
-          const bool widened = std::memcmp(a.color, b.color, sizeof(a.color)) != 0 &&
-                               railAxis == axis;
+          const bool widened =
+              std::memcmp(a.color, b.color, sizeof(a.color)) != 0 && railAxis == axis;
           if (widened) {
             CHECK(restored.scale[railAxis] ==
                   Catch::Approx(a.scale[railAxis] * kSeamHoverWidth));

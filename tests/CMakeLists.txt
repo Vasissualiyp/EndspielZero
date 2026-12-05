@@ -173,6 +173,13 @@ if(TARGET endspielzero_gui)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_adjacent.cmake)
   set_tests_properties(gui-adjacent PROPERTIES LABELS "render;gui" TIMEOUT 300
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
+  # M29: the in-game controls as icons - themes, scales, hover (tooltip) and pressed states.
+  add_test(NAME gui-control-icons
+    COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:endspielzero_gui>
+            -DWORKDIR=${PROJECT_SOURCE_DIR} -DOUT_DIR=${CMAKE_BINARY_DIR}/render-captures
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_control_icons.cmake)
+  set_tests_properties(gui-control-icons PROPERTIES LABELS "render;gui" TIMEOUT 600
+    ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
   add_test(NAME gui-m27-checkwave
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:endspielzero_gui>
             -DWORKDIR=${PROJECT_SOURCE_DIR} -DOUT_DIR=${CMAKE_BINARY_DIR}/render-captures
@@ -216,6 +223,24 @@ if(TARGET endspielzero_gui)
             -DWORKDIR=${PROJECT_SOURCE_DIR} -DOUT_DIR=${CMAKE_BINARY_DIR}/render-captures
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_m27_stacked.cmake)
   set_tests_properties(gui-m27-stacked PROPERTIES LABELS "render;gui" TIMEOUT 300
+    ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
+  add_test(NAME gui-tutorial
+    COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:endspielzero_gui>
+            -DWORKDIR=${PROJECT_SOURCE_DIR} -DOUT_DIR=${CMAKE_BINARY_DIR}/render-captures
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_tutorial.cmake)
+  set_tests_properties(gui-tutorial PROPERTIES LABELS "render;gui" TIMEOUT 600
+    ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
+  # A capture flag that reaches no lesson or card must fail loudly, not shoot the wrong thing.
+  add_test(NAME gui-tutorial-bad-lesson
+    COMMAND $<TARGET_FILE:endspielzero_gui> standard --tutorial 99
+            --shot ${CMAKE_BINARY_DIR}/render-captures/tutorial-bad-lesson.ppm
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  add_test(NAME gui-tutorial-bad-card
+    COMMAND $<TARGET_FILE:endspielzero_gui> --tutorial-card 99
+            --shot ${CMAKE_BINARY_DIR}/render-captures/tutorial-bad-card.ppm
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  set_tests_properties(gui-tutorial-bad-lesson gui-tutorial-bad-card PROPERTIES
+    LABELS "render;gui" TIMEOUT 120 WILL_FAIL TRUE
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
   add_test(NAME gui-m27-seamhover
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:endspielzero_gui>

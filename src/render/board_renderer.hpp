@@ -59,12 +59,14 @@ namespace cb::render {
 /// blended glass pass. Plain 3 is the board's own opaque glass, which is untouched.
 inline constexpr float kLabGlassMaterial = 3.5f;
 
-/// Where the panes drawn before a blended layer end (M27 review fix 4). `farToNear` holds the
-/// panes' squared eye distances, farthest first, and `first` is the next pane not yet drawn;
-/// a layer whose nearest instance is `limitSquared` away is drawn over every pane farther than
-/// that, so those panes (one past the last) go first, and a nearer pane waits for the layer.
+/// Where the panes drawn before a blended layer end (M27 review fix 4). `farToNear` holds
+/// the panes' squared eye distances, farthest first, and `first` is the next pane not yet
+/// drawn; a layer whose nearest instance is `limitSquared` away is drawn over every pane
+/// farther than that, so those panes (one past the last) go first, and a nearer pane
+/// waits for the layer.
 [[nodiscard]] inline std::size_t glassRunEnd(std::span<const float> farToNear,
-                                             std::size_t first, float limitSquared) noexcept {
+                                             std::size_t first,
+                                             float limitSquared) noexcept {
   while (first < farToNear.size() && farToNear[first] > limitSquared) ++first;
   return first;
 }
@@ -352,11 +354,12 @@ struct InstanceSet {
     std::uint8_t order{0};
   };
   std::vector<AdjacentMeta> adjacentCells;
-  /// M27 item 8: every drawn copy cell owns an effect record of its own, after the board's
-  /// (record `cellCount + 1 + slot * cellCount + source`, the copy's `slot` being its index
-  /// among the non-centre copies), so the check wave can reach it later than the board's own
-  /// cell. `applyBoardFx` fills each from its source cell and then rewrites the ripple from
-  /// the tiled-plane distance. `x`/`y` are the cell's settled place in the tiled plane.
+  /// M27 item 8: every drawn copy cell owns an effect record of its own, after the
+  /// board's (record `cellCount + 1 + slot * cellCount + source`, the copy's `slot` being
+  /// its index among the non-centre copies), so the check wave can reach it later than
+  /// the board's own cell. `applyBoardFx` fills each from its source cell and then
+  /// rewrites the ripple from the tiled-plane distance. `x`/`y` are the cell's settled
+  /// place in the tiled plane.
   struct AdjacentFx {
     std::uint32_t record{0};
     CellId source{kInvalidCell};
@@ -496,8 +499,8 @@ class BoardRenderer {
   [[nodiscard]] bool figurinesEnabled() const noexcept { return useFigurines_; }
   /// M28b: the level-of-detail thresholds in force. By default the device's
   /// (`lodProfileFor(ctx.deviceType())`: lavapipe keeps M28's, a GPU draws the full model
-  /// down to a far smaller piece); a pin (console `lod`, CLI `--lod`) overrides it for the
-  /// run and `nullopt` releases it. Takes effect at the next `record`.
+  /// down to a far smaller piece); a pin (console `lod`, CLI `--lod`) overrides it for
+  /// the run and `nullopt` releases it. Takes effect at the next `record`.
   void setLodProfile(std::optional<LodProfile> pin) noexcept { lodPin_ = pin; }
   [[nodiscard]] std::optional<LodProfile> lodPin() const noexcept { return lodPin_; }
   [[nodiscard]] LodProfile lodProfile() const noexcept {

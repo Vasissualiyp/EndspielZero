@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The tutorial's lesson files (M30 section 2.3): one TOML file per lesson, validated at
-// load. This is the shape-only half; `app::validateLevel` checks a lesson against the engine.
+// load. This is the shape-only half; `app::validateLevel` checks a lesson against the
+// engine.
 #pragma once
 #include <array>
 #include <filesystem>
@@ -10,7 +11,15 @@
 #include <vector>
 #include "base/result.hpp"
 namespace cb::io {
-enum class TutorGoal : std::uint8_t { Move, Capture, Reach, Mate, TimeTravel, Press, Play };
+enum class TutorGoal : std::uint8_t {
+  Move,
+  Capture,
+  Reach,
+  Mate,
+  TimeTravel,
+  Press,
+  Play
+};
 /// Goals decided by one move of the player (everything but `press` and `play`).
 [[nodiscard]] bool isMoveGoal(TutorGoal g) noexcept;
 [[nodiscard]] std::string_view toString(TutorGoal g) noexcept;
@@ -24,7 +33,7 @@ struct TutorialStep {
   int plies{0};                    ///< play
   std::string opponent;            ///< play: "engine:<1..5>"
   std::string hint;
-  std::string seam;                ///< an axis name of the variant
+  std::string seam;  ///< an axis name of the variant
 };
 struct TutorialView {
   bool flat{false}, shape{false}, adjacent{false};
@@ -54,5 +63,6 @@ struct LoadedLevel {
                                                           std::string_view fileStem);
 /// Every `*.toml` in `dir`, sorted by file name. A file that fails stays in the list with
 /// its error, so one bad lesson loses no other.
-[[nodiscard]] std::vector<LoadedLevel> loadTutorialLevels(const std::filesystem::path& dir);
+[[nodiscard]] std::vector<LoadedLevel> loadTutorialLevels(
+    const std::filesystem::path& dir);
 }  // namespace cb::io

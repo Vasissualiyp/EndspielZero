@@ -70,7 +70,9 @@ class DebugConsole {
   /// pin before the first frame.
   [[nodiscard]] std::string_view lodPin() const noexcept { return lodPin_; }
   void setLodPin(std::string pin) { lodPin_ = std::move(pin); }
-  void setLodReport(std::function<std::string()> report) { lodReport_ = std::move(report); }
+  void setLodReport(std::function<std::string()> report) {
+    lodReport_ = std::move(report);
+  }
   /// The GUI supplies the `stretch` report (min/max stretch, pass-through count).
   void setSkinReport(std::function<std::string()> report) {
     skinReport_ = std::move(report);

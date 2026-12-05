@@ -28,7 +28,8 @@ namespace {
 // (boot, power-down) as they are - and lay the check wave out on the tiled plane: a copy
 // cell's distance is the king-step distance from the checked king to the cell's place in
 // the tiling, so the wave leaves the board's border and arrives on the copy later.
-void fillCopyFx(InstanceSet& set, const app::Session& session, const BoardFxState& state) {
+void fillCopyFx(InstanceSet& set, const app::Session& session,
+                const BoardFxState& state) {
   if (set.cellFx.empty() || set.adjacentFx.empty()) return;
   std::uint32_t records = 0;
   for (const auto& e : set.adjacentFx) records = std::max(records, e.record + 1);

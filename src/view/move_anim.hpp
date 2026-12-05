@@ -187,8 +187,7 @@ class MoveAnimation {
   /// on); the path must already have its portal steps folded, so nothing opens or cuts.
   void start(const ViewConfig& cfg, const std::vector<Placement>& placements,
              const SeamMap& seams, const Theme& theme, const MovePath& path,
-             float secondsPerCell,
-             const std::vector<Placement>* routeAt = nullptr);
+             float secondsPerCell, const std::vector<Placement>* routeAt = nullptr);
   void clear();
 
   void advance(float dt);

@@ -67,6 +67,12 @@ namespace {
 
 std::string gThemeOverride;
 std::string gSeamHover;
+// M31.3 tutorial captures (M30 section 2.10): the lesson, how far into it, and its state.
+std::string gTutorial, gTutorialCard;
+int gTutorialStep = 0;
+int gTutorialHint = 0;
+bool gTutorialSolved = false, gTutorialWrong = false;
+int gCoach = -1;  // --coach 0|1: draw the lesson's coach panel (default on)
 bool gMatteCapture = false;
 bool gDevOverlay = false;
 float gRoomLightOverride = -1.0f;
@@ -646,8 +652,8 @@ float gDeployT = -1.0f;
 /// `--cam-eye "x y z"`, `--cam-aim "x y z"` (lab metres, as lab.toml's anchors) and
 /// `--cam-fov degrees`: a capture camera, to look at one part of the lab (M26.8).
 std::optional<std::array<float, 3>> gCamEye, gCamAim;
-/// `--cam-follow "x y z"`: the eye rides this offset (metres) from the first robot's grip,
-/// aimed at it - the close-up of the jaws through a whole deploy.
+/// `--cam-follow "x y z"`: the eye rides this offset (metres) from the first robot's
+/// grip, aimed at it - the close-up of the jaws through a whole deploy.
 std::optional<std::array<float, 3>> gCamFollow;
 /// `--cam-tool "x y z"`: the same, the offset (metres) in the gripper's own frame, so the
 /// eye turns with the slab it holds (x along the tab, y toward the back edge, z up).
@@ -660,7 +666,8 @@ std::optional<std::array<float, 3>> gBoardEye, gBoardAim;
 /// `--figurines 0|1` pins the generated piece bodies on or off for this run (M28);
 /// negative follows the saved setting.
 int gFigurines = -1;
-/// `--pieces-dir DIR` reads the figurines from DIR instead of the shipped assets/pieces (M34).
+/// `--pieces-dir DIR` reads the figurines from DIR instead of the shipped assets/pieces
+/// (M34).
 std::filesystem::path gPiecesDir;
 bool figurinesEnabled(const app::Shell& shell) {
   return gFigurines >= 0 ? gFigurines == 1 : shell.settings().figurines;
@@ -685,10 +692,11 @@ std::string lodReport(const render::BoardRenderer& renderer,
   if (renderer.lodProfile() != render::LodProfile::Full) {
     const bool gpu = renderer.lodProfile() == render::LodProfile::Gpu;
     char px[96];
-    std::snprintf(px, sizeof px, "; level 0 from %.0f px, 1 from %.0f, 2 from %.0f, else 3",
-                  static_cast<double>(gpu ? render::kLodPixelsGpu[0] : render::kLodPixels[0]),
-                  static_cast<double>(gpu ? render::kLodPixelsGpu[1] : render::kLodPixels[1]),
-                  static_cast<double>(gpu ? render::kLodPixelsGpu[2] : render::kLodPixels[2]));
+    std::snprintf(
+        px, sizeof px, "; level 0 from %.0f px, 1 from %.0f, 2 from %.0f, else 3",
+        static_cast<double>(gpu ? render::kLodPixelsGpu[0] : render::kLodPixels[0]),
+        static_cast<double>(gpu ? render::kLodPixelsGpu[1] : render::kLodPixels[1]),
+        static_cast<double>(gpu ? render::kLodPixelsGpu[2] : render::kLodPixels[2]));
     out += px;
   }
   return out;
@@ -838,8 +846,8 @@ bool stackedShapeView(const app::Shell& shell) {
 float gStowFxShutdown = app::kStowShutdownSeconds;
 
 /// Before the interface builds: on the lab path, menu to game becomes Deploy and game to
-/// menu Stow, timed by this game's carriage groups. A finished game has already shut down.
-/// M25.3: a stow from the shape view waits for the shape to unform before any slab
+/// menu Stow, timed by this game's carriage groups. A finished game has already shut
+/// down. M25.3: a stow from the shape view waits for the shape to unform before any slab
 /// leaves.
 void configureRigMoves(render::Ui& ui, const app::Shell& shell) {
   const bool on = labEnabled(shell) && gStation.empty() && shell.hasGame() &&
@@ -1027,8 +1035,8 @@ void appendSkinFrame(render::InstanceSet& instances, const app::Shell& shell,
                            render::kHoopDiameter);
 }
 
-/// The capture camera of `--cam-eye`/`--cam-aim`, in the drawn space (board space in a lab
-/// game, through `xform`; the lab's own in the room).
+/// The capture camera of `--cam-eye`/`--cam-aim`, in the drawn space (board space in a
+/// lab game, through `xform`; the lab's own in the room).
 void applyCamOverride(view::OrbitCamera& camera, const view::RigXform* xform,
                       const view::RobotPose* robot = nullptr) {
   if ((gCamFollow || gCamTool) && robot && xform) {
@@ -1164,7 +1172,8 @@ render::GpuLightBlock drawLabGame(const RigFrame& rig, const app::Shell& shell,
         at.centre = centre;
         at.radius = b.radius();
         at.alpha = rig.parked;
-        instances.holoBeam.push_back(render::projectorBeam(*lens, at, renderer.theme(), render::kStackedBeamGain));
+        instances.holoBeam.push_back(
+            render::projectorBeam(*lens, at, renderer.theme(), render::kStackedBeamGain));
       }
     }
   }
@@ -1897,21 +1906,24 @@ std::optional<std::filesystem::path> besideExecutable(
   return std::nullopt;
 }
 
-/// Where the variants live, whether running from the build tree or an install: the working
-/// directory's candidates first, then the executable's own tree (M34), so every data
-/// directory (assets/lab, assets/pieces) resolves the same way from anywhere.
+/// Where the variants live, whether running from the build tree or an install: the
+/// working directory's candidates first, then the executable's own tree (M34), so every
+/// data directory (assets/lab, assets/pieces) resolves the same way from anywhere.
 std::filesystem::path variantDir() {
   for (const char* base :
        {"variants", "../variants", "../../variants", "share/endspielzero/variants",
         "/usr/share/endspielzero/variants"}) {
     if (std::filesystem::is_directory(base)) return base;
   }
-  if (const auto exe = besideExecutable({"variants", "share/endspielzero/variants"})) return *exe;
+  if (const auto exe = besideExecutable({"variants", "share/endspielzero/variants"}))
+    return *exe;
   return "variants";
 }
 
 /// Where `assets/pieces` is (M34): beside the variants, wherever those were found.
-std::filesystem::path piecesDir() { return variantDir().parent_path() / "assets/pieces"; }
+std::filesystem::path piecesDir() {
+  return variantDir().parent_path() / "assets/pieces";
+}
 
 bool loadLab(render::BoardRenderer& renderer) {
   const auto file = variantDir().parent_path() / "assets/lab/lab.toml";
@@ -1960,7 +1972,8 @@ void loadFigurines(render::BoardRenderer& renderer, const app::Shell& shell) {
   }
   if (!figurines.any()) {
     // Never silent (M34): the primitive pieces are drawn, and the player is told why.
-    std::fprintf(stderr, "figurines: no pieces found in '%s'; drawing the primitive pieces\n",
+    std::fprintf(stderr,
+                 "figurines: no pieces found in '%s'; drawing the primitive pieces\n",
                  std::filesystem::absolute(dir).string().c_str());
     return;
   }
@@ -2008,7 +2021,8 @@ std::filesystem::path gameDir() {
                            "/usr/share/endspielzero/games"}) {
     if (std::filesystem::is_directory(base)) return base;
   }
-  if (const auto exe = besideExecutable({"games", "share/endspielzero/games"})) return *exe;
+  if (const auto exe = besideExecutable({"games", "share/endspielzero/games"}))
+    return *exe;
   return "games";
 }
 
@@ -2152,6 +2166,8 @@ std::unique_ptr<app::Shell> makeShell(const std::filesystem::path& settings = {}
     return gUserVariantDir / (name + ".toml");
   });
   shell->setBundledGames(bundledGames());
+  shell->tutorial().setLevels(
+      io::loadTutorialLevels(variantDir().parent_path() / "assets/tutorial/levels"));
   return shell;
 }
 
@@ -2235,14 +2251,52 @@ render::BoardOptions optionsFor(const app::Shell& shell, int seamHighlight = -1)
 }
 
 /// M22.5/M26.3: the tiled view as the session sees it - the same predicate and reveal the
-/// renderer draws with. Picking, the marks on the copies and the tiled move all read it, so
-/// the frame loop and every capture path feed it from the one place.
+/// renderer draws with. Picking, the marks on the copies and the tiled move all read it,
+/// so the frame loop and every capture path feed it from the one place.
 void syncAdjacent(app::Shell& shell) {
   if (shell.session() == nullptr) return;
   const app::Settings& st = shell.settings();
   shell.session()->setAdjacent(
       {view::adjacentDrawn(st.showAdjacent, optionsFor(shell).surface), st.adjacentFormed,
        st.adjacentPick});
+}
+
+/// The capture flags of M30 section 2.10, run through the console's own `tutorial`
+/// commands so a capture shows exactly what a console session would.
+bool setupTutorialCapture(app::Shell& shell) {
+  if (gCoach >= 0) shell.settings().tutorialCoach = gCoach == 1;
+  if (gTutorial.empty() && gTutorialCard.empty()) return true;
+  app::DebugConsole console;
+  const auto run = [&](const std::string& line) {
+    const std::string out = console.run(shell, line);
+    if (out.rfind("no such", 0) == 0 || out.find("cannot") != std::string::npos ||
+        out.rfind("usage", 0) == 0 || out.rfind("this step", 0) == 0 ||
+        out == "tutorial: off") {
+      std::fprintf(stderr, "--tutorial: %s\n", out.c_str());
+      return false;
+    }
+    return true;
+  };
+  // A refusal's wording is not a contract (a validator message matches no pattern): the
+  // state is. A capture that did not reach a lesson or a card must not exit 0.
+  if (!gTutorialCard.empty()) {
+    if (!run("tutorial card " + gTutorialCard)) return false;
+    if (shell.cardLevel().has_value()) return true;
+    std::fprintf(stderr, "--tutorial-card: no card for %s\n", gTutorialCard.c_str());
+    return false;
+  }
+  if (!run("tutorial start " + gTutorial)) return false;
+  if (!shell.tutorialActive()) {
+    std::fprintf(stderr, "--tutorial: lesson %s did not start\n", gTutorial.c_str());
+    return false;
+  }
+  for (int k = 0; k < gTutorialStep; ++k)
+    if (!run("tutorial press")) return false;
+  for (int r = 0; r < gTutorialHint; ++r) (void)run("tutorial hint");
+  if (gTutorialWrong) (void)run("tutorial wrong");
+  if (gTutorialSolved) (void)run("tutorial solve");
+  shell.advanceTutorial(0.016f);
+  return true;
 }
 
 /// Resolve a run-only legend pin once the command-line session has loaded.
@@ -2329,8 +2383,8 @@ view::OrbitCamera boardCamera(const app::Shell& shell,
   view::OrbitCamera cam = shell.trailerView(boardCameraBase(shell, seq));
   // M22.6/M26.4: the copies are drawn at the board's edge and beyond, and a large board's
   // ring can sit past the board's framed far plane; the plane reaches them, so they never
-  // cross it with a hard edge. At amount 0 none is drawn, and the plain board's projection
-  // stays exactly as it was.
+  // cross it with a hard edge. At amount 0 none is drawn, and the plain board's
+  // projection stays exactly as it was.
   if (optionsFor(shell).showAdjacent && shell.settings().adjacentFormed > 0.0f)
     cam.farZ = view::adjacentFarZ(cam, session->placements(), session->variant(),
                                   session->viewConfig(), view::kAdjacentRings);
@@ -2428,8 +2482,9 @@ void updateShapeSequence(app::Shell& shell, render::ShapeMoveSequence& seq, floa
 }
 
 /// `lab`: a lab game frames its board on more of the screen (`render::labStageArea`,
-/// M24.9); the same framing feeds the pick ray, so clicks stay exact. A flat board (the 2-D
-/// token view) keeps the HUD's own stage: grown, its first rank ran under the dock (M27).
+/// M24.9); the same framing feeds the pick ray, so clicks stay exact. A flat board (the
+/// 2-D token view) keeps the HUD's own stage: grown, its first rank ran under the dock
+/// (M27).
 bool applyStage(app::Session& session, const render::UiRequest& request,
                 render::BoardRect viewport, bool enabled, bool lab) {
   if (!enabled || request.stageRect[2] <= 0 || request.stageRect[3] <= 0)
@@ -2457,8 +2512,8 @@ void frameBoard(app::Shell& shell) {
   app::Session* session = shell.session();
   if (session == nullptr) return;
   if (labEnabled(shell) && session->flatView()) {
-    // The picture fills the stage the HUD leaves, not the window: a board framed on the whole
-    // height ran its first rank under the dock (M27).
+    // The picture fills the stage the HUD leaves, not the window: a board framed on the
+    // whole height ran its first rank under the dock (M27).
     const auto stage = session->framingArea();
     auto picture = render::vrPictureCamera(view::boundsOf(session->placements()),
                                            session->boardAspect() * stage[0] / stage[1]);
@@ -2582,9 +2637,17 @@ int captureFrame(const std::string& variantName, const std::string& path,
   // Captures use default settings, never the person's own. A screenshot that changes
   // because whoever ran it likes a larger interface is not a screenshot of the game -
   // and `ctest -R gui-` would then pass or fail by whose machine it ran on.
-  auto shell = makeShell(gUseUserSettings ? app::Settings::defaultPath()
-                                          : std::filesystem::temp_directory_path() /
-                                                "endspielzero-capture-defaults.conf");
+  // The scratch file is removed first: a lesson solved by an earlier capture must not
+  // turn up as progress in this one (M31.3), or the hub would depend on what ran before
+  // it.
+  const auto captureSettings =
+      std::filesystem::temp_directory_path() / "endspielzero-capture-defaults.conf";
+  if (!gUseUserSettings) {
+    std::error_code ec;
+    std::filesystem::remove(captureSettings, ec);
+  }
+  auto shell =
+      makeShell(gUseUserSettings ? app::Settings::defaultPath() : captureSettings);
   // M12.6: a game file names its own variant and start position, and its moves are then
   // played one at a time below rather than through the bulk `applyGameFile`.
   GameFile gameFile;
@@ -2614,6 +2677,7 @@ int captureFrame(const std::string& variantName, const std::string& path,
     return 1;
   }
   if (!pinSeamHover(*shell)) return 1;
+  if (!setupTutorialCapture(*shell)) return 1;
   // M24.6: the lab follows the layout the script changes, and a move it plays can ride a
   // light bridge.
   gCapturing = true;
@@ -3051,7 +3115,8 @@ int captureFrame(const std::string& variantName, const std::string& path,
           drawLabGame(rig, *shell, **ui, *renderer, instances, camera, intensity);
       {
         const auto robots = render::rigRobots(*rig.layout, rig.poses);
-        applyCamOverride(camera, &rig.layout->xform, robots.empty() ? nullptr : &robots[0]);
+        applyCamOverride(camera, &rig.layout->xform,
+                         robots.empty() ? nullptr : &robots[0]);
       }
       camera = camera.withNearClip(labOptions.nearClip);
       if (vr.physicalCode > 0.0f)
@@ -3083,7 +3148,8 @@ int captureFrame(const std::string& variantName, const std::string& path,
 #else
       gLabScene->appendTo(instances, renderer->theme());
 #endif
-      // M26.8: the robot is always in the lab - docked and powered down when no game moves it.
+      // M26.8: the robot is always in the lab - docked and powered down when no game
+      // moves it.
       (void)render::appendDockedRobot(instances, *gLabScene);
 #ifdef CB_HAVE_IMGUI
       projected = appendProjector(**ui, shell->settings(), instances, renderer->theme());
@@ -3367,6 +3433,16 @@ int captureFrame(const std::string& variantName, const std::string& path,
           (*ui)->injectKey(key, down);
           if (!renderFrame(0.0f).has_value()) return 1;
         }
+      } else if (std::sscanf(one.c_str(), "hold:%f,%f,%d", &x, &y, &button) >= 2) {
+        // M29: press and keep holding, so the capture shows a control's pressed state.
+        for (const bool down : {false, true}) {
+          (*ui)->injectMouse(x, y, down, button);
+          if (!renderFrame(0.0f).has_value()) return 1;
+        }
+      } else if (std::sscanf(one.c_str(), "hover:%f,%f", &x, &y) == 2) {
+        // M29: the pointer rests here, so the capture shows the hover and its tooltip.
+        (*ui)->injectMouse(x, y, false, 0);
+        if (!renderFrame(0.0f).has_value()) return 1;
       } else if (std::sscanf(one.c_str(), "%f,%f,%d", &x, &y, &button) >= 2) {
         for (const bool down : {false, true, false}) {
           (*ui)->injectMouse(x, y, down, button);
@@ -3601,6 +3677,10 @@ int main(int argc, char** argv) {
           "for this run only (not saved).\n"
           "--theme console|manifold overrides the theme for this run; --matte disables "
           "materials.\n"
+          "--tutorial N|ID starts that lesson on the game screen, settled (M31.3); with\n"
+          "--tutorial-step K (satisfy K press steps), --tutorial-hint R (rung 0..3),\n"
+          "--tutorial-wrong, --tutorial-solved. --tutorial-card N|ID shows its card.\n"
+          "--coach 0|1 hides or draws the lesson's coach panel.\n"
           "--seam-hover AXIS pins that drawn axis's seam-legend highlight for this run.\n"
           "--adjacent draws the board's neighbours through its glued edges (M22.2, one\n"
           "ring since M26.1); --adjacent-amount 0..1 the reveal.\n"
@@ -3648,9 +3728,14 @@ int main(int argc, char** argv) {
           "--capture-t SECONDS pins the newest tray icon scan (0..0.35).\n"
           "--event-t SECONDS pins the HUD turn flip and newest ledger row; --think-t "
           "SECONDS shows the engine thinking dots.\n"
-          "--ui-click \"x,y;x,y,button;drag:x1,y1,x2,y2,button\" replays pointer clicks "
-          "and\n"
-          "drags (pixels; button 0 left, 1 right, 2 middle) before the capture.\n"
+          "--ui-click \"x,y;x,y,button;drag:x1,y1,x2,y2,button;hold:x,y;hover:x,y\" "
+          "replays pointer\n"
+          "clicks and drags (pixels; button 0 left, 1 right, 2 middle) before the "
+          "capture; "
+          "hold: keeps\n"
+          "the button down and hover: rests the pointer, for a control's pressed and "
+          "hover "
+          "states.\n"
           "--variants-dir DIR reads and saves the player's own variants there.\n"
           "--pieces-dir DIR reads the figurines from DIR, not assets/pieces (M34).\n"
           "--figurines 0|1 draws the generated piece bodies of assets/pieces (default "
@@ -3663,7 +3748,8 @@ int main(int argc, char** argv) {
           "software is\n"
           "lavapipe's thresholds, gpu a GPU's, full every piece as authored; auto (the "
           "default) lets\n"
-          "the device decide. --bench-frame names the device and the profile it measured.\n"
+          "the device decide. --bench-frame names the device and the profile it "
+          "measured.\n"
           "--piece NAME opens the designer captures on that piece.\n"
           "--result shows a decided result panel; --end-t pins its event age.\n"
           "--review PLY browses the scripted game to that ply (0 = the start).\n"
@@ -3704,6 +3790,20 @@ int main(int argc, char** argv) {
       gThemeOverride = argv[++i];
     else if (arg == "--seam-hover" && i + 1 < argc)
       gSeamHover = argv[++i];
+    else if (arg == "--tutorial" && i + 1 < argc)
+      gTutorial = argv[++i];
+    else if (arg == "--tutorial-card" && i + 1 < argc)
+      gTutorialCard = argv[++i];
+    else if (arg == "--tutorial-step" && i + 1 < argc)
+      gTutorialStep = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
+    else if (arg == "--tutorial-hint" && i + 1 < argc)
+      gTutorialHint = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
+    else if (arg == "--coach" && i + 1 < argc)
+      gCoach = std::strtol(argv[++i], nullptr, 10) != 0 ? 1 : 0;
+    else if (arg == "--tutorial-solved")
+      gTutorialSolved = true;
+    else if (arg == "--tutorial-wrong")
+      gTutorialWrong = true;
     else if (arg == "--visual-time") {
       if (i + 1 >= argc) {
         std::fprintf(stderr, "--visual-time requires finite nonnegative seconds\n");
@@ -3813,8 +3913,7 @@ int main(int argc, char** argv) {
       (arg == "--cam-eye"      ? gCamEye
        : arg == "--cam-aim"    ? gCamAim
        : arg == "--cam-follow" ? gCamFollow
-                               : gCamTool) =
-          std::array<float, 3>{x, y, z};
+                               : gCamTool) = std::array<float, 3>{x, y, z};
     } else if (arg == "--board-eye" || arg == "--board-aim") {
       float x = 0, y = 0, z = 0;
       const char* value = i + 1 < argc ? argv[++i] : "";
@@ -4304,7 +4403,8 @@ int main(int argc, char** argv) {
     if (!mixer && audioStart.timedOut()) {
       if (auto late = audioStart.poll()) {
         mixer = std::move(late);
-        mixer->setVolumes(shell->settings().volumeMaster, shell->settings().volumeEffects);
+        mixer->setVolumes(shell->settings().volumeMaster,
+                          shell->settings().volumeEffects);
         audio::setSink(mixer.get());
       }
     }
@@ -4599,8 +4699,12 @@ int main(int argc, char** argv) {
               break;
             case SDLK_R:
               if (inGame && !twoPlayer) {
-                a.kind = app::ActionKind::Reset;
-                (void)shell->session()->apply(a);
+                if (shell->tutorialActive()) {
+                  shell->restartLevel();  // the dock's RESET does the same in a lesson
+                } else {
+                  a.kind = app::ActionKind::Reset;
+                  (void)shell->session()->apply(a);
+                }
               }
               break;
             case SDLK_F:
@@ -4838,6 +4942,8 @@ int main(int argc, char** argv) {
     if (!shell->attracting() && !fxTimeline.booting(visualSeconds)) {
       (void)shell->advanceEngine(dt);
     }
+    // The lesson's judge (M30 2.4): a move just made, the tutor-undo, the hint clock.
+    if (!shell->attracting()) shell->advanceTutorial(dt);
 
     // The attract sequence (M13.9): started from the "Watch trailer" button, never by
     // merely sitting on the menu. It plays on the ordinary game screen like a watched
@@ -4981,7 +5087,8 @@ int main(int argc, char** argv) {
         // The showcase gives a glued board the follow choreography. The shape is the
         // player's to press: the board deploys flat like every other start, and nothing
         // here writes `geometryView` into their settings (M26.2b). A flat game is left
-        // alone. This is presentation only - the game and its variant are untouched (M12.8).
+        // alone. This is presentation only - the game and its variant are untouched
+        // (M12.8).
         const app::Session* session = shell->session();
         if (session != nullptr && render::hasPlaySurface(session->variant())) {
           shell->settings().cameraMode = "route";
@@ -5232,7 +5339,8 @@ int main(int argc, char** argv) {
           drawLabGame(rig, *shell, **ui, *renderer, instances, camera, intensity);
       {
         const auto robots = render::rigRobots(*rig.layout, rig.poses);
-        applyCamOverride(camera, &rig.layout->xform, robots.empty() ? nullptr : &robots[0]);
+        applyCamOverride(camera, &rig.layout->xform,
+                         robots.empty() ? nullptr : &robots[0]);
       }
       camera = camera.withNearClip(labOptions.nearClip);
 #ifdef CB_HAVE_IMGUI
@@ -5267,7 +5375,8 @@ int main(int argc, char** argv) {
 #else
       gLabScene->appendTo(instances, renderer->theme());
 #endif
-      // M26.8: the robot is always in the lab - docked and powered down when no game moves it.
+      // M26.8: the robot is always in the lab - docked and powered down when no game
+      // moves it.
       (void)render::appendDockedRobot(instances, *gLabScene);
 #ifdef CB_HAVE_IMGUI
       projected = appendProjector(**ui, shell->settings(), instances, renderer->theme());

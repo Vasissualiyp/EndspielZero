@@ -8,9 +8,9 @@
 
 #include <algorithm>
 #include <chrono>
-#include <future>
 #include <cmath>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <vector>
 

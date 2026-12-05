@@ -34,6 +34,8 @@ cmake --install "$build_dir" --prefix "$prefix" >/dev/null
 
 test -x "$prefix/bin/endspielzero_gui" || { echo "package: no gui binary" >&2; exit 1; }
 test -d "$prefix/share/endspielzero/variants" || { echo "package: no variants" >&2; exit 1; }
+# The tutorial's lessons are content the shell loads at start-up (M31.3).
+test -d "$prefix/share/endspielzero/assets/tutorial/levels" || { echo "package: no tutorial lessons" >&2; exit 1; }
 # Fonts are optional at runtime - a missing one falls back - but the package should carry
 # them or the interface looks plainer than it does in development.
 if [[ ! -d "$prefix/share/endspielzero/fonts" ]]; then

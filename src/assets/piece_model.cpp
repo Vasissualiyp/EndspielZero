@@ -148,7 +148,8 @@ Result<void> validate(const PieceModel& m) {
     }
     const Element& e = m.elements[i];
     if (e.radius < 0 || e.radius > kBox || e.height < 0 || e.height > kBox) {
-      return fail(ErrorCode::ValidationError, what + " is placed outside the piece's box");
+      return fail(ErrorCode::ValidationError,
+                  what + " is placed outside the piece's box");
     }
     if (e.lateral < -kBox / 2 || e.lateral > kBox / 2) {
       return fail(ErrorCode::ValidationError, what + " is offset too far to one side");
@@ -159,9 +160,9 @@ Result<void> validate(const PieceModel& m) {
                       std::to_string(e.thickness));
     }
     if (e.round < 0 || e.round > kBox) {
-      return fail(ErrorCode::ValidationError,
-                  what + " rounds by a permille in 0..1000, not " +
-                      std::to_string(e.round));
+      return fail(
+          ErrorCode::ValidationError,
+          what + " rounds by a permille in 0..1000, not " + std::to_string(e.round));
     }
   }
   return {};

@@ -20,20 +20,29 @@ function(shot name)
 endfunction()
 shot(solid)
 shot(flat --flat)
-# The dock sits at the bottom centre: x 625..975, y 810..880 at 1600x900.
-ppm_diff(solid flat 625 810 800 880 2 left)
-ppm_diff(solid flat 890 810 975 880 2 right)
+# The icon dock (M29: four squares, UNDO RESET 2D/3D MENU, and the opening hint under them)
+# sits at the bottom centre, panel x 688..910, buttons y 810..860 at 1600x900. UNDO/RESET fill
+# x 694..796, the toggle x 802..848, MENU x 853..906.
+ppm_diff(solid flat 694 810 796 860 2 left)
+ppm_diff(solid flat 853 810 906 860 2 right)
 message(STATUS "dock halves differ: left ${left}, right ${right}")
 if(left GREATER 1000 OR right GREATER 1000)
   message(FATAL_ERROR "the flat dock differs from the 3-D dock (left ${left}, right ${right})")
 endif()
-# Review round 2, 2: the INITIAL button is drawn on a 2-D board that is off its initial view
-# (the two captures above are both *at* it, so they pass without the drawing). After an AXES
-# change the dock gains an INITIAL slot (x 773..823 at 1600x900); its label has to be there, not
-# an empty plate. Without the button the same box holds only the tail of RESET (peak 76).
+# Review round 2, 2, re-framed for icons (M29 merge review): the INITIAL button is drawn on a
+# 2-D board that is off its initial view (the two captures above are both *at* it). After an
+# AXES change the dock gains a 50 px icon slot and the panel grows by it, so its left edge
+# moves from x 688 to x 666. The edge box is dark in the capture at the initial view (the
+# negative control: peak ~9) and holds the panel's border in the other (peak ~55). The
+# icon's own layout is pinned without pixels in "INITIAL is an icon square ..."
+# (test_offscreen_render.cpp), which fails if the button is dropped.
 shot(axes --script "axes rank,file")
-ppm_max_luma(axes 775 825 822 842 initialLabel)
-message(STATUS "INITIAL label peak ${initialLabel}")
-if(initialLabel LESS 150)
-  message(FATAL_ERROR "the INITIAL slot is empty on a 2-D board off its initial view (${initialLabel})")
+ppm_max_luma(solid 662 826 674 846 edgeBefore)
+ppm_max_luma(axes 662 826 674 846 edgeAfter)
+message(STATUS "panel edge box: at the initial view ${edgeBefore}, after axes ${edgeAfter}")
+if(edgeBefore GREATER 30)
+  message(FATAL_ERROR "the negative control is not dark (${edgeBefore})")
+endif()
+if(edgeAfter LESS 40)
+  message(FATAL_ERROR "the INITIAL slot is missing on a 2-D board off its initial view (${edgeAfter})")
 endif()

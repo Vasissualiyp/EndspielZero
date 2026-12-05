@@ -111,7 +111,8 @@ Result<void> Session::reviewTo(std::size_t ply, bool animate) {
     const Move& m = game_->moveHistory()[*reviewPly_];
     const Piece mover = reviewPos_->at(m.from);
     if (!mover.empty()) {
-      path = view::tracePath(*variant_, *reviewPos_, mover.type, orientationOf(*variant_, mover), m);
+      path = view::tracePath(*variant_, *reviewPos_, mover.type,
+                             orientationOf(*variant_, mover), m);
       animating = true;
     }
   }
@@ -421,9 +422,9 @@ void Session::beginAnimation(const view::MovePath& path) {
   // one continuous slide into the copy it lands in, with no portal and no cut. Its own
   // route is what the camera follows too, so the two agree by construction.
   if (adjacent_.on && adjacent_.amount >= 1.0f) {
-    const auto copies = view::fitAdjacent(
-        view::adjacentCopies(*variant_, viewCfg_, view::kAdjacentRings),
-        2 * placements_.size());
+    const auto copies =
+        view::fitAdjacent(view::adjacentCopies(*variant_, viewCfg_, view::kAdjacentRings),
+                          2 * placements_.size());
     if (!copies.empty()) {
       const view::TiledPath tiled =
           view::tiledPath(*variant_, viewCfg_, copies, placements_, path);
@@ -697,8 +698,8 @@ Result<void> Session::playChecked(const Move& m) {
   if (animating) {
     // The piece's orientation, not its colour: a pawn a seam has turned round walks the
     // other colour's forward directions (Piece::flipped), and so does its route.
-    path = view::tracePath(*variant_, game_->position(), mover.type, orientationOf(*variant_, mover),
-                           chosen);
+    path = view::tracePath(*variant_, game_->position(), mover.type,
+                           orientationOf(*variant_, mover), chosen);
   }
   if (auto ok = game_->play(chosen); !ok.has_value()) {
     return fail(ok.error().code, ok.error().message);
@@ -789,7 +790,7 @@ void Session::refreshSnapshot() {
   std::vector<CellId> targets;
   if (selected_ != kInvalidCell && !reviewPly_) {
     for (const Move& m : game_->legalMoves()) {
-      if (m.from == selected_) targets.push_back(m.to);
+      if (m.from == selected_ && tutorAllows(m.from, m.to)) targets.push_back(m.to);
     }
     std::sort(targets.begin(), targets.end());
     targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
@@ -800,6 +801,12 @@ void Session::refreshSnapshot() {
   refreshCopyHighlights();
 }
 
+bool Session::tutorAllows(CellId from, CellId to) const {
+  if (!tutorFocus_ || tutorFocus_->from != from) return true;
+  const auto& t = tutorFocus_->targets;
+  return std::find(t.begin(), t.end(), to) != t.end();
+}
+
 void Session::refreshCopyHighlights() {
   copyHighlights_.clear();
   snapshot_.setPathCells({});
@@ -807,39 +814,40 @@ void Session::refreshCopyHighlights() {
   // Only copies that are actually drawn and arrived carry a mark: a ghost in flight is
   // not a target, the same rule picking uses (M22.5).
   if (!adjacent_.on || adjacent_.amount < 1.0f) return;
-  const auto copies = view::fitAdjacent(
-      view::adjacentCopies(*variant_, viewCfg_, view::kAdjacentRings),
-      2 * placements_.size());
+  const auto copies =
+      view::fitAdjacent(view::adjacentCopies(*variant_, viewCfg_, view::kAdjacentRings),
+                        2 * placements_.size());
   if (copies.empty()) return;
   std::vector<CellId> centralPath;
   for (const Move& m : game_->legalMoves()) {
-    if (m.from != selected_) continue;
+    if (m.from != selected_ || !tutorAllows(m.from, m.to)) continue;
     const Piece mover = game_->position().at(m.from);
     if (mover.empty()) continue;
     // The route is traced against the position before the move, exactly as the animation
     // traces it, so the mark and the flight cannot disagree about which way round a glued
     // board the piece goes.
-    const view::MovePath path = view::tracePath(
-        *variant_, game_->position(), mover.type, orientationOf(*variant_, mover), m);
+    const view::MovePath path = view::tracePath(*variant_, game_->position(), mover.type,
+                                                orientationOf(*variant_, mover), m);
     if (path.unexplained || path.steps.empty()) continue;
     const view::TiledPath tiled =
         view::tiledPath(*variant_, viewCfg_, copies, placements_, path);
     // M26.3 recorded only the final copy/target. M26.7b keeps every step: intermediate
     // cells use the lighter path cue and the target keeps its legal-target/capture cue.
     for (const view::CopyHighlight& cue : tiled.cues) {
-      if (cue.stepU == 0 && cue.stepV == 0 && !cue.target) centralPath.push_back(cue.source);
-      const auto duplicate = std::find_if(copyHighlights_.begin(), copyHighlights_.end(),
-                                          [&](const view::CopyHighlight& old) {
-                                            return old.stepU == cue.stepU &&
-                                                   old.stepV == cue.stepV &&
-                                                   old.source == cue.source &&
-                                                   old.target == cue.target;
-                                          });
+      if (cue.stepU == 0 && cue.stepV == 0 && !cue.target)
+        centralPath.push_back(cue.source);
+      const auto duplicate =
+          std::find_if(copyHighlights_.begin(), copyHighlights_.end(),
+                       [&](const view::CopyHighlight& old) {
+                         return old.stepU == cue.stepU && old.stepV == cue.stepV &&
+                                old.source == cue.source && old.target == cue.target;
+                       });
       if (duplicate == copyHighlights_.end()) copyHighlights_.push_back(cue);
     }
   }
   std::sort(centralPath.begin(), centralPath.end());
-  centralPath.erase(std::unique(centralPath.begin(), centralPath.end()), centralPath.end());
+  centralPath.erase(std::unique(centralPath.begin(), centralPath.end()),
+                    centralPath.end());
   snapshot_.setPathCells(std::move(centralPath));
 }
 
@@ -1066,7 +1074,7 @@ Result<void> Session::apply(const Action& a) {
   }
   // The computer's turn: its pieces are not the player's to move. Undo is still the
   // player's - it takes back to the player's own last turn (below).
-  if (engineToMove() &&
+  if ((engineToMove() || tutorLock_) &&
       (a.kind == ActionKind::ClickCell || a.kind == ActionKind::Confirm)) {
     return {};
   }
@@ -1135,6 +1143,14 @@ Result<void> Session::apply(const Action& a) {
           !piece.empty() && piece.colorOf() == game_->position().sideToMove();
 
       if (selected_ != kInvalidCell) {
+        // The tutor's focused piece moves only to what it lights (M31.2).
+        if (tutorFocus_ && tutorFocus_->from == selected_ &&
+            !tutorAllows(selected_, a.cell)) {
+          selected_ = kInvalidCell;
+          message_ = "deselected";
+          refreshSnapshot();
+          return {};
+        }
         if (const Move* m = findMove(selected_, a.cell); m != nullptr) {
           auto choices = promotionChoicesFor(selected_, a.cell);
           if (choices.size() > 1 && promotionPreference_.empty()) {
@@ -1336,8 +1352,22 @@ Result<void> Session::startFrom(std::string_view fen) {
   return {};
 }
 
+void Session::restartFromVariantStart() {
+  game_ = std::make_unique<Game>(*variant_);
+  ++bootSerial_;
+  positionReplaced("position set");
+}
+
+void Session::setTutorFocus(std::optional<TutorFocus> focus) {
+  tutorFocus_ = std::move(focus);
+  if (tutorFocus_ && tutorFocus_->from != kInvalidCell) selected_ = tutorFocus_->from;
+  refreshSnapshot();
+}
+
 void Session::positionReplaced(const char* message) {
   undoFloor_ = 0;
+  tutorFocus_.reset();
+  tutorLock_ = false;
   ++presentationEpoch_;
   reviewPly_.reset();
   reviewPos_.reset();
@@ -1546,9 +1576,9 @@ Session::Pick Session::pick(float px, float py, float width, float height) const
   if (boardLocked()) return {};
   // The effective camera, as `clickPixel` has always used.
   const auto ray = camera().pickRay(px, py, width, height);
-  // M22.5 the tiled view: the nearest hit over the board and every copy it draws wins, and
-  // a hit on a copy names the central cell it shows. With the switch off, mid-reveal or
-  // with copies ignored this is exactly the single-board test.
+  // M22.5 the tiled view: the nearest hit over the board and every copy it draws wins,
+  // and a hit on a copy names the central cell it shows. With the switch off, mid-reveal
+  // or with copies ignored this is exactly the single-board test.
   if (adjacent_.on && adjacent_.pick && adjacent_.amount >= 1.0f) {
     const auto copies =
         view::fitAdjacent(view::adjacentCopies(*variant_, viewCfg_, view::kAdjacentRings),

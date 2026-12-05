@@ -212,8 +212,8 @@ TEST_CASE("the surface closes the seams the variant declares", "[render]") {
     float fileBound{1.1f};      ///< seam step / widest interior step along the files
     float rankBound{1.1f};      ///< the same along the ranks
   };
-  // M26.7a: Monteiro's Moebius board glues the RANKS with a file flip and leaves the files
-  // as walls; the Klein bottle is that board with the files glued straight as well.
+  // M26.7a: Monteiro's Moebius board glues the RANKS with a file flip and leaves the
+  // files as walls; the Klein bottle is that board with the files glued straight as well.
   const std::vector<Case> cases{{"cylinder", true, false, false, false},
                                 {"torus", true, false, true, false},
                                 {"mobius", false, false, true, true},
@@ -319,11 +319,11 @@ TEST_CASE("the shape stands up in the board's own world", "[render]") {
 
 TEST_CASE("the board slides round its own surface", "[render]") {
   // What the middle button does. Sliding one cell along the glued axis puts a1 exactly
-  // where b1 was - exactly, because the slide is the same sampling one cell further along,
-  // not an interpolation between two placements. Nothing about the board changes: the same
-  // cells are there, each still next to the same neighbours. Monteiro's Moebius board glues
-  // the ranks and leaves the files as walls (M26.7a), so on it the board travels along the
-  // ranks; a slide on a walled axis is inert.
+  // where b1 was - exactly, because the slide is the same sampling one cell further
+  // along, not an interpolation between two placements. Nothing about the board changes:
+  // the same cells are there, each still next to the same neighbours. Monteiro's Moebius
+  // board glues the ranks and leaves the files as walls (M26.7a), so on it the board
+  // travels along the ranks; a slide on a walled axis is inert.
   for (const std::string& name : kShapes) {
     const VariantSpec& v = *new VariantSpec(test::loadVariant(name));
     const int nx = static_cast<int>(v.dims.extent(0));
@@ -500,8 +500,10 @@ TEST_CASE("invert swaps the side a piece stands on, without moving the board",
   const PlaySurface rest = PlaySurface::build(torus, SurfacePose{});
   for (const SurfaceSeat& t : rest.seats()) {
     const Coord co = torus.dims.toCoord(t.cell);
-    const float u = (static_cast<float>(co.c[0]) + 0.5f) / static_cast<float>(torus.dims.extent(0));
-    const float vv = (static_cast<float>(co.c[1]) + 0.5f) / static_cast<float>(torus.dims.extent(1));
+    const float u =
+        (static_cast<float>(co.c[0]) + 0.5f) / static_cast<float>(torus.dims.extent(0));
+    const float vv =
+        (static_cast<float>(co.c[1]) + 0.5f) / static_cast<float>(torus.dims.extent(1));
     const OvVec3 want = derivedSurfaceAt(app::overtureSignature(torus).surface, u, vv);
     // The same point, in the board's world: the shape is the overture's, turned upright.
     CHECK_THAT(dist(t.centre, view::Vec3{want.x, -want.z, want.y}),
@@ -1591,8 +1593,8 @@ TEST_CASE("a traced chase on a glued ring stays clear along the whole move", "[r
     auto session = app::Session::create(test::loadVariant(name));
     REQUIRE(session.has_value());
     app::Session& s = **session;
-    // The published 8x14 array has pawns in front of the bishop: clear the board to the two
-    // kings and the bishop, so the long diagonal slide the test follows is legal.
+    // The published 8x14 array has pawns in front of the bishop: clear the board to the
+    // two kings and the bishop, so the long diagonal slide the test follows is legal.
     REQUIRE(s.loadFen("8/8/8/8/8/4k3/8/8/8/8/8/8/8/2B1K3 w - - 0 1").has_value());
     const CellId from = v.dims.toCell(Coord::of({2, 0}));  // c1
     const CellId to = v.dims.toCell(Coord::of({5, 5}));    // f6
@@ -3154,9 +3156,9 @@ TEST_CASE(
     const auto b = firstSeatAndSpan("cylinder", b0);
     CHECK(gap(a.second, b.second) < 0.25f);
   }
-  // ... and the torus, at its open-tube waypoint, is the cylinder at its own end (the same
-  // 8x14 board: M26.7a made the shipped torus 14 ranks long, so the comparison is against
-  // the fixture cylinder of that size).
+  // ... and the torus, at its open-tube waypoint, is the cylinder at its own end (the
+  // same 8x14 board: M26.7a made the shipped torus 14 ranks long, so the comparison is
+  // against the fixture cylinder of that size).
   {
     const auto cyl = firstSeatAndSpan("cylinder14", tubeEnd);
     const auto tor = firstSeatAndSpan("torus", rolled);

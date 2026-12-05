@@ -307,7 +307,8 @@ Instance projectorBeam(view::Vec3 lens, const HologramPlacement& at,
   const auto base = lens + axis *
                                std::max(0.f, view::length(at.centre - lens) - at.radius) *
                                at.squashZ;
-  return line(lens, base, .10f * kCellsPerMetre, theme.ember, std::min(1.0f, .12f * gain) * at.alpha);
+  return line(lens, base, .10f * kCellsPerMetre, theme.ember,
+              std::min(1.0f, .12f * gain) * at.alpha);
 }
 
 std::optional<Instance> projectorFlare(view::Vec3 lens, view::Vec3 toward,

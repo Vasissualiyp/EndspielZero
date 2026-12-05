@@ -18,7 +18,8 @@ using namespace cb;
 using namespace cb::io;
 
 namespace {
-const std::filesystem::path kPieces = std::filesystem::path(CB_SOURCE_DIR) / "assets/pieces";
+const std::filesystem::path kPieces =
+    std::filesystem::path(CB_SOURCE_DIR) / "assets/pieces";
 const std::set<std::string> kArchetypes = {"dome",  "wedge",    "spire", "tower",
                                            "crown", "monolith", "horn",  "chevron"};
 }  // namespace
@@ -30,11 +31,13 @@ TEST_CASE("the shipped figurines load, one per sculptural archetype",
   std::set<std::string> names;
   for (const Figurine& f : *loaded) names.insert(f.name);
   CHECK(names == kArchetypes);
-  CHECK(std::is_sorted(loaded->begin(), loaded->end(),
-                       [](const Figurine& a, const Figurine& b) { return a.name < b.name; }));
+  CHECK(std::is_sorted(
+      loaded->begin(), loaded->end(),
+      [](const Figurine& a, const Figurine& b) { return a.name < b.name; }));
 }
 
-TEST_CASE("every figurine is smooth, finely swept and validates", "[unit][io][figurines]") {
+TEST_CASE("every figurine is smooth, finely swept and validates",
+          "[unit][io][figurines]") {
   const auto loaded = loadFigurines(kPieces);
   REQUIRE(loaded.has_value());
   for (const Figurine& f : *loaded) {

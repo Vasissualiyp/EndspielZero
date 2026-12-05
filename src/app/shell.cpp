@@ -165,7 +165,10 @@ std::string_view glossaryFor(std::string_view term) {
 void Shell::dismissWelcome() {
   settings_.seenWelcome = true;
   applySettings();  // persist, so the sequence plays once
-  if (screen_ == Screen::Welcome) screen_ = Screen::MainMenu;
+  if (screen_ == Screen::Welcome) {
+    endTutorialRun();
+    screen_ = Screen::MainMenu;
+  }
 }
 
 std::string Shell::surpriseVariant() {
@@ -228,6 +231,14 @@ float Shell::boardPullBack() const noexcept {
 
 void Shell::go(Screen s) {
   if (s == screen_) return;
+  // A lesson ends on every way out of it but the pause overlays, the settings screens and
+  // the quit confirmations (a cancelled quit comes back), the card of the next lesson
+  // (M31.2 review): the hub and Lessons are the exits M30 names.
+  if ((tutorialActive() || tutorSnapshot_) && s != Screen::Game && s != Screen::Paused &&
+      s != Screen::Settings && s != Screen::GameInfo && s != Screen::PieceMoves &&
+      s != Screen::PauseQuitConfirm && s != Screen::QuitConfirm &&
+      !(s == Screen::Welcome && cardLevel_))
+    endTutorialRun();
   // Opening the editor with nothing loaded edits the current variant, or standard as a
   // base. A failure leaves the screen with no document, which the screen reports rather
   // than trapping the player on a menu.
@@ -295,7 +306,13 @@ void Shell::back() {
     case Screen::MainMenu:
       break;
     case Screen::Welcome:
-      // The tutorial is a screen off the menu now, so backing out returns there.
+      // The tutorial is a screen off the menu now, so backing out returns there; a card
+      // abandoned here ends the run, gives the player's settings back and shows the hub.
+      if (cardLevel_) {
+        endTutorialRun();
+        break;
+      }
+      endTutorialRun();
       screen_ = Screen::MainMenu;
       break;
   }
@@ -367,8 +384,15 @@ Result<void> Shell::saveEditor() {
 }
 
 Result<void> Shell::startGame(const std::string& variantName) {
-  if (!loader_) return fail(ErrorCode::Internal, "no variant loader is installed");
-  auto variant = loader_(variantName);
+  // Any ordinary game start leaves a lesson behind, and the lesson's view with it.
+  endTutorialRun();
+  return startGameWith(loader_, variantName);
+}
+
+Result<void> Shell::startGameWith(const VariantLoader& loader,
+                                  const std::string& variantName) {
+  if (!loader) return fail(ErrorCode::Internal, "no variant loader is installed");
+  auto variant = loader(variantName);
   if (!variant.has_value()) {
     message_ = variant.error().format();
     return fail(variant.error().code, variant.error().message);
@@ -395,7 +419,8 @@ Result<void> Shell::startGame(const std::string& variantName) {
   settings_.adjacentFormed = 1.0f;
   settings_.adjacentLeaving = false;
   message_.clear();
-  session_->markInitialFlatView(settings_.flatView);  // INITIAL returns to it (M27 item 1)
+  session_->markInitialFlatView(
+      settings_.flatView);  // INITIAL returns to it (M27 item 1)
   applySettings();
   screen_ = Screen::Game;
   previous_ = Screen::MainMenu;
@@ -454,6 +479,7 @@ Result<void> Shell::loadGame(const std::string& name) {
     message_ = file.error().format();
     return fail(file.error().code, file.error().message);
   }
+  endTutorialRun();
   // The file names its variant; start it first if it is not the one already loaded.
   if (session_ == nullptr || file->variant != currentVariant_) {
     if (auto ok = startGame(file->variant); !ok.has_value()) return ok;
@@ -512,6 +538,220 @@ bool Shell::watching() const noexcept {
   return session_ != nullptr && session_->watching();
 }
 
+// ---- the tutorial (M30 section 2.4-2.6) ---------------------------------------------
+
+void Shell::clearTutorSession() {
+  if (session_ == nullptr) return;
+  session_->setTutorLock(false);
+  session_->setTutorFocus(std::nullopt);
+  session_->setSeamHoverPin(std::nullopt);
+  session_->setUndoFloor(0);
+}
+
+Result<void> Shell::startLevel(std::size_t i) {
+  const auto& levels = tutorial_.levels();
+  if (i >= levels.size()) return fail(ErrorCode::OutOfRange, "there is no such lesson");
+  if (!levels[i].doc)
+    return fail(ErrorCode::ValidationError,
+                levels[i].error.empty() ? "the lesson did not load" : levels[i].error);
+  const io::TutorialLevelDoc doc = *levels[i].doc;  // a copy: nothing below may dangle it
+  if (!loader_) return fail(ErrorCode::Internal, "no variant loader is installed");
+  const bool inPlace = tutorialActive() && session_ != nullptr &&
+                       currentVariant_ == doc.variant &&
+                       (screen_ == Screen::Game || screen_ == Screen::Paused);
+  // Validate before anything is replaced: a lesson that cannot be played leaves the
+  // player where they were (M31.2 review).
+  {
+    const VariantLoader& load = shippedLoader_ ? shippedLoader_ : loader_;
+    if (inPlace) {
+      if (auto ok = validateLevel(doc, session_->variant()); !ok) {
+        message_ = ok.error().message;
+        return ok;
+      }
+    } else {
+      auto v = load(doc.variant);
+      if (!v.has_value()) {
+        message_ = v.error().format();
+        return fail(v.error().code, v.error().message);
+      }
+      if (auto ok = validateLevel(doc, *v); !ok) {
+        message_ = ok.error().message;
+        return ok;
+      }
+    }
+  }
+  const bool tookSnapshot = !tutorSnapshot_;
+  if (!tutorSnapshot_) {
+    const Settings& st = settings_;
+    tutorSnapshot_ = TutorSnapshot{st.flatView,
+                                   st.geometryView,
+                                   st.showAdjacent,
+                                   st.geometryFormed,
+                                   st.geometryGhost,
+                                   st.geometryInvert,
+                                   st.shapePieceCylinders,
+                                   st.followUpright,
+                                   st.vsComputer,
+                                   st.computerPlaysWhite,
+                                   st.computerLevel,
+                                   st.cameraMode};
+  }
+  if (!inPlace) {
+    if (auto ok = startGameWith(shippedLoader_ ? shippedLoader_ : loader_, doc.variant);
+        !ok) {
+      if (tookSnapshot) tutorSnapshot_.reset();
+      return ok;
+    }
+  }
+  Session& s = *session_;
+  clearTutorSession();
+  // The lesson's own view, on top of the player's settings; leaveTutorial puts them back.
+  Settings& st = settings_;
+  st.vsComputer = false;
+  st.flatView = doc.view.flat;
+  st.geometryView = doc.view.shape;
+  st.geometryFormed = doc.view.shape ? 1.0f : 0.0f;
+  st.showAdjacent = doc.view.adjacent;
+  st.adjacentFormed = 1.0f;
+  st.adjacentLeaving = false;
+  st.cameraMode = doc.view.camera;
+  if (doc.start == "variant") {
+    if (inPlace) s.restartFromVariantStart();
+  } else if (auto ok = s.startFrom(doc.start); !ok) {
+    return ok;
+  }
+  for (const std::string& text : doc.prelude) {
+    if (auto ok = s.playMoveText(text); !ok) return ok;
+    while (s.advanceAnimation(1000.0f)) {
+    }
+  }
+  s.setUndoFloor(s.game().plyCount());
+  s.markInitialFlatView(st.flatView);
+  if (doc.view.axes != "initial") {
+    Action axes;
+    axes.kind = ActionKind::SetScreenAxes;
+    axes.text = doc.view.axes;
+    (void)s.apply(axes);
+  }
+  tutorial_.begin(i, s, st);
+  tutorSeenPhase_ = TutorPhase::Playing;
+  tutorEpoch_ = s.presentationEpoch();
+  st.tutorialLast = doc.id;
+  cardLevel_.reset();
+  applySettings();
+  if (screen_ != Screen::Game) go(Screen::Game);
+  return {};
+}
+
+void Shell::nextLevel() {
+  if (!tutorial_.current()) return;
+  const auto& levels = tutorial_.levels();
+  std::size_t j = *tutorial_.current() + 1;
+  while (j < levels.size() && !levels[j].doc) ++j;
+  if (j >= levels.size()) {
+    leaveTutorial();
+    return;
+  }
+  if (levels[j].doc->variant == currentVariant_ && session_ != nullptr) {
+    (void)startLevel(j);
+    return;
+  }
+  tutorial_.end();
+  tutorSeenPhase_ = TutorPhase::Off;
+  clearTutorSession();
+  cardLevel_ = j;
+  go(Screen::Welcome);
+}
+
+void Shell::restartLevel() {
+  if (tutorial_.current()) (void)startLevel(*tutorial_.current());
+}
+
+void Shell::skipLevel() {
+  if (!tutorial_.current()) return;
+  if (const auto* d = tutorial_.doc();
+      d != nullptr && !idListHas(settings_.tutorialDone, d->id))
+    idListAdd(settings_.tutorialSkipped, d->id);
+  applySettings();
+  nextLevel();
+}
+
+void Shell::TutorSnapshot::applyTo(Settings& st) const {
+  st.flatView = flatView;
+  st.geometryView = geometryView;
+  st.geometryFormed = geometryFormed;
+  st.showAdjacent = showAdjacent;
+  st.cameraMode = cameraMode;
+  st.geometryGhost = geometryGhost;
+  st.geometryInvert = geometryInvert;
+  st.shapePieceCylinders = shapePieceCylinders;
+  st.followUpright = followUpright;
+  st.vsComputer = vsComputer;
+  st.computerLevel = computerLevel;
+  st.computerPlaysWhite = computerPlaysWhite;
+}
+
+void Shell::endTutorialRun() {
+  if (!tutorialActive() && !tutorSnapshot_ && !cardLevel_) return;
+  tutorial_.end();
+  tutorSeenPhase_ = TutorPhase::Off;
+  clearTutorSession();
+  cardLevel_.reset();
+  if (tutorSnapshot_) {
+    tutorSnapshot_->applyTo(settings_);
+    tutorSnapshot_.reset();
+    applySettings();
+  }
+}
+
+void Shell::showCard(std::size_t i) {
+  if (i >= tutorial_.levels().size() || !tutorial_.levels()[i].doc) return;
+  endTutorialRun();
+  cardLevel_ = i;
+  if (screen_ != Screen::Welcome) go(Screen::Welcome);
+}
+
+std::optional<std::size_t> Shell::continueLevel() const {
+  const auto& levels = tutorial_.levels();
+  std::size_t from = 0;
+  for (std::size_t i = 0; i < levels.size(); ++i)
+    if (levels[i].doc && levels[i].doc->id == settings_.tutorialLast) from = i + 1;
+  for (std::size_t n = 0; n < levels.size(); ++n) {
+    const std::size_t i = (from + n) % levels.size();
+    if (levels[i].doc && !idListHas(settings_.tutorialDone, levels[i].doc->id)) return i;
+  }
+  return std::nullopt;
+}
+
+void Shell::leaveTutorial() {
+  endTutorialRun();
+  go(Screen::Welcome);
+}
+
+bool Shell::tutorialSuppressesResult() const noexcept {
+  const io::TutorialStep* step = tutorial_.currentStep();
+  return tutorialActive() && step != nullptr && step->goal != io::TutorGoal::Play;
+}
+
+void Shell::advanceTutorial(float dt) {
+  if (session_ == nullptr || screen_ != Screen::Game || !tutorialActive()) return;
+  // The session's own Reset (or any position swap behind the tutor's back) puts the board
+  // somewhere the tutor did not arm: a Reset is a restart of the lesson (M31.2 review).
+  if (session_->presentationEpoch() != tutorEpoch_) {
+    restartLevel();
+    return;
+  }
+  tutorial_.advance(dt, *session_, settings_);
+  const TutorPhase now = tutorial_.phase();
+  if (now == tutorSeenPhase_) return;
+  tutorSeenPhase_ = now;
+  if ((now == TutorPhase::Solved || now == TutorPhase::Complete) &&
+      tutorial_.doc() != nullptr) {
+    idListAdd(settings_.tutorialDone, tutorial_.doc()->id);
+    applySettings();
+  }
+}
+
 void Shell::advanceWatching(float dt) {
   if (session_ == nullptr || !session_->watching()) return;
   if (!session_->advanceWatching(dt)) go(Screen::MainMenu);
@@ -546,15 +786,16 @@ AttractSequence defaultAttractSequence() {
   // Bxa6 bxa6 take a bishop each for a pawn; the black bishop on c8 trades itself and the
   // queens off on g4/d7; the last black bishop goes on e5 to dxe5.
   //
-  // M26.7a: the torus and Klein beats are Monteiro's 8x14 boards. The cylinder's 8x8 game is
-  // carried onto ranks 1-8 of the torus, whose ranks 9-14 are empty, so its rooks and bishops
-  // cross the rank seam within a move; the Klein beat then fields every piece type the
-  // torus beat left, and the 3-D torus gets what stands on the first eight ranks.
+  // M26.7a: the torus and Klein beats are Monteiro's 8x14 boards. The cylinder's 8x8 game
+  // is carried onto ranks 1-8 of the torus, whose ranks 9-14 are empty, so its rooks and
+  // bishops cross the rank seam within a move; the Klein beat then fields every piece
+  // type the torus beat left, and the 3-D torus gets what stands on the first eight
+  // ranks.
   //
   // The shape beats' ten-ply lines were found by a search over the engine's own legal
-  // moves (material-safe at two plies, no shuffling, at least three wrapped steps across a
-  // seam, no capture), so each is quiet, varied and shows the seam. The loop
-  // wraps back to `standard`, because every later beat continues the one before it.
+  // moves (material-safe at two plies, no shuffling, at least three wrapped steps across
+  // a seam, no capture), so each is quiet, varied and shows the seam. The loop wraps back
+  // to `standard`, because every later beat continues the one before it.
   //
   AttractSequence seq;
   seq.push_back(
@@ -1517,7 +1758,11 @@ void Shell::applySettings() {
     // panel is one) would turn the chase back on.
     if (attracting()) applyTrailerCamera();
   }
-  if (auto ok = settings_.save(settingsPath_); !ok.has_value()) {
+  // A lesson's view is never saved (M30 2.4): while a run is active the file keeps the
+  // player's own values, so quitting from a lesson loses nothing.
+  Settings toSave = settings_;
+  if (tutorSnapshot_) tutorSnapshot_->applyTo(toSave);
+  if (auto ok = toSave.save(settingsPath_); !ok.has_value()) {
     message_ = ok.error().message;
   }
 }

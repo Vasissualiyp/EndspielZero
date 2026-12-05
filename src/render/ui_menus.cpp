@@ -34,8 +34,9 @@ bool computerLevelSlider(int& level) {
                                        "5 - Expert"};
   level = std::clamp(level, 1, 5);
   ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14.0f);
-  // The grab is a fifth of the track and sits over the value's words: drawn solid it hides
-  // them ("3 [Normal]" read as "3 ▮al"), so it is faint here in every theme (M27 audit).
+  // The grab is a fifth of the track and sits over the value's words: drawn solid it
+  // hides them ("3 [Normal]" read as "3 ▮al"), so it is faint here in every theme (M27
+  // audit).
   ImVec4 grab = ImGui::GetStyleColorVec4(ImGuiCol_SliderGrab);
   ImVec4 grabActive = ImGui::GetStyleColorVec4(ImGuiCol_SliderGrabActive);
   grab.w *= 0.30f;
@@ -406,18 +407,76 @@ UiRequest Ui::buildWelcome(app::Shell& shell) {
   beginScreenPane(t, scale_, "##welcome", menuMin, menuMax, move.scale, move.alpha,
                   move.trace, menuPanePadding(t, menuMin, menuMax, scale_),
                   rememberPane(), move_ == app::ScreenMove::Station);
+  const auto& levels = shell.tutorial().levels();
+  const std::optional<std::size_t> card = shell.cardLevel();
+  const auto loadable = [&](std::size_t i) { return i < levels.size() && levels[i].doc; };
+  const auto small_ = [&](const char* text, bool dim) {
+    ImGui::PushFont(small);
+    ImGui::PushStyleColor(ImGuiCol_Text, col(dim ? t.boneDim : t.bone));
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+  };
+
+  if (card && loadable(*card)) {
+    // The card (M30 section 2.6): what the next lesson is about, before its board comes
+    // out. The bench projector or the deco shows that lesson's variant overture (see
+    // `build`).
+    const io::TutorialLevelDoc& doc = *levels[*card].doc;
+    eyebrow(
+        ("lesson " + std::to_string(*card + 1) + " of " + std::to_string(levels.size()))
+            .c_str(),
+        t, mono, scale_);
+    screenTitle(doc.title.c_str(), t, display, scale_, 1.9f);
+    ImGui::Dummy(ImVec2(0, px(6)));
+    const auto actions =
+        actionPairLayout("START", "LESSONS", t, px(150), px(130), actionFont());
+    const float actionH = actions.height + px(8);
+    ImGui::BeginChild(
+        "##cardbody",
+        ImVec2(0, std::max(1.0f, ImGui::GetContentRegionAvail().y - actionH -
+                                     ImGui::GetStyle().ItemSpacing.y)),
+        0, ImGuiWindowFlags_NavFlattened);
+    small_(doc.idea.c_str(), false);
+    for (const std::string& term : doc.terms)
+      for (const app::GlossaryEntry& g : app::glossary())
+        if (g.term == term) {
+          ImGui::Dummy(ImVec2(0, px(6)));
+          small_((std::string(g.term) + ": " + std::string(g.definition)).c_str(), true);
+        }
+    ImGui::EndChild();
+    ImGui::Dummy(ImVec2(0, px(8)));
+    const bool enter = paneInteractive() && !ImGui::GetIO().WantTextInput &&
+                       (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                        ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+    if (button("START", t, actions.first.x, true, false, true, actionFont()) || enter)
+      (void)shell.startLevel(*card);  // a failure's words are in shell.message(), below
+    if (!actions.stacked) ImGui::SameLine();
+    if (button("LESSONS", t, actions.second.x, false, false, true, actionFont()))
+      shell.back();
+    if (!shell.message().empty()) {
+      ImGui::PushFont(small);
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.blood));
+      ImGui::TextWrapped("%s", shell.message().c_str());
+      ImGui::PopStyleColor();
+      ImGui::PopFont();
+    }
+    endScreenPane();
+    return request;
+  }
+
   eyebrow("tutorial", t, mono, scale_);
   screenTitle("Start here", t, display, scale_, 2.2f);
   ImGui::Dummy(ImVec2(0, px(6)));
-  ImGui::PushFont(small);
-  ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneDim));
-  ImGui::PushTextWrapPos(0.0f);
-  ImGui::TextWrapped(
+  ImGui::BeginChild("##welcomebody",
+                    ImVec2(0, std::max(1.0f, ImGui::GetContentRegionAvail().y)), 0,
+                    ImGuiWindowFlags_NavFlattened);
+  small_(
       "chess on any board you can describe: cylinders, Moebius bands, "
-      "six-dimensional tori, and time travel.");
-  ImGui::PopTextWrapPos();
-  ImGui::PopStyleColor();
-  ImGui::PopFont();
+      "six-dimensional tori, and time travel.",
+      true);
   ImGui::Dummy(ImVec2(0, px(10)));
 
   const float width = ImGui::GetContentRegionAvail().x;
@@ -429,14 +488,39 @@ UiRequest Ui::buildWelcome(app::Shell& shell) {
   const auto caption = [&](const char* text) {
     ImGui::PushFont(small);
     ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneDim));
-    ImGui::TextUnformatted(text);
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopTextWrapPos();
     ImGui::PopStyleColor();
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(0, px(6)));
   };
 
-  // The curated path: standard first, exotic last. A front door, not a gate.
   int row = 1;
+  // Row 01: the lessons, or where to carry on from (M30 section 2.6).
+  std::size_t loaded = 0;
+  for (std::size_t i = 0; i < levels.size(); ++i) loaded += loadable(i) ? 1u : 0u;
+  if (loaded > 0) {
+    const auto next = shell.continueLevel();
+    const bool progress =
+        !shell.settings().tutorialDone.empty() || !shell.settings().tutorialLast.empty();
+    std::string label = "Play the lessons";
+    // The time is the sum of what the loaded lessons ask for, not a promise about the
+    // course.
+    std::vector<int> seconds;
+    for (std::size_t i = 0; i < levels.size(); ++i)
+      if (loadable(i)) seconds.push_back(levels[i].doc->targetSeconds);
+    std::string note = widgets::lessonsCaption(seconds);
+    if (progress && next) {
+      label = "Continue: lesson " + std::to_string(*next + 1) + " - " +
+              levels[*next].doc->title;
+      note = "Where you left off";
+    }
+    if (menuEntry(label.c_str(), row++, t, actionFont(), width, true, scale_))
+      shell.showCard(next.value_or(0));
+    caption(note.c_str());
+  }
+  // The curated path: standard first, exotic last. A front door, not a gate.
   for (const app::CuratedVariant& c : app::curatedVariants()) {
     if (menuEntry(c.name.c_str(), row++, t, actionFont(), width, true, scale_)) {
       start(c.name);
@@ -457,6 +541,28 @@ UiRequest Ui::buildWelcome(app::Shell& shell) {
     shell.dismissWelcome();
     shell.go(app::Screen::NewGame);
   }
+  // The lessons, one row each, each starting its card.
+  if (loaded > 0 || !levels.empty()) {
+    ImGui::Dummy(ImVec2(0, px(8)));
+    eyebrow("lessons", t, mono, scale_);
+    for (std::size_t i = 0; i < levels.size(); ++i) {
+      if (!levels[i].doc) {
+        caption(
+            ("Lesson " + std::to_string(i + 1) + " could not load: " + levels[i].error)
+                .c_str());
+        continue;
+      }
+      const io::TutorialLevelDoc& d = *levels[i].doc;
+      std::string label = std::to_string(i + 1) + "  " + d.title;
+      if (app::idListHas(shell.settings().tutorialDone, d.id))
+        label += "   done";
+      else if (app::idListHas(shell.settings().tutorialSkipped, d.id))
+        label += "   skipped";
+      if (menuEntry(label.c_str(), row++, t, actionFont(), width, true, scale_))
+        shell.showCard(i);
+    }
+  }
+  ImGui::EndChild();
 
   endScreenPane();
   return request;
@@ -737,39 +843,79 @@ UiRequest Ui::buildPause(app::Shell& shell) {
   ImGui::Dummy(ImVec2(0, px(8)));
 
   const float width = ImGui::GetContentRegionAvail().x;
-  if (menuEntry("Continue", 1, t, actionFont(), width, true, scale_)) shell.resume();
-  // Resigning or agreeing a draw only means anything while the game is unfinished, and
-  // they sit right under Continue because ending the game is the decision a pause is
-  // most often opened for.
-  if (shell.session()->game().result() == GameResult::InProgress) {
-    if (menuEntry("Resign", 2, t, actionFont(), width, true, scale_)) {
-      app::Action a;
-      a.kind = app::ActionKind::Resign;
-      (void)shell.session()->apply(a);
+  const bool inProgress = shell.session()->game().result() == GameResult::InProgress;
+  // The in-game commands - continue, resign, offer a draw - are controls, and controls
+  // are icons (M29): one row of squares above the menu rows, which stay words. Without
+  // the icon set they are the numbered rows they were. Resigning or agreeing a draw only
+  // means anything while the game is unfinished, and they sit right by Continue because
+  // ending the game is the decision a pause is most often opened for.
+  const bool commandIcons = iconFor("play") != nullptr && iconFor("resign") != nullptr &&
+                            iconFor("draw") != nullptr;
+  int row = 1;
+  if (commandIcons) {
+    const float side = std::ceil(controlHeight());
+    if (controlButton("Continue", "play", "Continue", "Esc", false, true, false, true,
+                      side))
       shell.resume();
+    if (inProgress) {
+      ImGui::SameLine();
+      if (controlButton("Resign", "resign", "Resign", nullptr, false, false, false, true,
+                        side)) {
+        app::Action a;
+        a.kind = app::ActionKind::Resign;
+        (void)shell.session()->apply(a);
+        shell.resume();
+      }
+      ImGui::SameLine();
+      if (controlButton("Offer draw", "draw", "Offer a draw", nullptr, false, false,
+                        false, true, side)) {
+        app::Action a;
+        a.kind = app::ActionKind::AgreeDraw;
+        (void)shell.session()->apply(a);
+        shell.resume();
+      }
     }
-    if (menuEntry("Offer draw", 3, t, actionFont(), width, true, scale_)) {
-      app::Action a;
-      a.kind = app::ActionKind::AgreeDraw;
-      (void)shell.session()->apply(a);
+    ImGui::Dummy(ImVec2(0, px(8)));
+  } else {
+    if (menuEntry("Continue", row++, t, actionFont(), width, true, scale_))
       shell.resume();
+    if (inProgress) {
+      if (menuEntry("Resign", row++, t, actionFont(), width, true, scale_)) {
+        app::Action a;
+        a.kind = app::ActionKind::Resign;
+        (void)shell.session()->apply(a);
+        shell.resume();
+      }
+      if (menuEntry("Offer draw", row++, t, actionFont(), width, true, scale_)) {
+        app::Action a;
+        a.kind = app::ActionKind::AgreeDraw;
+        (void)shell.session()->apply(a);
+        shell.resume();
+      }
+    } else {
+      row = 4;  // the numbering the rows had with the commands above them
     }
   }
-  if (menuEntry("Game mode", 4, t, actionFont(), width, true, scale_)) {
+  if (menuEntry("Game mode", row++, t, actionFont(), width, true, scale_)) {
     shell.go(app::Screen::GameInfo);
   }
-  if (menuEntry("Piece moves", 5, t, actionFont(), width, true, scale_)) {
+  if (menuEntry("Piece moves", row++, t, actionFont(), width, true, scale_)) {
     shell.go(app::Screen::PieceMoves);
   }
-  if (menuEntry("Settings", 6, t, actionFont(), width, true, scale_)) {
+  if (menuEntry("Settings", row++, t, actionFont(), width, true, scale_)) {
     shell.go(app::Screen::Settings);
   }
-  if (menuEntry("Main menu", 7, t, actionFont(), width, true, scale_)) {
-    shell.go(app::Screen::MainMenu);
+  // During a lesson this row is the way back to the lessons (M30 section 2.4).
+  if (menuEntry(shell.tutorialActive() ? "Lessons" : "Main menu", row++, t, actionFont(),
+                width, true, scale_)) {
+    if (shell.tutorialActive())
+      shell.leaveTutorial();
+    else
+      shell.go(app::Screen::MainMenu);
   }
   // A pause-specific confirmation, so quitting from the game keeps the pause section's
   // own look and step rather than jumping to the main menu's prompt.
-  if (menuEntry("Quit", 8, t, actionFont(), width, true, scale_)) {
+  if (menuEntry("Quit", row++, t, actionFont(), width, true, scale_)) {
     shell.go(app::Screen::PauseQuitConfirm);
   }
 
@@ -1234,6 +1380,8 @@ UiRequest Ui::buildSettings(app::Shell& shell) {
   auto* small = static_cast<ImFont*>(fontSmall_);
   auto* mono = static_cast<ImFont*>(fontMono_);
   app::Settings& s = shell.settings();
+  // A lesson owns these views while it runs (M31.2 review): the rows are greyed out.
+  const bool lessonLock = shell.tutorialActive();
   const app::Settings before = s;
 
   // From the main menu, Settings is a shell screen with the field and a deco; opened over
@@ -1289,7 +1437,9 @@ UiRequest Ui::buildSettings(app::Shell& shell) {
   // an uncapped loop would spin a core on a static screen.
   ImGui::SliderInt("Frame cap", &s.frameCap, 0, 240,
                    s.frameCap == 0 ? "uncapped" : "%d fps");
+  ImGui::BeginDisabled(lessonLock);
   ImGui::Checkbox("Flat 2D view", &s.flatView);
+  ImGui::EndDisabled();
   ImGui::PushFont(small);
   ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneDim));
   ImGui::TextUnformatted("look straight down, pieces as tokens: cheaper to draw");
@@ -1340,7 +1490,9 @@ UiRequest Ui::buildSettings(app::Shell& shell) {
   ImGui::Checkbox("Show coordinates", &s.showCoordinates);
   // The tiled view (M22.3): the neighbours of a glued board, one ring (M26.1). Ignored on
   // the shape, and on boards with nothing glued to draw.
+  ImGui::BeginDisabled(lessonLock);
   ImGui::Checkbox("Show the adjacent boards (glued boards)", &s.showAdjacent);
+  ImGui::EndDisabled();
   // M22.5: only offered while the tiled view is on, so Settings with it off is as it was.
   if (s.showAdjacent)
     ImGui::Checkbox("Click and hover through the adjacent boards", &s.adjacentPick);
@@ -1386,7 +1538,10 @@ UiRequest Ui::buildSettings(app::Shell& shell) {
     const std::string shown = s.cameraMode == "piece"   ? "follow the piece"
                               : s.cameraMode == "route" ? "follow the route"
                                                         : "off";
-    if (cycleButton("Move camera", shown, t, scale_, px(230))) {
+    ImGui::BeginDisabled(lessonLock);
+    const bool cycled = cycleButton("Move camera", shown, t, scale_, px(230));
+    ImGui::EndDisabled();
+    if (cycled) {
       s.cameraMode = s.cameraMode == "off"     ? "piece"
                      : s.cameraMode == "piece" ? "route"
                                                : "off";
@@ -1449,18 +1604,22 @@ UiRequest Ui::buildSettings(app::Shell& shell) {
   heading("GAMEPLAY", t, small);
   ImGui::Checkbox("Confirm before moving", &s.confirmMoves);
   ImGui::Checkbox("Two players, one keyboard", &s.hotSeat);
+  ImGui::BeginDisabled(lessonLock);
   ImGui::Checkbox("Play against the computer", &s.vsComputer);
   if (s.vsComputer) {
     ImGui::SameLine();
     ImGui::Checkbox("it plays White", &s.computerPlaysWhite);
   }
+  ImGui::EndDisabled();
   ImGui::PushFont(small);
   ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneDim));
   ImGui::TextUnformatted(
       "p1 types qwertasdfgzxcvb, p2 the other half; a square is one key per axis");
   ImGui::PopStyleColor();
   ImGui::PopFont();
+  ImGui::BeginDisabled(lessonLock);
   computerLevelSlider(s.computerLevel);
+  ImGui::EndDisabled();
   {
     // The promotion list belongs to the variant, so the choices are read from it rather
     // than hardcoded; with no game loaded there is nothing to promote to yet. A press

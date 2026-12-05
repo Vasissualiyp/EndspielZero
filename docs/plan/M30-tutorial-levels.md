@@ -201,7 +201,8 @@ second thirty. The short route a curated "Start here" row takes (section 2.8) re
 game on the chosen board in **two to three minutes**.
 
 For a player who does not know how the pieces move: the Lesson 1 card and the coach carry the
-link **"New to chess? How the pieces move"**, which opens the existing `Piece moves` screen
+link **"New to chess? How the pieces move"** (decided in M31.3: on the coach only, not on the
+card - the screen draws the *loaded* game's pieces and a card has no game yet), which opens the existing `Piece moves` screen
 (`Screen::PieceMoves`, the pause menu's row 5) over the lesson's board; Back returns to the
 lesson. That screen already draws every piece's moves for the loaded variant: it is the
 one-screen refresher, and nothing new is drawn for it.
@@ -947,3 +948,153 @@ variants); the "press predicate already holds" check in `validateLevel` reads th
 the lesson's `variant` equals the spec and that a `piece` names a piece of the variant;
 royal/check checks are skipped on temporal variants (their positions are multi-board).
 No sheets (headless).
+
+**M31.2 built 2026-12-04 (Claude Sonnet 5.5, finished by a second session).** The tutor runtime
+and the shell flow, headless. `app::Tutorial` (`src/app/tutorial.{hpp,cpp}`: phases, the hint
+ladder on 10/20/30 s and on request, the 4 s tutor-undo, `press` steps by predicate, `play`
+lessons), the Shell API (`startLevel`, `nextLevel`, `restartLevel`, `skipLevel`,
+`leaveTutorial`, `cardLevel`, `tutorialSuppressesResult`, `advanceTutorial`) with the settings
+snapshot/restore, `Session::setTutorFocus`/`setTutorLock` (the copy-highlight filter included)
+and `restartFromVariantStart`, `Settings::tutorialDone/Skipped/Last` (`tutorial_done`,
+`tutorial_skipped`, `tutorial_last`), `classifyMove(Game|Paused, Welcome) == GameToMenu`, the
+console `tutorial` commands with `help()` and `docs/debug-console.md`, and `main.cpp` loading
+`assets/tutorial/levels` into the shell. Tests: `tests/unit/app/test_tutor.cpp` (14 cases,
+`[app][tutorial]`: lessons 1-2 solved by clicks and persisted, wrong/UNDO/rung, the 4 s
+tutor-undo, rung-3 focus and the deselecting click, restart, hint clock and request, settings
+restored, skip, next, the card for a variant change, the enumerated no-dead-end walk, press
+steps, the console, the session seams) and the pinned transitions in `test_screen_transition.cpp`.
+Deviations: `restartFromVariantStart` is an added Session member for `start = "variant"`
+lessons restarting in place; lesson 12 does not exist yet, so `tutorialSuppressesResult()` being
+false for a `play` lesson is covered by the code path, not by a loaded file (M31.6). No sheets
+(headless).
+
+**M31.2 review fixes 2026-12-04 (round 1, Claude Sonnet 5.5).** All six points were right and
+are fixed. (1) `main.cpp` calls `shell->advanceTutorial(dt)` each frame beside `advanceEngine`,
+not while attracting. (2) New `Shell::endTutorialRun()` (tutor end, session clean-up, settings
+snapshot restored; no screen change) runs from `startGame`, `loadGame`, `requestQuit`,
+`dismissWelcome`, a card abandoned with `back()`, and from `go()` for every target but the
+pause/settings overlays and the next lesson's card; `leaveTutorial` is that plus `go(Welcome)`.
+(3) `applySettings` saves a copy with the snapshot's fields put back while a run is active, so
+the lesson's view never reaches the file (quit, card and variant-change paths included).
+(4) Tests added: the copy-highlight filter under a focus, a `play` lesson (opponent, completion
+after its plies, progress, result not suppressed), a move during a press step is `Wrong`.
+(5) `advanceTutorial` restarts the lesson when the session's `presentationEpoch` is not the one
+the tutor settled at (a session Reset). (6) `startLevel` validates against the loaded variant
+before replacing the session and takes the snapshot only on success. Also the unused `fen`
+nit. Tests: `[tutorial]` 30 cases / 457 assertions (was 14 cases); `[render],[app],[view]`
+and `ctest -L gui` pass; precommit OK. Deviation: none. No sheets (headless).
+
+**M31.2 review fixes 2026-12-04 (round 2, Claude Sonnet 5.5).** (1) Right: `go()` now also
+exempts `PauseQuitConfirm` and `QuitConfirm`, so a cancelled quit (BACK) returns to the paused
+lesson with the tutor, the lock and the lesson's opponent setting intact; the quit itself still
+ends the run through `requestQuit`. Test: pause, Quit, BACK in `[tutorial]` (31 sections incl.
+engine side and phase). (2) Taken the second option the review offers: settings changed on the
+Settings screen during a lesson are reverted when the run ends (the file keeps the player's
+values), because the live values cannot tell the player's edit from the lesson's own override;
+M31.3 should grey those rows out while a lesson runs. Nits: commit subject follows the
+requested "review fixes for M26 section 31.2" wording; the tutor clock gaining the boot length
+is left as harmless. Deviation: none. No sheets (headless).
+
+**M31.3 built 2026-12-04 (Claude Sonnet 5.5).** The coach, the hints, the hub and the card on
+screen. `Ui::buildGameHud` draws the coach `##tutor` (eyebrow "LESSON n OF N - VARIANT", title,
+step text, the gloss of the lesson's new terms on step 0, the hint line from rung 1, the "New to
+chess? How the pieces move" link on lesson 1, HINT/SKIP; after the goal the success card with
+NEXT/REPLAY, or LIBRARY/LESSONS on `Complete`; keys H, N, Enter), placed by the pure
+`render::coachRect` (`hud_layout.*`) and fed into the stage, so the board is never framed under
+it. Every `dockButton` records its rect in `Ui::dockRects_` (`Ui::dockRect(name)`); the focus
+ring (a shape, pulsing only when not calm) goes round UNDO after a wrong move and round the
+step's control at rung 2 (`Ui::tutorRing()`). RESET is `Shell::restartLevel` in a lesson, the
+dock's ply-0 hint line is silent, the pause menu's "Main menu" row reads "Lessons"
+(`leaveTutorial`), and the result panel is not built for puzzle lessons (it already was not
+reachable: `Shell::tutorialSuppressesResult` gates it). The Welcome screen is the hub: row 01 is
+"Play the lessons" / "Continue: lesson n - title" (`Shell::continueLevel`), the five curated rows
+and SURPRISE ME are unchanged, a "lessons" section lists every lesson with its done/skipped mark
+(a lesson that did not load is listed with its error); rows open the lesson's card
+(`Shell::showCard`), the card shows the idea, the glossary lines and START / LESSONS, with the
+lesson variant's overture on the bench (lab) or deco. Esc on a card returns to the hub (the M31.2
+test that expected the main menu was changed). GUI flags `--tutorial`, `--tutorial-step`,
+`--tutorial-hint`, `--tutorial-wrong`, `--tutorial-solved`, `--tutorial-card` and `--coach 0|1`
+run the console's `tutorial` commands (new `tutorial card <n|id>` and `tutorial press`);
+`assets/tutorial` is installed and `tools/package.sh` fails without it; the Settings screen greys
+out the lesson-owned rows (flat 2D, ADJ, move camera, play against the computer) while a lesson
+runs (the M31.2 round 2 follow-up). Captures now delete their scratch settings file first, so a
+lesson solved by one capture never shows as progress in the next. AGENTS.md's tutorial row and
+`docs/debug-console.md` name all of it. Tests: `coachRect` (`[hud-layout][tutorial]`, 3
+viewports x 3 scales, the docked fallback); the real-UI `[render][gpu][tutorial]` case (both
+themes, scales 1 and 3 at 1920x1080: `##tutor` inside the screen and clear of the variant, status,
+dock, ledger and tray panels, the ring on UNDO in `Wrong` and gone after the tutor-undo, no
+`##result` after the lesson 2 mate, the hub's first row clickable and the card built);
+`[app][tutorial]` hub/card/continue; `gui-tutorial` (`tests/check_tutorial.cmake`): nine
+captures each taken twice (byte-identical, exit 0), rung 3 differs from rung 0 inside the d4
+cell and not at all far from the board, `--coach 0` differs from the default only inside the
+top-centre band (with `--hud-framing 0`), UNDO's band changes after a wrong move, `--lab 0`
+equals the default. Sheets in `out/m31/3/`. Deviations: (1) the coach's fallback when the gap
+between the variant and status panels is under `px(320)` docks under the status panel as the
+spec says, and the move ledger then starts below it (the ledger shares that column); (2) the
+card has no "How the pieces move" link (Back from the pieces screen goes to the pause menu, which
+a card has no game for), only lesson 1's coach carries it; (3) the hub's "Play the lessons"
+caption counts the lessons that loaded ("Two short lessons ..." until the course is complete,
+"Twelve" at twelve) rather than hard-coding twelve; (4) the new setting `tutorial_coach`
+(`--coach`) exists so a capture can prove the coach is the only thing a lesson draws; (5) the
+lesson-2-solved `Wrong`/`Solved` phase buttons use the words HINT/SKIP/NEXT/REPLAY, not M29
+icons (M29 is on another branch).
+
+
+**M31.3 review fixes 2026-12-05 (round 1, Claude Sonnet 5.5).** All six points were right. (1)
+The result panel's condition now has `&& !shell.tutorialSuppressesResult()` (the built-entry
+claim that it "already was not reachable" was false). The render test now feeds
+`setResultAge(1000)` and `showResult()` after the lesson 2 mate and expects no `##result`, then
+ends the tutor and expects the panel; `gui-tutorial` compares `--tutorial 2 --tutorial-solved
+--result --end-t 9` with the same capture without `--result` (equal in the panel's region).
+(2) At 3x on 1080p the docked coach covered the board. The board is framed on the screen's
+*centre* (`applyStage` takes the symmetric half-extents), so a stage beside or under a 960 px
+coach collapses; the fix is a narrower docked column: `coachRect`'s floor is
+`min(320*scale, a quarter of the viewport)` (480 px at 1080p 3x), the docked coach is a
+fixed-size panel, the stage keeps the edge (right or top) that leaves the larger *centred* area,
+the coach is clamped above the dock and its text scrolls in a child when it does not fit, and the
+button pairs shrink to the panel's width. Tests: `coachRect` at 1080p 3x; the real-UI case checks
+the coach is clear of the dock and of `request.stageRect` at scales 1 and 3 with the hint line
+on; `gui-tutorial` checks the 3x rung-3 target is lit left of the coach. (3) The instruction is in
+the body font (gloss and hint stay captions); heights re-measured with the same fonts. (4) Sheets
+regenerated from the final build in `out/m31/3r1/` (lesson 1 at rungs 0/1/3, wrong with a legible
+UNDO ring crop, solved, lesson 2 with `--result`, 3x, hub and card at 1x and 3x, manifold, lab).
+(5) A card now keeps its own subject (`Ui::cardVariant_`, `overtureSubject`), so the library's
+`pickedVariant_` is untouched; render test: pick torus, show a card, still torus. (6) The hub
+caption's time is the sum of the loaded lessons' `target_seconds` ("Two short lessons, about a
+minute"); `setupTutorialCapture` checks `tutorialActive()` / `cardLevel()` after the command
+instead of matching output text; the missing card link is a decision, recorded in section 1 (the
+pieces screen draws the *loaded* game's pieces and a card has no game); the ring is full alpha
+and 3 px (the pulse moves its size, not its opacity). Noted, not fixed (outside the review): at
+3x the card's title runs past its panel edge. Deviation: the first fix attempt (stage as a
+Right/Top panel under the 960 px coach) was tried and removed because of the centred framing
+above. Tests: `[render],[app],[view]` 947 cases / 21,715,551 assertions pass; `[render]` 451
+cases; `gui-tutorial` passes (now 13 captures, taken twice); precommit OK; `ctest -L gui` 75/75.
+
+**M31.3 review fixes 2026-12-05 (round 2, Claude Sonnet 5.5).** All four points were right.
+(1) At 3x the docked coach scrolled its words away. The column cannot be wider (the board is
+framed on the screen's centre, and 0.3 of the screen is the most it leaves), so the coach now
+fits its content: the eyebrow is "LESSON n OF N" only when docked (the variant is on the
+variant panel), the hint takes the gloss's place while it is lit, the "New to chess?" link is
+measured wrapped (it was measured as one line and so ran into the buttons), `coachRect`'s
+docked floor is `min(320*scale, 0.3 * the screen)`, and the type steps down in 5% steps to
+60% until the text fits; the scroll child stays only as the last resort. Test: the real-UI
+`[tutorial]` case asserts the `##tutortext` child has no scroll range (or does not exist) for
+lesson 1 at rungs 0-3, lesson 1 `Wrong` and `Solved`, lesson 2 `Solved`, at scales 1 and 3 in
+both themes (it failed with ranges of 49..193 px before the fix). (2) The ledger is
+no longer squeezed between the coach and the dock: beside a docked coach it moves to the left
+column under the variant panel (five rows tall), the captured trays go below it, and the stage
+takes its left edge; test: after the lesson 1 move at scale 3 the ledger's row child is at
+least one row high (it was 4 px). (3) `screenTitle` steps a title down to fit its pane
+(`widgets::fitTitleSize`, never below half), so "PICK UP, PUT DOWN" stays inside the card at
+3x; unit test of `fitTitleSize`. The review's "every card window's content width is no more
+than its size" check was tried as a vertex scan of the pane's draw list and dropped: the
+pane's own frame draws past its edge at 1x as well, so it could not tell the title from the
+frame; the sheet `card3x` and the pure-function test stand in. (4) The lab sheets are retaken
+settled (`--deploy-t 30`, `l1_lab`, `card_lab`) in `out/m31/3r2/`, `out/m31/3/` carries a
+STALE.txt, and rung 2 is on the sheet (`l1_3x_r2`; on lesson 1 it draws nothing extra: no
+seam, no control, as the review allowed). The hub caption is now the pure
+`widgets::lessonsCaption(seconds)` with a unit test (30+30 s -> "Two short lessons, about a
+minute"); the capture flags' non-zero exit is covered by `gui-tutorial-bad-lesson` and
+`gui-tutorial-bad-card` (`WILL_FAIL`, `--tutorial 99`, `--tutorial-card 99`). Deviation: the
+hint replaces the gloss on step 0 when docked (the gloss is on the card and shows again at
+rung 0). Gates: see the commit message.

@@ -60,45 +60,65 @@ TEST_CASE("a lesson file is refused with the field named", "[unit][io][tutorial]
   SECTION("missing key") {
     refuses(replaceOnce(kHead, "title = \"The edge is a door\"\n", "") + kStep, "title");
   }
-  SECTION("bad schema") { refuses(replaceOnce(kHead, "schema = 1", "schema = 2") + kStep, "schema"); }
-  SECTION("id and file name disagree") { refuses(kHead + kStep, "id", "03-window"); }
-  SECTION("unknown key") { refuses(kHead + "colour = 3\n" + kStep, "colour"); }
-  SECTION("no steps") { refuses(kHead, "step"); }
+  SECTION("bad schema") {
+    refuses(replaceOnce(kHead, "schema = 1", "schema = 2") + kStep, "schema");
+  }
+  SECTION("id and file name disagree") {
+    refuses(kHead + kStep, "id", "03-window");
+  }
+  SECTION("unknown key") {
+    refuses(kHead + "colour = 3\n" + kStep, "colour");
+  }
+  SECTION("no steps") {
+    refuses(kHead, "step");
+  }
   SECTION("five steps") {
     std::string s = kHead;
-    for (int i = 0; i < 4; ++i) s += "\n[[step]]\ntext = \"Press it.\"\ngoal = \"press\"\ncontrol = \"ADJ\"\n";
+    for (int i = 0; i < 4; ++i)
+      s += "\n[[step]]\ntext = \"Press it.\"\ngoal = \"press\"\ncontrol = \"ADJ\"\n";
     s += kStep;
     refuses(s, "step");
   }
-  SECTION("two move steps") { refuses(kHead + kStep + kStep, "step"); }
+  SECTION("two move steps") {
+    refuses(kHead + kStep + kStep, "step");
+  }
   SECTION("move step not last") {
-    refuses(kHead + kStep + "\n[[step]]\ntext = \"Press it.\"\ngoal = \"press\"\ncontrol = \"ADJ\"\n",
+    refuses(kHead + kStep +
+                "\n[[step]]\ntext = \"Press it.\"\ngoal = \"press\"\ncontrol = \"ADJ\"\n",
             "step");
   }
   SECTION("play with another step") {
-    refuses(kHead + "\n[[step]]\ntext = \"Press it.\"\ngoal = \"press\"\ncontrol = \"ADJ\"\n"
-                    "\n[[step]]\ntext = \"Play.\"\ngoal = \"play\"\nplies = 16\nopponent = \"engine:1\"\n",
+    refuses(kHead +
+                "\n[[step]]\ntext = \"Press it.\"\ngoal = \"press\"\ncontrol = \"ADJ\"\n"
+                "\n[[step]]\ntext = \"Play.\"\ngoal = \"play\"\nplies = 16\nopponent = "
+                "\"engine:1\"\n",
             "play");
   }
   SECTION("three sentences") {
     refuses(kHead + replaceOnce(kStep, "Take the knight.", "One. Two. Three."), "text");
   }
   SECTION("161 characters") {
-    refuses(kHead + replaceOnce(kStep, "Take the knight.", std::string(161, 'a')), "text");
-    CHECK(parse(kHead + replaceOnce(kStep, "Take the knight.", std::string(160, 'a'))).has_value());
+    refuses(kHead + replaceOnce(kStep, "Take the knight.", std::string(161, 'a')),
+            "text");
+    CHECK(parse(kHead + replaceOnce(kStep, "Take the knight.", std::string(160, 'a')))
+              .has_value());
   }
   SECTION("decreasing hint_after") {
-    refuses(replaceOnce(kHead, "target_seconds = 35", "target_seconds = 35\nhint_after = [10, 30, 20]") + kStep,
+    refuses(replaceOnce(kHead, "target_seconds = 35",
+                        "target_seconds = 35\nhint_after = [10, 30, 20]") +
+                kStep,
             "hint_after");
   }
   SECTION("goal needs its data") {
     refuses(kHead + "\n[[step]]\ntext = \"Go.\"\ngoal = \"reach\"\n", "cell");
     refuses(kHead + "\n[[step]]\ntext = \"Go.\"\ngoal = \"move\"\n", "moves");
-    refuses(kHead + "\n[[step]]\ntext = \"Go.\"\ngoal = \"press\"\ncontrol = \"FLY\"\n", "control");
+    refuses(kHead + "\n[[step]]\ntext = \"Go.\"\ngoal = \"press\"\ncontrol = \"FLY\"\n",
+            "control");
     refuses(kHead + "\n[[step]]\ntext = \"Go.\"\ngoal = \"nonsense\"\n", "goal");
   }
   SECTION("target_seconds out of range") {
-    refuses(replaceOnce(kHead, "target_seconds = 35", "target_seconds = 5") + kStep, "target_seconds");
+    refuses(replaceOnce(kHead, "target_seconds = 35", "target_seconds = 5") + kStep,
+            "target_seconds");
   }
 }
 
@@ -114,12 +134,17 @@ TEST_CASE("the shipped lessons parse and load in order", "[unit][io][tutorial]")
   CHECK(all[1].doc->id == "mate");
 }
 
-TEST_CASE("a broken lesson file stays in the list with its error", "[unit][io][tutorial]") {
+TEST_CASE("a broken lesson file stays in the list with its error",
+          "[unit][io][tutorial]") {
   const auto dir = std::filesystem::temp_directory_path() / "cb_tutorial_doc_test";
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
-  { std::ofstream(dir / "01-door.toml") << kHead << kStep; }
-  { std::ofstream(dir / "02-broken.toml") << "schema = 1\n"; }
+  {
+    std::ofstream(dir / "01-door.toml") << kHead << kStep;
+  }
+  {
+    std::ofstream(dir / "02-broken.toml") << "schema = 1\n";
+  }
   const auto all = io::loadTutorialLevels(dir);
   REQUIRE(all.size() == 2);
   CHECK(all[0].doc.has_value());

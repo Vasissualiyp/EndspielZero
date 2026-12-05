@@ -189,8 +189,10 @@ inline constexpr int kLodWorthSegments = 24;
 /// The profile's name as the console and `--lod` spell it (`software`, `gpu`, `full`),
 /// and back; `auto` and anything else is no profile (the device decides).
 [[nodiscard]] std::string_view lodProfileName(LodProfile profile) noexcept;
-[[nodiscard]] std::optional<LodProfile> lodProfileFromName(std::string_view name) noexcept;
-/// The model reduced for `lod` (0 is a copy). Pure; the generator's data stays what it is.
+[[nodiscard]] std::optional<LodProfile> lodProfileFromName(
+    std::string_view name) noexcept;
+/// The model reduced for `lod` (0 is a copy). Pure; the generator's data stays what it
+/// is.
 [[nodiscard]] assets::PieceModel lodModel(const assets::PieceModel& model, int lod);
 /// Does a body get reduced levels at all? A smooth (M28-format) body, or one swept at
 /// `kLodWorthSegments` or more, is thousands of triangles and pays for them. An

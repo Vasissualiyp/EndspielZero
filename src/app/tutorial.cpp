@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/tutorial.hpp"
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 #include "app/session.hpp"
 #include "app/settings.hpp"
@@ -82,8 +83,8 @@ std::vector<Move> goalMoves(const Game& game, const io::TutorialStep& step) {
 Result<void> validateLevel(const io::TutorialLevelDoc& doc, const VariantSpec& v) {
   const std::string who = doc.id;
   if (doc.variant != v.name)
-    return bad(who + " variant", "the lesson is for variant '" + doc.variant +
-                                     "', not '" + v.name + "'");
+    return bad(who + " variant",
+               "the lesson is for variant '" + doc.variant + "', not '" + v.name + "'");
   Game g(v);
   if (doc.start != "variant") {
     auto p = fromFen(v, doc.start);
@@ -103,8 +104,8 @@ Result<void> validateLevel(const io::TutorialLevelDoc& doc, const VariantSpec& v
     if (royals) {
       for (Color c : {Color::White, Color::Black})
         if (g.position().findRoyal(c) == kInvalidCell)
-          return bad(who + " start", std::string(c == Color::White ? "White" : "Black") +
-                                         " has no king");
+          return bad(who + " start",
+                     std::string(c == Color::White ? "White" : "Black") + " has no king");
       const Color waiting =
           g.position().sideToMove() == Color::White ? Color::Black : Color::White;
       if (g.moveGen().inCheck(g.position(), waiting))
@@ -125,9 +126,9 @@ Result<void> validateLevel(const io::TutorialLevelDoc& doc, const VariantSpec& v
       return bad(at + " piece", "'" + s.piece + "' is not a piece of this variant");
     if (!s.seam.empty()) {
       const int axis = v.dims.axisIndex(s.seam);
-      const bool glued = axis >= 0 &&
-          v.geom.boundaryKind(static_cast<std::uint8_t>(axis), Side::Max) ==
-              BoundaryKind::Periodic;
+      const bool glued =
+          axis >= 0 && v.geom.boundaryKind(static_cast<std::uint8_t>(axis), Side::Max) ==
+                           BoundaryKind::Periodic;
       if (!glued) return bad(at + " seam", "axis '" + s.seam + "' has no seam to light");
     }
     if (s.goal == io::TutorGoal::TimeTravel && !g.isTemporal())
@@ -135,7 +136,8 @@ Result<void> validateLevel(const io::TutorialLevelDoc& doc, const VariantSpec& v
     if (s.goal == io::TutorGoal::Move) {
       for (const std::string& text : s.moves)
         if (findMove(g, text) == nullptr)
-          return bad(at + " moves", "'" + text + "' is not legal in the lesson's position");
+          return bad(at + " moves",
+                     "'" + text + "' is not legal in the lesson's position");
     }
     if (io::isMoveGoal(s.goal) && goalMoves(g, s).empty())
       return bad(at + " goal", "no legal move satisfies the goal");
@@ -152,13 +154,15 @@ Result<void> validateLevel(const io::TutorialLevelDoc& doc, const VariantSpec& v
                              (s.control == "2D" && view.flat) ||
                              (s.control == "3D" && !view.flat);
         if (already)
-          return bad(at + " control", s.control + " already holds in the lesson's starting view");
+          return bad(at + " control",
+                     s.control + " already holds in the lesson's starting view");
       }
     }
   }
   return {};
 }
-bool pressSatisfied(std::string_view control, const Session& session, const Settings& st) {
+bool pressSatisfied(std::string_view control, const Session& session,
+                    const Settings& st) {
   if (control == "ADJ") return st.showAdjacent;
   if (control == "SHAPE") return st.geometryView;
   if (control == "CAMERA") return st.cameraMode != "off";
@@ -168,4 +172,185 @@ bool pressSatisfied(std::string_view control, const Session& session, const Sett
   if (control == "3D") return !session.flatView();
   return false;
 }
+
+bool idListHas(std::string_view list, std::string_view id) {
+  std::size_t at = 0;
+  while (at <= list.size()) {
+    std::size_t end = list.find(',', at);
+    if (end == std::string_view::npos) end = list.size();
+    if (list.substr(at, end - at) == id) return true;
+    at = end + 1;
+  }
+  return false;
+}
+
+void idListAdd(std::string& list, std::string_view id) {
+  if (id.empty() || idListHas(list, id)) return;
+  if (!list.empty()) list += ',';
+  list += id;
+}
+
+const io::TutorialLevelDoc* Tutorial::doc() const noexcept {
+  if (!current_ || *current_ >= levels_.size()) return nullptr;
+  return levels_[*current_].doc ? &*levels_[*current_].doc : nullptr;
+}
+
+const io::TutorialStep* Tutorial::currentStep() const noexcept {
+  const auto* d = doc();
+  return d != nullptr && step_ < d->steps.size() ? &d->steps[step_] : nullptr;
+}
+
+void Tutorial::arm(const Session& s) {
+  armed_ = s.game().position();
+  armedPly_ = s.game().plyCount();
+}
+
+void Tutorial::clearHelp(Session& s) {
+  s.setSeamHoverPin(std::nullopt);
+  s.setTutorFocus(std::nullopt);
+}
+
+void Tutorial::applyHelp(Session& s) {
+  const io::TutorialStep* st = currentStep();
+  if (st == nullptr || phase_ != TutorPhase::Playing) {
+    clearHelp(s);
+    return;
+  }
+  std::optional<std::uint8_t> pin;
+  if (rung_ >= 2 && !st->seam.empty()) {
+    const int axis = s.variant().dims.axisIndex(st->seam);
+    if (axis >= 0) pin = static_cast<std::uint8_t>(axis);
+  }
+  s.setSeamHoverPin(pin);
+  std::optional<TutorFocus> focus;
+  if (rung_ >= 3 && io::isMoveGoal(st->goal)) {
+    const std::vector<Move> goal = goalMoves(s.game(), *st);
+    if (!goal.empty()) {
+      TutorFocus f;
+      f.from = goal.front().from;
+      for (const Move& m : goal)
+        if (m.from == f.from) f.targets.push_back(m.to);
+      focus = std::move(f);
+    }
+  }
+  s.setTutorFocus(std::move(focus));
+}
+
+void Tutorial::begin(std::size_t level, Session& s, Settings& st) {
+  current_ = level;
+  step_ = 0;
+  phase_ = TutorPhase::Playing;
+  rung_ = 0;
+  failures_ = 0;
+  clock_ = 0.0f;
+  wrongClock_ = 0.0f;
+  s.setTutorLock(false);
+  arm(s);
+  const io::TutorialStep* step = currentStep();
+  if (step != nullptr && step->goal == io::TutorGoal::Play) {
+    st.vsComputer = true;
+    st.computerPlaysWhite = false;
+    const std::size_t colon = step->opponent.find(':');
+    int level1 = 1;
+    if (colon != std::string::npos)
+      level1 = std::atoi(step->opponent.c_str() + colon + 1);
+    st.computerLevel = level1 < 1 ? 1 : (level1 > 5 ? 5 : level1);
+  }
+  applyHelp(s);
+}
+
+void Tutorial::nextStep(Session& s) {
+  const io::TutorialLevelDoc* d = doc();
+  clock_ = 0.0f;
+  rung_ = 0;
+  if (d == nullptr || step_ + 1 >= d->steps.size()) {
+    phase_ = TutorPhase::Solved;
+    s.setTutorLock(true);
+    clearHelp(s);
+    return;
+  }
+  ++step_;
+  arm(s);
+  applyHelp(s);
+}
+
+void Tutorial::advance(float dt, Session& s, Settings& st) {
+  if (phase_ == TutorPhase::Off || phase_ == TutorPhase::Solved ||
+      phase_ == TutorPhase::Complete)
+    return;
+  const io::TutorialStep* step = currentStep();
+  if (step == nullptr) return;
+  std::size_t ply = s.game().plyCount();
+  if (step->goal == io::TutorGoal::Play) {
+    clock_ += dt;
+    const std::size_t want =
+        armedPly_ + static_cast<std::size_t>(std::max(step->plies, 0));
+    if (s.game().result() != GameResult::InProgress || ply >= want)
+      phase_ = TutorPhase::Complete;
+    return;
+  }
+  if (phase_ == TutorPhase::Wrong) {
+    wrongClock_ += dt;
+    if (wrongClock_ >= 4.0f && ply > armedPly_) {
+      Action undo;
+      undo.kind = ActionKind::Undo;
+      (void)s.apply(undo);
+      ply = s.game().plyCount();
+    }
+    if (ply <= armedPly_) {  // taken back, by the player or by the tutor
+      phase_ = TutorPhase::Playing;
+      ++failures_;
+      rung_ = std::max(rung_, std::min(3, failures_ + 1));
+      s.setTutorLock(false);
+      arm(s);
+      applyHelp(s);
+    }
+    return;
+  }
+  if (ply > armedPly_) {
+    const Move move = s.game().moveHistory().back();
+    const bool ok = io::isMoveGoal(step->goal) && armed_ &&
+                    goalSatisfied(s.variant(), *armed_, move, s.game(), *step);
+    if (ok) {
+      nextStep(s);
+    } else {
+      phase_ = TutorPhase::Wrong;
+      wrongClock_ = 0.0f;
+      s.setTutorLock(true);
+      clearHelp(s);
+    }
+    return;
+  }
+  if (ply < armedPly_) arm(s);  // the history shrank under us (a reset): the new baseline
+  if (step->goal == io::TutorGoal::Press && pressSatisfied(step->control, s, st)) {
+    nextStep(s);
+    return;
+  }
+  const auto& after = doc()->hintAfter;
+  clock_ += dt;
+  bool raised = false;
+  while (rung_ < 3 &&
+         clock_ >= static_cast<float>(after[static_cast<std::size_t>(rung_)])) {
+    ++rung_;
+    raised = true;
+  }
+  if (raised) applyHelp(s);
+}
+
+void Tutorial::requestHint(Session& s) {
+  if (phase_ != TutorPhase::Playing || rung_ >= 3) return;
+  ++rung_;
+  applyHelp(s);
+}
+
+void Tutorial::end() noexcept {
+  current_.reset();
+  step_ = 0;
+  phase_ = TutorPhase::Off;
+  rung_ = 0;
+  failures_ = 0;
+  clock_ = 0.0f;
+  armed_.reset();
+}
+
 }  // namespace cb::app

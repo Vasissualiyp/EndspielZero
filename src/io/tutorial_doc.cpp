@@ -12,13 +12,20 @@ bool isMoveGoal(TutorGoal g) noexcept {
 }
 std::string_view toString(TutorGoal g) noexcept {
   switch (g) {
-    case TutorGoal::Move: return "move";
-    case TutorGoal::Capture: return "capture";
-    case TutorGoal::Reach: return "reach";
-    case TutorGoal::Mate: return "mate";
-    case TutorGoal::TimeTravel: return "timetravel";
-    case TutorGoal::Press: return "press";
-    case TutorGoal::Play: return "play";
+    case TutorGoal::Move:
+      return "move";
+    case TutorGoal::Capture:
+      return "capture";
+    case TutorGoal::Reach:
+      return "reach";
+    case TutorGoal::Mate:
+      return "mate";
+    case TutorGoal::TimeTravel:
+      return "timetravel";
+    case TutorGoal::Press:
+      return "press";
+    case TutorGoal::Play:
+      return "play";
   }
   return "move";
 }
@@ -63,8 +70,9 @@ struct Reader {
   }
   /// Characters, not bytes: a lesson text may carry a typographic dash.
   static std::size_t length(const std::string& s) {
-    return static_cast<std::size_t>(std::count_if(
-        s.begin(), s.end(), [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
+    return static_cast<std::size_t>(std::count_if(s.begin(), s.end(), [](char c) {
+      return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+    }));
   }
   static int sentences(const std::string& s) {
     int n = 0;
@@ -88,12 +96,13 @@ struct Reader {
     return s;
   }
 };
-const std::set<std::string_view> kControls{"ADJ", "SHAPE", "CAMERA", "AXES",
-                                           "INITIAL", "2D", "3D"};
+const std::set<std::string_view> kControls{"ADJ",     "SHAPE", "CAMERA", "AXES",
+                                           "INITIAL", "2D",    "3D"};
 TutorGoal goalOf(const Reader& r, const toml::node& n) {
   const auto s = r.string(n, "goal");
-  for (TutorGoal g : {TutorGoal::Move, TutorGoal::Capture, TutorGoal::Reach, TutorGoal::Mate,
-                      TutorGoal::TimeTravel, TutorGoal::Press, TutorGoal::Play})
+  for (TutorGoal g :
+       {TutorGoal::Move, TutorGoal::Capture, TutorGoal::Reach, TutorGoal::Mate,
+        TutorGoal::TimeTravel, TutorGoal::Press, TutorGoal::Play})
     if (toString(g) == s) return g;
   r.bad(n, "'goal' must be move, capture, reach, mate, timetravel, press or play");
 }
@@ -114,7 +123,8 @@ TutorialStep readStep(Reader& r, const toml::table& t) {
   switch (s.goal) {
     case TutorGoal::Capture:
     case TutorGoal::Reach:
-      if (s.cell.empty()) r.bad(t, "'cell' is needed by goal '" + std::string(toString(s.goal)) + "'");
+      if (s.cell.empty())
+        r.bad(t, "'cell' is needed by goal '" + std::string(toString(s.goal)) + "'");
       break;
     case TutorGoal::Move:
       if (s.moves.empty()) r.bad(t, "'moves' is needed by goal 'move'");
@@ -124,7 +134,8 @@ TutorialStep readStep(Reader& r, const toml::table& t) {
         r.bad(t, "'control' must be one of ADJ, SHAPE, CAMERA, AXES, INITIAL, 2D, 3D");
       break;
     case TutorGoal::Play: {
-      if (s.plies < 1 || s.plies > 400) r.bad(t, "'plies' must be 1..400 for goal 'play'");
+      if (s.plies < 1 || s.plies > 400)
+        r.bad(t, "'plies' must be 1..400 for goal 'play'");
       const bool ok = s.opponent.size() == 8 && s.opponent.starts_with("engine:") &&
                       s.opponent[7] >= '1' && s.opponent[7] <= '5';
       if (!ok) r.bad(t, "'opponent' must be \"engine:1\" .. \"engine:5\"");
@@ -137,7 +148,8 @@ TutorialStep readStep(Reader& r, const toml::table& t) {
   return s;
 }
 }  // namespace
-Result<TutorialLevelDoc> parseTutorialLevel(std::string_view text, std::string_view fileStem) {
+Result<TutorialLevelDoc> parseTutorialLevel(std::string_view text,
+                                            std::string_view fileStem) {
   Reader r{std::string(fileStem)};
   try {
     auto root = toml::parse(text, fileStem);
@@ -147,15 +159,17 @@ Result<TutorialLevelDoc> parseTutorialLevel(std::string_view text, std::string_v
       r.bad(r.need(root, "schema"), "'schema' must be 1");
     TutorialLevelDoc d;
     d.id = r.string(r.need(root, "id"), "id");
-    const bool idChars = !d.id.empty() &&
-        d.id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") == std::string::npos;
+    const bool idChars = !d.id.empty() && d.id.find_first_not_of(
+                                              "abcdefghijklmnopqrstuvwxyz0123456789-") ==
+                                              std::string::npos;
     if (!idChars) r.bad(r.need(root, "id"), "'id' must match [a-z0-9-]+");
     const std::string stem(fileStem);
     const bool prefixed = stem.size() > 3 && stem[2] == '-' &&
                           std::isdigit(static_cast<unsigned char>(stem[0])) &&
                           std::isdigit(static_cast<unsigned char>(stem[1]));
     if (!prefixed || stem.substr(3) != d.id)
-      r.bad(r.need(root, "id"), "'id' \"" + d.id + "\" does not match the file name (NN-<id>)");
+      r.bad(r.need(root, "id"),
+            "'id' \"" + d.id + "\" does not match the file name (NN-<id>)");
     d.title = r.string(r.need(root, "title"), "title");
     if (d.title.empty() || Reader::length(d.title) > 32)
       r.bad(r.need(root, "title"), "'title' must be 1..32 characters");
@@ -172,7 +186,8 @@ Result<TutorialLevelDoc> parseTutorialLevel(std::string_view text, std::string_v
     if (const auto* n = root.get("hint_after")) {
       const auto* a = n->as_array();
       if (!a || a->size() != 3) r.bad(*n, "'hint_after' must be three integers");
-      for (std::size_t i = 0; i < 3; ++i) d.hintAfter[i] = r.integer(*a->get(i), "hint_after");
+      for (std::size_t i = 0; i < 3; ++i)
+        d.hintAfter[i] = r.integer(*a->get(i), "hint_after");
       if (d.hintAfter[0] < 1 || d.hintAfter[0] >= d.hintAfter[1] ||
           d.hintAfter[1] >= d.hintAfter[2])
         r.bad(*n, "'hint_after' must be strictly increasing and positive");
@@ -193,8 +208,9 @@ Result<TutorialLevelDoc> parseTutorialLevel(std::string_view text, std::string_v
     }
     const auto* steps = root.get("step") ? root.get("step")->as_array() : nullptr;
     if (!steps || steps->empty() || steps->size() > 4)
-      r.bad(steps ? static_cast<const toml::node&>(*steps) : static_cast<const toml::node&>(root),
-             "a lesson needs 1..4 [[step]] tables");
+      r.bad(steps ? static_cast<const toml::node&>(*steps)
+                  : static_cast<const toml::node&>(root),
+            "a lesson needs 1..4 [[step]] tables");
     for (const auto& item : *steps) {
       const auto* t = item.as_table();
       if (!t) r.bad(item, "'step' must be a table");
@@ -205,14 +221,16 @@ Result<TutorialLevelDoc> parseTutorialLevel(std::string_view text, std::string_v
       if (g == TutorGoal::Play && d.steps.size() != 1)
         r.bad(*steps, "a 'play' step must be the only step");
       if (isMoveGoal(g) && i + 1 != d.steps.size())
-        r.bad(*steps, "step " + std::to_string(i + 1) +
-                          ": only the last step may have a move goal, and only one step may");
+        r.bad(*steps,
+              "step " + std::to_string(i + 1) +
+                  ": only the last step may have a move goal, and only one step may");
     }
     return d;
   } catch (const Error& e) {
     return std::unexpected(e);
   } catch (const toml::parse_error& e) {
-    return fail(ErrorCode::ParseError, std::string(fileStem) + ": " + std::string(e.description()),
+    return fail(ErrorCode::ParseError,
+                std::string(fileStem) + ": " + std::string(e.description()),
                 static_cast<int>(e.source().begin.line));
   }
 }
