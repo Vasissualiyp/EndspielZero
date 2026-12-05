@@ -352,13 +352,16 @@ Common to every puzzle lesson (1-11), so it is not repeated below:
 
 - **Idea:** a third axis: the board is five boards stacked, and moving between them is one more
   direction.
-- **Board:** `cube5` (5x5x5), `5/5/2R2/5/K4|5/5/5/5/5|5/5/5/5/5|5/5/2n2/5/5|4k/5/5/5/5 w - - 0
-  1` (White K (0,0,0), R (2,2,0); Black N (2,2,3), K (4,4,4)).
+- **Board:** `cube5` (5x5x5), `5/5/5/5/K1R2|5/5/5/5/5|5/5/5/5/5|5/5/5/5/2n2|4k/5/5/5/5 w - - 0
+  1` (White K (0,0,0), R (2,0,0); Black N (2,0,3), K (4,4,4)). *(M31.5 round 1: the rook and the
+  knight were on (2,2,0) and (2,2,3), the middle of their boards, which the stacked view hides
+  under the boards above; they now stand on the front rank, the one strip of every board the
+  stack leaves showing.)*
 - **Step 1:** `press` AXES. Text: "This board is five boards stacked into a cube. Press AXES to
   lay them out another way." Rung 2 rings AXES.
 - **Step 2:** `press` INITIAL. Text: "Press INITIAL to put them back." (INITIAL is drawn only
   off the initial view, so this step can only follow step 1.)
-- **Step 3:** `capture` (2,2,3). Solution `(2,2,0)-(2,2,3)`. Text: "The knight is on your rook's
+- **Step 3:** `capture` (2,0,3). Solution `(2,0,0)-(2,0,3)`. Text: "The knight is on your rook's
   square, three boards up. Take it." Hint 1: "Your rook also moves straight up through the
   boards." Rung 3: select the rook, light only the knight's cell.
 - **Terms:** `dimension` ("one axis of a board..."), shown with the gloss.
@@ -368,10 +371,11 @@ Common to every puzzle lesson (1-11), so it is not repeated below:
 #### Lesson 10 - A fourth direction (`10-fourth.toml`)
 
 - **Idea:** a fourth axis: the boards form a grid of grids; the same rule still holds.
-- **Board:** `hyper4` (4x4x4x4), `4/4/1R2/K3|4/4/4/4|4/4/4/4|4/4/4/4||4/4/4/4|4/4/4/4|4/4/4/4|
-  4/4/4/4||4/4/4/4|4/4/4/4|4/4/4/4|4/4/4/4||4/4/1n2/4|4/4/4/4|4/4/4/4|3k/4/4/4 w - - 0 1`
-  (White K (0,0,0,0), R (1,1,0,0); Black N (1,1,0,3), K (3,3,3,3)).
-- **Goal:** `capture` (1,1,0,3). Solution `(1,1,0,0)-(1,1,0,3)`.
+- **Board:** `hyper4` (4x4x4x4), `4/4/4/KR2|4/4/4/4|4/4/4/4|4/4/4/4||4/4/4/4|4/4/4/4|4/4/4/4|
+  4/4/4/4||4/4/4/4|4/4/4/4|4/4/4/4|4/4/4/4||4/4/4/1n2|4/4/4/4|4/4/4/4|3k/4/4/4 w - - 0 1`
+  (White K (0,0,0,0), R (1,0,0,0); Black N (1,0,0,3), K (3,3,3,3)). *(M31.5 round 1: the rook
+  and the knight moved to the front rank of the bottom boards, for the reason lesson 9 gives.)*
+- **Goal:** `capture` (1,0,0,3). Solution `(1,0,0,0)-(1,0,0,3)`.
 - **Text:** "Four axes: the boards now form a grid of grids. The knight is on your rook's square,
   three boards along the fourth axis - take it."
 - **Hint 1:** "Click your rook: some of its lit squares are on other boards." Rung 3: select the
@@ -833,7 +837,14 @@ under this file's **Status**. Commits: `<layer>: <summary> (M31 section k)`.
 
 ### M31.7 - Acceptance: the whole course, its timing and its words
 
-- **Build:** nothing new unless the acceptance below finds a gap; the M14 Status entry
+- **Build:** nothing new unless the acceptance below finds a gap, **except two items the review of
+  M31.4 and M31.5 handed here, which the acceptance may not skip**: (a) lesson 5's doughnut
+  (about 500 px of 1920) and lesson 7's Mobius band (about 300 px of 1920) are drawn too small
+  to read the rung 3 target and the knight on them - make the framing of a lesson's shape fill
+  more of the screen, with a pixel test on the shape's extent; (b) lesson 9's stacked view hides
+  all but the front rank of every lower board (the lesson's pieces stand there for that reason,
+  M31.5 round 1) - consider lighting the target's whole board so the piece can be found
+  anywhere in the stack; the M14 Status entry
   ("M14.3 built as M30/M31"); AGENTS.md, `docs/debug-console.md` checked against the code.
 - **Tests:** section 4's automated checks, in `tests/unit/app/test_tutorial.cpp` and
   `tests/render/test_offscreen_render.cpp`.
@@ -1184,3 +1195,34 @@ board and the knight on the fourth, so lesson 9's rung 3 shows only thin cell ma
 lesson stays solvable (AXES lays the boards out side by side where every piece is visible), but
 a readability pass should consider lighting the target's board; the lab VR capture of lesson 10
 is the same grid on the hologram floor, and lesson 7's shape is small at 1920x1080.
+
+**M31.5 review fixes, round 1, 2026-12-05 (Claude Sonnet 5.5).** All four points were right.
+(1) Lessons 9 and 10: the rook and the knight could not be seen in the stacked view, so the capture
+step could not be played by a stranger (the earlier Status filed it as "readability"; it was a
+dead end, and M31.4's rule applies). Taken option (a): the pieces stand on the front rank, the one
+strip of every board the stack leaves showing. Lesson 9 is now `5/5/5/5/K1R2|...|5/5/5/5/2n2|4k/...`
+(R (2,0,0), N (2,0,3), the goal `(2,0,3)`); lesson 10 is `4/4/4/KR2|...||4/4/4/1n2|...` (R (1,0,0,0),
+N (1,0,0,3)). Both positions were loaded into the CLI (`moves`): the capture is in the legal list
+(15 and 19 moves) and the Black king is not attacked. "Your rook's square, N boards up/along" stays
+true; the wording of the lessons did not change; section 1 records the new cells. Sheets
+`out/m31/5r1/` show the rook (orange) and the knight's cell (red) at rung 3 in both lessons.
+(2) The `gui-tutorial` M31.5 checks now measure what they name, each on a box of a real capture:
+lesson 7's camera ride compares the mid-move frame with the same instant with `--follow off` (the
+shape's box differs) and with the settled board; lesson 8's c2, lesson 9's rook and target cell and
+lesson 10's rook and target cell each use `red_rise` (red minus green rises by at least 12 levels in
+a box on the cell, and the box changes by at least 3 levels); lesson 9's AXES-versus-initial
+comparison is taken with `--coach 0`, so only the board can differ; lesson 10's lab capture (`--vr-t
+30`) is compared with the physical rig (`--vr 0`) and the lab-off manifold board, and asserts the
+VR-only lit floor in a corner box (luma 18.5 against 2.0 and 5.2) and a large board-region
+difference from both. The checks that were hash comparisons are gone. The optional "c2 is light
+before rung 3" check was dropped: the cell is the box the red test already measures. (3) The sheet
+frames the review asked for are made: lesson 7 step 0 and step 1 at rung 2 (SHAPE, then CAMERA
+ringed), lesson 9 step 0 and step 1 at rung 2 (AXES, then INITIAL ringed), plus rungs 1 and 3, the
+solved card and the lab for 9 and 10. Lesson 10 has no rung 2 tile: it has no seam and no control
+to point at (as lesson 1). (4) Lesson 7's small band, like lesson 5's small doughnut, is now a
+named item in M31.7's Build line (with the stack readability for lesson 9), not just a Status
+note. Nits: the lesson 9 test drives AXES with the dock's own first press (`gridVertical = false`)
+and pins that the lesson starts on the initial view, which is the condition under which the dock
+draws no INITIAL button; the VR capture uses `--vr-t 30`. Tests: `[tutorial]` 39 cases / 1799
+assertions; `[render],[app],[view]` plus `[tutorial]` 974 cases / 21,724,558 assertions pass;
+`gui-tutorial` passes (the timeout is 1800 s: more captures); precommit OK.

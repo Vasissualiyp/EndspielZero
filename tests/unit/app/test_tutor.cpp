@@ -82,7 +82,7 @@ void doPresses(Shell& sh) {
       a.kind = ActionKind::SetScreenAxes;
       const DimSpec& d = sh.session()->variant().dims;
       a.text = step.control == "INITIAL" ? std::string("initial") : d.name(0) + "," + d.name(1);
-      a.gridVertical = step.control == "AXES";
+      a.gridVertical = false;  // the dock's first AXES press (`ui.cpp`: s == 0)
       REQUIRE(sh.session()->apply(a).has_value());
     }
     sh.advanceTutorial(0.016f);
@@ -469,6 +469,9 @@ TEST_CASE("lesson 9's AXES then INITIAL steps run in order and INITIAL cannot co
   CHECK(shell->tutorial().step() == 0);
   shell->advanceTutorial(0.016f);
   CHECK(shell->tutorial().step() == 0);  // the initial view is not the AXES answer
+  // The dock draws INITIAL only off the initial view (`offInitialView`), and a lesson starts on
+  // it: the button is not there to be pressed before AXES.
+  CHECK(shell->session()->atInitialView());
   doPresses(*shell);
   CHECK(shell->tutorial().step() == 2);
   CHECK(shell->session()->atInitialView());

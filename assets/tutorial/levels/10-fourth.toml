@@ -1,15 +1,16 @@
 # M30 lesson 10: a fourth axis makes a grid of grids, and the same rule still holds.
+# The rook and the knight stand on the front rank of the bottom boards, which the grid of stacks leaves showing.
 schema = 1
 id = "fourth"
 title = "A fourth direction"
 idea = "A fourth axis makes a grid of grids, and the same rule still holds."
 variant = "hyper4"
-start = "4/4/1R2/K3|4/4/4/4|4/4/4/4|4/4/4/4||4/4/4/4|4/4/4/4|4/4/4/4|4/4/4/4||4/4/4/4|4/4/4/4|4/4/4/4|4/4/4/4||4/4/1n2/4|4/4/4/4|4/4/4/4|3k/4/4/4 w - - 0 1"
+start = "4/4/4/KR2|4/4/4/4|4/4/4/4|4/4/4/4||4/4/4/4|4/4/4/4|4/4/4/4|4/4/4/4||4/4/4/4|4/4/4/4|4/4/4/4|4/4/4/4||4/4/4/1n2|4/4/4/4|4/4/4/4|3k/4/4/4 w - - 0 1"
 solved = "Four axes, the same rook. You have played in four dimensions."
 target_seconds = 45
 
 [[step]]
 text = "Four axes: the boards now form a grid of grids. The knight is on your rook's square, three boards along the fourth axis - take it."
 goal = "capture"
-cell = "(1,1,0,3)"
+cell = "(1,0,0,3)"
 hint = "Click your rook: some of its lit squares are on other boards."

@@ -228,7 +228,7 @@ if(TARGET endspielzero_gui)
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:endspielzero_gui>
             -DWORKDIR=${PROJECT_SOURCE_DIR} -DOUT_DIR=${CMAKE_BINARY_DIR}/render-captures
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_tutorial.cmake)
-  set_tests_properties(gui-tutorial PROPERTIES LABELS "render;gui" TIMEOUT 900
+  set_tests_properties(gui-tutorial PROPERTIES LABELS "render;gui" TIMEOUT 1800
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
   # A capture flag that reaches no lesson or card must fail loudly, not shoot the wrong thing.
   add_test(NAME gui-tutorial-bad-lesson
