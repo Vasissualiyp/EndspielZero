@@ -1,0 +1,17 @@
+# M30 lesson 11: every move adds a board, and a move onto an earlier board starts a new timeline.
+# 1. Nf3 Nf6 are played instantly (the prelude), and UNDO cannot take them back.
+schema = 1
+id = "time"
+title = "A move into the past"
+idea = "Every move adds a board, and a piece may move onto an earlier board."
+variant = "5d"
+start = "variant"
+prelude = ["(6,0,0,2)-(5,2,0,2)", "(6,7,1,2)-(5,5,1,2)"]
+terms = ["time travel", "timeline"]
+solved = "A move into the past starts a new timeline: a second row of boards."
+target_seconds = 50
+
+[[step]]
+text = "Every move adds a board, so this row is the game's past. Jump your knight back onto an earlier board."
+goal = "timetravel"
+hint = "A knight's jump can use time as one of its two directions."

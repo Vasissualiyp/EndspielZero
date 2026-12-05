@@ -1651,6 +1651,7 @@ std::string Session::statusLine() const {
 // ---- the computer opponent (M10.2-M10.3) ------------------------------------------
 
 Session::~Session() {
+  stopHint();
   stopEngine();
 }
 
@@ -1719,6 +1720,54 @@ bool Session::advanceEngine(float dt) {
   if (engineClock_ < 0.25f) return true;
   startEngine();
   return true;
+}
+
+void Session::stopHint() {
+  if (!hintJob_.valid()) return;
+  if (hintStop_) hintStop_->store(true);
+  hintJob_.wait();
+  hintJob_ = {};
+}
+
+void Session::startHintSearch(int level) {
+  stopHint();
+  if (game_ == nullptr || game_->result() != GameResult::InProgress) return;
+  if (!hintEval_) hintEval_ = std::make_unique<ai::Evaluator>(*variant_);
+  hintStop_ = std::make_shared<std::atomic<bool>>(false);
+  hintAskedHash_ = game_->position().hash();
+  hintAskedPly_ = game_->plyCount();
+  ai::SearchOptions opts = ai::optionsForLevel(level);
+  opts.stop = hintStop_.get();
+  // A copy of the game and an evaluator of its own: the opponent's worker may be running.
+  // Both outlive the worker, because stopHint() (and so the destructor) waits for it.
+  hintJob_ = std::async(std::launch::async, [game = *game_, eval = hintEval_.get(), opts,
+                                             stop = hintStop_]() {
+    (void)stop;  // held so the flag outlives an abandoned search
+    return ai::chooseMove(game, *eval, opts);
+  });
+}
+
+std::optional<Move> Session::takeHintAnswer(const ai::SearchResult& r) {
+  if (!r.found || game_ == nullptr || game_->position().hash() != hintAskedHash_ ||
+      game_->plyCount() != hintAskedPly_)
+    return std::nullopt;
+  return r.best;
+}
+
+std::optional<Move> Session::pollHintSearch() {
+  if (!hintJob_.valid()) return std::nullopt;
+  if (hintJob_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    return std::nullopt;
+  const ai::SearchResult r = hintJob_.get();
+  hintJob_ = {};
+  return takeHintAnswer(r);
+}
+
+std::optional<Move> Session::finishHintSearch() {
+  if (!hintJob_.valid()) return std::nullopt;
+  const ai::SearchResult r = hintJob_.get();
+  hintJob_ = {};
+  return takeHintAnswer(r);
 }
 
 void Session::finishEngineMove() {

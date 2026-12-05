@@ -1044,6 +1044,10 @@ std::string lessonsCaption(const std::vector<int>& targetSeconds) {
          (minutes == 1 ? std::string("a minute") : std::to_string(minutes) + " minutes");
 }
 
+std::string firstRunCaption(const std::vector<int>& targetSeconds) {
+  return targetSeconds.empty() ? std::string() : "New here? " + lessonsCaption(targetSeconds) + ".";
+}
+
 float fitTitleSize(float size, float wide, float room) noexcept {
   return room > 0 && wide > room ? std::max(size * 0.5f, size * room / wide) : size;
 }

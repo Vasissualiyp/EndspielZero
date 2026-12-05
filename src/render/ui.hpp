@@ -828,6 +828,7 @@ class Ui {
   std::string pickedVariant_;
   /// The variant a lesson card previews (the card never touches the library's selection).
   std::string cardVariant_;
+  bool firstRunFocused_{false};  ///< the main menu's Tutorial row took the first-run focus (M31.6)
   /// The variant whose overture the screen last drew; the departing ghost compares to it.
   std::string lastSubject_;
   /// That variant's own one-line description, and the name it was read for, so the file

@@ -5825,6 +5825,174 @@ TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (
   }
 }
 
+TEST_CASE("the time lesson, the first game, a row's last lesson and the first-run offer (M31.6)",
+          "[render][gpu][tutorial]") {
+  if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
+  SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+  REQUIRE(SDL_Init(SDL_INIT_VIDEO));
+  struct SdlGuard {
+    ~SdlGuard() { SDL_Quit(); }
+  } sdl;
+  SDL_Window* window = SDL_CreateWindow("tutor6", 1920, 1080, SDL_WINDOW_HIDDEN);
+  REQUIRE(window != nullptr);
+  struct WindowGuard {
+    SDL_Window* window;
+    ~WindowGuard() { SDL_DestroyWindow(window); }
+  } guard{window};
+  const auto overlaps = [](const ImGuiWindow* a, const ImGuiWindow* b) {
+    return a->Pos.x < b->Pos.x + b->Size.x && b->Pos.x < a->Pos.x + a->Size.x &&
+           a->Pos.y < b->Pos.y + b->Size.y && b->Pos.y < a->Pos.y + a->Size.y;
+  };
+  for (const auto& theme : {view::Theme::console(), view::Theme::manifold()}) {
+    for (const float scale : {1.0f, 3.0f}) {
+      CAPTURE(scale, theme.liveControls);
+      const auto path = std::filesystem::path(CB_BINARY_DIR) / "tutor6-ui.conf";
+      std::filesystem::remove(path);
+      auto shell = app::Shell::create({"standard"}, path);
+      shell->settings().vsync = false;
+      shell->setVariantLoader([](const std::string& name) -> Result<VariantSpec> {
+        return test::loadVariant(name);
+      });
+      shell->tutorial().setLevels(
+          io::loadTutorialLevels(test::repoRoot() / "assets/tutorial/levels"));
+      REQUIRE(shell->tutorial().levels().size() == 12);
+      auto ui = Ui::create(gpu().ctx, window, theme);
+      REQUIRE(ui.has_value());
+      REQUIRE((*ui)->setScale(scale).has_value());
+      const auto frame = [&](float dt = 0.1f) {
+        (*ui)->tick(dt);
+        (*ui)->newFrame();
+        (void)(*ui)->build(*shell, 60);
+        (*ui)->endFrame();
+      };
+      const auto settle = [&] {
+        for (int i = 0; i < 12; ++i) frame(1.0f);
+      };
+      const auto checkCoach = [&] {
+        const auto* coach = ImGui::FindWindowByName("##tutor");
+        REQUIRE(coach != nullptr);
+        CHECK(coach->Active);
+        CHECK(coach->Pos.x >= 0);
+        CHECK(coach->Pos.y >= 0);
+        CHECK(coach->Pos.x + coach->Size.x <= 1920.5f);
+        CHECK(coach->Pos.y + coach->Size.y <= 1080.5f);
+        const auto* dockWin = ImGui::FindWindowByName("##controls");
+        REQUIRE(dockWin != nullptr);
+        CHECK(coach->Pos.y + coach->Size.y <= dockWin->Pos.y + 0.5f);
+        for (const ImGuiWindow* c : coach->DC.ChildWindows)
+          if (std::strstr(c->Name, "##tutortext") != nullptr) CHECK(c->ScrollMax.y <= 0.5f);
+        for (const char* other : {"##status", "##controls", "##variant"}) {
+          const auto* w = ImGui::FindWindowByName(other);
+          REQUIRE(w != nullptr);
+          CHECK_FALSE(overlaps(coach, w));
+        }
+      };
+      // Lesson 11 on the five-dimensional board, lab-less: the coach and its hint ladder.
+      REQUIRE(shell->startLevel(10).has_value());
+      settle();
+      checkCoach();
+      for (int rung = 1; rung <= 3; ++rung) {
+        shell->tutorial().requestHint(*shell->session());
+        settle();
+        checkCoach();
+      }
+      // Lesson 12 at ply 2 (the player moved, the computer answered), HINT asks the search.
+      REQUIRE(shell->startLevel(11).has_value());
+      {
+        app::Session& s = *shell->session();
+        app::Action a;
+        a.kind = app::ActionKind::ClickCell;
+        a.cell = *parseCell(s.variant().dims, "e2");
+        REQUIRE(s.apply(a).has_value());
+        a.cell = *parseCell(s.variant().dims, "e4");
+        REQUIRE(s.apply(a).has_value());
+        while (s.advanceAnimation(1.0f)) {
+        }
+        s.finishEngineMove();
+        while (s.advanceAnimation(1.0f)) {
+        }
+        shell->advanceTutorial(0.016f);
+        REQUIRE(s.game().plyCount() == 2);
+      }
+      settle();
+      checkCoach();
+      shell->tutorial().requestHint(*shell->session());
+      (void)shell->session()->finishHintSearch();
+      settle();
+      checkCoach();
+      // The row's last lesson: PLAY A GAME in place of NEXT; the same coach, still whole.
+      REQUIRE(shell->startRow("standard").has_value());
+      REQUIRE(shell->tutorial().doc()->id == "pick-up");
+      shell->nextLevel();
+      REQUIRE(shell->tutorial().doc()->id == "mate");
+      REQUIRE(shell->rowEndsHere());
+      {
+        app::Session& s = *shell->session();
+        app::Action a;
+        a.kind = app::ActionKind::ClickCell;
+        a.cell = *parseCell(s.variant().dims, "a1");
+        REQUIRE(s.apply(a).has_value());
+        a.cell = *parseCell(s.variant().dims, "a8");
+        REQUIRE(s.apply(a).has_value());
+        while (s.advanceAnimation(1.0f)) {
+        }
+        shell->advanceTutorial(0.016f);
+      }
+      REQUIRE(shell->tutorial().phase() == app::TutorPhase::Solved);
+      settle();
+      checkCoach();
+      CHECK_FALSE((*ui)->controlRect("NEXT", "##tutor").has_value());
+      CHECK((*ui)->controlRect("REPLAY", "##tutor").has_value());
+      CHECK(gpu().ctx.takeValidationMessages().empty());
+      // A curated row on a torus names its second pawn row on the last card too.
+      shell->leaveTutorial();
+      REQUIRE(shell->startRow("torus").has_value());
+      shell->nextLevel();
+      REQUIRE(shell->rowEndsHere());
+      settle();
+      checkCoach();
+      shell->leaveTutorial();
+      // The main menu: a first-run player gets the caption (a taller pane) and the focus.
+      shell->go(app::Screen::MainMenu);
+      shell->settings().tutorialDone.clear();  // the lessons above solved some
+      REQUIRE(shell->offersTutorial());
+      settle();
+      const auto* menu = ImGui::FindWindowByName("##mainmenu");
+      REQUIRE(menu != nullptr);
+      float offered = 0;
+      for (const ImGuiWindow* w : GImGui->Windows)
+        if (w->Active && std::strstr(w->Name, "##mainmenu") != nullptr)
+          offered = std::max(offered, w->ContentSize.y);
+      CHECK(offered > 0);
+      {
+        // The Tutorial row has the keyboard focus (the first-run offer, never a takeover).
+        const ImGuiID tutorialRow = ImGui::GetCurrentContext()->NavId;
+        ImGuiWindow* navWindow = ImGui::GetCurrentContext()->NavWindow;
+        INFO("nav window " << (navWindow != nullptr ? navWindow->Name : "none"));
+        REQUIRE(navWindow != nullptr);
+        CHECK(std::strstr(navWindow->Name, "mainmenu") != nullptr);
+        CHECK(tutorialRow != 0);
+        CHECK(tutorialRow == navWindow->GetID("##Tutorial"));
+      }
+      shell->dismissWelcome();
+      REQUIRE_FALSE(shell->offersTutorial());
+      shell->go(app::Screen::MainMenu);
+      settle();
+      float plain = 0;
+      for (const ImGuiWindow* w : GImGui->Windows)
+        if (w->Active && std::strstr(w->Name, "##mainmenu") != nullptr)
+          plain = std::max(plain, w->ContentSize.y);
+      INFO("offered " << offered << " plain " << plain);
+      CHECK(offered > plain + 4.0f);
+      // One lesson done also takes the offer away.
+      shell->settings().seenWelcome = false;
+      shell->settings().tutorialDone = "pick-up";
+      CHECK_FALSE(shell->offersTutorial());
+      CHECK(gpu().ctx.takeValidationMessages().empty());
+    }
+  }
+}
+
 #endif  // CB_HAVE_IMGUI
 
 #endif  // CB_HAVE_VULKAN

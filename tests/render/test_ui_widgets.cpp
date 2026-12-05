@@ -606,6 +606,14 @@ TEST_CASE(
   CHECK(lessonsCaption({60, 60, 60}) == "Three short lessons, about 3 minutes");
   CHECK(lessonsCaption(std::vector<int>(13, 60)) == "13 short lessons, about 13 minutes");
 }
+TEST_CASE("the first-run offer names the lessons and their time (M31.6)",
+          "[render][widgets][tutorial]") {
+  using render::widgets::firstRunCaption;
+  CHECK(firstRunCaption(std::vector<int>(12, 50)) ==
+        "New here? Twelve short lessons, about 10 minutes.");
+  CHECK(firstRunCaption({30, 30}) == "New here? Two short lessons, about a minute.");
+  CHECK(firstRunCaption({}).empty());
+}
 #endif
 
 // ---------------------------------------------------------------------- M29 icon buttons

@@ -2,7 +2,9 @@
 // The tutor's runtime (M30 section 2.4, M31.2): a real Shell, the player's own path
 // (clicks), no window. Lessons are the shipped files under assets/tutorial/levels.
 #include <algorithm>
+#include <chrono>
 #include <string>
+#include <thread>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -293,6 +295,14 @@ TEST_CASE("no dead end: from every phase a short way back to play exists",
       doPresses(*shell);
       Session& s = *shell->session();
       const auto& step = shell->tutorial().levels()[i].doc->steps.back();
+      if (step.goal == io::TutorGoal::Play) {
+        // A game has no wrong move and no success card: restart and leave still work.
+        shell->restartLevel();
+        CHECK(shell->tutorial().phase() == TutorPhase::Playing);
+        shell->leaveTutorial();
+        CHECK(shell->screen() == Screen::Welcome);
+        continue;
+      }
       const auto moves = goalMoves(s.game(), step);
       REQUIRE_FALSE(moves.empty());
       const Move goal = moves.front();
@@ -363,6 +373,8 @@ TEST_CASE("every shipped lesson is solved and failed through the player's path",
     const std::string id = first->tutorial().levels()[i].doc->id;
     INFO("lesson " << i + 1 << " " << id);
     REQUIRE(first->tutorial().levels()[i].doc.has_value());
+    if (first->tutorial().levels()[i].doc->steps.back().goal == io::TutorGoal::Play)
+      continue;  // lesson 12 is a game: it has its own test
     for (const bool fail : {false, true}) {
       auto shell = makeShell(tempSettings("tutor-course.conf"));
       REQUIRE(shell->startLevel(i).has_value());
@@ -810,4 +822,269 @@ TEST_CASE("the hub opens a lesson's card, Continue resumes after the last lesson
   shell->back();  // the hub, not the menu
   CHECK(shell->screen() == Screen::Welcome);
   CHECK_FALSE(shell->cardLevel().has_value());
+}
+
+// ---- M31.6: the time lesson, the first game and the front door -------------------
+
+namespace {
+std::size_t lessonIndex(Shell& sh, const char* id) {
+  const auto& lv = sh.tutorial().levels();
+  for (std::size_t i = 0; i < lv.size(); ++i)
+    if (lv[i].doc && lv[i].doc->id == id) return i;
+  FAIL("no lesson " << id);
+  return 0;
+}
+}  // namespace
+
+TEST_CASE("lessons 11 and 12 are the time lesson and the first game, last in the course",
+          "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-order3.conf"));
+  const auto& lv = shell->tutorial().levels();
+  REQUIRE(lv.size() == 12);
+  REQUIRE(lv[10].doc.has_value());
+  REQUIRE(lv[11].doc.has_value());
+  CHECK(lv[10].doc->id == "time");
+  CHECK(lv[10].doc->variant == "5d");
+  CHECK(lv[10].doc->start == "variant");
+  CHECK(lv[10].doc->prelude.size() == 2);
+  CHECK(lv[10].doc->steps[0].goal == io::TutorGoal::TimeTravel);
+  CHECK(lv[11].doc->id == "first-game");
+  CHECK(lv[11].doc->variant == "cylinder");
+  CHECK(lv[11].doc->steps[0].goal == io::TutorGoal::Play);
+  CHECK(lv[11].doc->steps[0].plies == 16);
+  CHECK(lv[11].doc->steps[0].opponent == "engine:1");
+  int total = 0;
+  for (std::size_t i = 0; i < 11; ++i) total += lv[i].doc->targetSeconds;
+  CHECK(total <= 540);
+}
+
+TEST_CASE("lesson 11: every rung-3 target is a time-travel move, and the prelude stays",
+          "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-time.conf"));
+  REQUIRE(shell->startLevel(lessonIndex(*shell, "time")).has_value());
+  Session& s = *shell->session();
+  CHECK(s.game().plyCount() == 2);  // 1. Nf3 Nf6 were played for the player
+  const auto& step = *shell->tutorial().currentStep();
+  const auto goals = goalMoves(s.game(), step);
+  REQUIRE_FALSE(goals.empty());
+  for (const Move& g : goals) {
+    // The destination is on another turn or timeline than the source.
+    CHECK(g.to != g.from);
+    CHECK(moveText(s.variant(), g) != "");
+  }
+  // UNDO cannot take the prelude back, even after a wrong move and the tutor's own undo.
+  Action undo;
+  undo.kind = ActionKind::Undo;
+  (void)s.apply(undo);
+  CHECK(s.game().plyCount() == 2);
+  // Rung 3: the knight selected, only its time-travel targets lit.
+  shell->tutorial().requestHint(s);
+  shell->tutorial().requestHint(s);
+  shell->tutorial().requestHint(s);
+  CHECK(shell->tutorial().rung() == 3);
+  CHECK(s.selected() == goals.front().from);
+  std::vector<CellId> want;
+  for (const Move& g : goals)
+    if (g.from == goals.front().from) want.push_back(g.to);
+  auto lit = s.snapshot().highlighted();
+  std::vector<CellId> got(lit.begin(), lit.end());
+  std::sort(want.begin(), want.end());
+  std::sort(got.begin(), got.end());
+  want.erase(std::unique(want.begin(), want.end()), want.end());
+  got.erase(std::unique(got.begin(), got.end()), got.end());
+  CHECK(got == want);
+  // The player's own clicks solve it.
+  // Four goal moves, all of one knight (the b1 one is first in the legal order).
+  CHECK(goals.size() == 4);  // two knights, two time-travel jumps each
+  shell->restartLevel();  // the hinted piece is selected: a click on it would put it down
+  Action first;
+  first.kind = ActionKind::ClickCell;
+  first.cell = goals.front().from;
+  REQUIRE(s.apply(first).has_value());
+  first.cell = goals.front().to;
+  REQUIRE(s.apply(first).has_value());
+  while (s.advanceAnimation(1.0f)) {
+  }
+  shell->advanceTutorial(0.016f);
+  CHECK(shell->tutorial().phase() == TutorPhase::Solved);
+}
+
+TEST_CASE("lesson 12 completes after 16 plies, the game goes on and ends with a result panel",
+          "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-game.conf"));
+  REQUIRE(shell->startLevel(lessonIndex(*shell, "first-game")).has_value());
+  Session& s = *shell->session();
+  CHECK(shell->settings().vsComputer);
+  CHECK(shell->settings().computerLevel == 1);
+  REQUIRE(s.engineSide().has_value());
+  CHECK(*s.engineSide() == Color::Black);
+  CHECK_FALSE(shell->tutorialSuppressesResult());
+  int guard = 0;
+  while (shell->tutorial().phase() == TutorPhase::Playing && ++guard < 40) {
+    // The player's moves are a level-2 search's choices: a game that lasts.
+    s.startHintSearch(2);
+    const std::optional<Move> pick = s.finishHintSearch();
+    REQUIRE(pick.has_value());
+    const Move m = *pick;
+    Action a;
+    a.kind = ActionKind::ClickCell;
+    a.cell = m.from;
+    REQUIRE(s.apply(a).has_value());
+    a.cell = m.to;
+    REQUIRE(s.apply(a).has_value());
+    while (s.advanceAnimation(1.0f)) {
+    }
+    s.finishEngineMove();
+    while (s.advanceAnimation(1.0f)) {
+    }
+    shell->advanceTutorial(0.016f);
+    if (s.game().result() != GameResult::InProgress) break;
+  }
+  CHECK(shell->tutorial().phase() == TutorPhase::Complete);
+  CHECK((s.game().plyCount() >= 16 || s.game().result() != GameResult::InProgress));
+  CHECK(has(shell->settings().tutorialDone, "first-game"));
+  // Still a game: the player may move on.
+  if (s.game().result() == GameResult::InProgress) {
+    CHECK_FALSE(s.boardLocked());
+    CHECK_FALSE(shell->tutorialSuppressesResult());
+  }
+  CHECK(shell->screen() == Screen::Game);
+}
+
+TEST_CASE("HINT in the first game asks a search for the player's move and lights it",
+          "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-hint-game.conf"));
+  REQUIRE(shell->startLevel(lessonIndex(*shell, "first-game")).has_value());
+  Session& s = *shell->session();
+  CHECK(s.hintLevel() == 3);  // the spec's level; the Debug test below searches shallower
+  s.setHintLevel(1);
+  CHECK_FALSE(s.hintSearching());
+  shell->tutorial().requestHint(s);
+  CHECK(shell->tutorial().rung() >= 1);
+  CHECK(s.hintSearching());
+  // The frame loop polls the worker; wait for it the same way.
+  for (int i = 0; i < 4000 && shell->tutorial().rung() < 3; ++i) {
+    shell->advanceTutorial(0.016f);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  INFO("searching " << s.hintSearching() << " phase " << static_cast<int>(shell->tutorial().phase()));
+  REQUIRE(shell->tutorial().rung() == 3);
+  CHECK_FALSE(s.hintSearching());
+  REQUIRE(s.tutorFocus().has_value());
+  const TutorFocus focus = *s.tutorFocus();
+  REQUIRE(focus.targets.size() == 1);
+  bool legal = false;
+  for (const Move& m : s.game().legalMoves())
+    legal = legal || (m.from == focus.from && m.to == focus.targets[0]);
+  CHECK(legal);
+  // The piece is selected and only the hinted cell is lit.
+  CHECK(s.selected() == focus.from);
+  auto lit = s.snapshot().highlighted();
+  REQUIRE(lit.size() == 1);
+  CHECK(lit[0] == focus.targets[0]);
+  // Playing the lit move (the piece is already picked up) clears the hint.
+  Action a;
+  a.kind = ActionKind::ClickCell;
+  a.cell = focus.targets[0];
+  REQUIRE(s.apply(a).has_value());
+  while (s.advanceAnimation(1.0f)) {
+  }
+  shell->advanceTutorial(0.016f);
+  CHECK_FALSE(s.tutorFocus().has_value());
+  CHECK(shell->tutorial().rung() == 0);
+}
+
+TEST_CASE("a hint answer for a position that has moved on is dropped", "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-hint-stale.conf"));
+  REQUIRE(shell->startLevel(lessonIndex(*shell, "first-game")).has_value());
+  Session& s = *shell->session();
+  s.startHintSearch(3);
+  click(*shell, "e2");
+  click(*shell, "e4");
+  while (s.advanceAnimation(1.0f)) {
+  }
+  CHECK_FALSE(s.finishHintSearch().has_value());
+}
+
+TEST_CASE("a curated row teaches its board, then plays it against the computer",
+          "[app][tutorial]") {
+  struct Row {
+    const char* variant;
+    std::vector<const char*> ids;
+  };
+  const std::vector<Row> rows{{"standard", {"pick-up", "mate"}},
+                              {"cylinder", {"door", "neighbours"}},
+                              {"torus", {"doughnut", "behind-you"}},
+                              {"cube5", {"up"}},
+                              {"5d", {"time"}}};
+  for (const Row& row : rows) {
+    INFO(row.variant);
+    const auto path = tempSettings("tutor-row.conf");
+    auto shell = makeShell(path);
+    shell->settings().vsComputer = false;
+    const auto lessons = shell->rowLessons(row.variant);
+    REQUIRE(lessons.size() == row.ids.size());
+    REQUIRE(shell->startRow(row.variant).has_value());
+    for (std::size_t k = 0; k < row.ids.size(); ++k) {
+      REQUIRE(shell->tutorialActive());
+      CHECK(shell->tutorial().doc()->id == row.ids[k]);
+      CHECK(shell->currentVariant() == row.variant);
+      CHECK(shell->screen() == Screen::Game);
+      doPresses(*shell);
+      Session& s = *shell->session();
+      const auto goals = goalMoves(s.game(), shell->tutorial().currentStep()[0]);
+      REQUIRE_FALSE(goals.empty());
+      Action a;
+      a.kind = ActionKind::ClickCell;
+      a.cell = goals.front().from;
+      REQUIRE(s.apply(a).has_value());
+      a.cell = goals.front().to;
+      REQUIRE(s.apply(a).has_value());
+      while (s.advanceAnimation(1.0f)) {
+      }
+      shell->advanceTutorial(0.016f);
+      REQUIRE(shell->tutorial().phase() == TutorPhase::Solved);
+      CHECK(shell->rowEndsHere() == (k + 1 == row.ids.size()));
+      shell->nextLevel();
+    }
+    // After the last lesson of the row: an ordinary game on that variant, against the
+    // computer at level 1, from the opening array.
+    CHECK_FALSE(shell->tutorialActive());
+    CHECK(shell->screen() == Screen::Game);
+    CHECK(shell->currentVariant() == row.variant);
+    Session& s = *shell->session();
+    CHECK(s.game().plyCount() == 0);
+    REQUIRE(s.engineSide().has_value());
+    CHECK(*s.engineSide() == Color::Black);
+    CHECK(s.engineOptions().level == 1);
+    CHECK_FALSE(shell->tutorialSuppressesResult());
+    // The game is the session's only: the saved settings keep the player's own.
+    CHECK_FALSE(Settings::load(path).vsComputer);
+    shell->go(Screen::MainMenu);
+    CHECK_FALSE(shell->settings().vsComputer);
+  }
+}
+
+TEST_CASE("a variant with no lesson has no row path", "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-row-none.conf"));
+  CHECK(shell->rowLessons("klein").size() == 1);  // lesson 8
+  CHECK(shell->rowLessons("mustcapture").empty());
+}
+
+TEST_CASE("the first-run offer and the surprise caption", "[app][tutorial]") {
+  const auto path = tempSettings("tutor-firstrun.conf");
+  auto shell = Shell::create({"standard", "cylinder", "torus"}, path);
+  shell->tutorial().setLevels(
+      io::loadTutorialLevels(test::repoRoot() / "assets/tutorial/levels"));
+  CHECK(shell->offersTutorial());
+  shell->settings().tutorialDone = "pick-up";
+  CHECK_FALSE(shell->offersTutorial());
+  shell->settings().tutorialDone.clear();
+  CHECK(shell->offersTutorial());
+  shell->dismissWelcome();
+  CHECK_FALSE(shell->offersTutorial());
+  // Nothing was drawn by SURPRISE ME on a fresh hub, so there is nothing to caption.
+  CHECK(shell->lastSurprise().empty());
+  const std::string v = shell->surpriseVariant();
+  CHECK(shell->lastSurprise() == v);
 }

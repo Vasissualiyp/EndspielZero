@@ -283,6 +283,22 @@ void Tutorial::advance(float dt, Session& s, Settings& st) {
   std::size_t ply = s.game().plyCount();
   if (step->goal == io::TutorGoal::Play) {
     clock_ += dt;
+    // HINT's answer (M31.6): the computer's choice for the player, lit once the search
+    // is back; any move played since the question makes it stale.
+    if (rung_ > 0 && ply != hintPly_) {
+      rung_ = 0;
+      s.setTutorFocus(std::nullopt);
+    } else if (rung_ > 0 && s.hintSearching()) {
+      if (const std::optional<Move> hint = s.pollHintSearch()) {
+        TutorFocus f;
+        f.from = hint->from;
+        f.targets.push_back(hint->to);
+        s.setTutorFocus(std::move(f));
+        rung_ = 3;
+      } else if (!s.hintSearching()) {
+        rung_ = 0;  // the answer was stale or there was none
+      }
+    }
     const std::size_t want =
         armedPly_ + static_cast<std::size_t>(std::max(step->plies, 0));
     if (s.game().result() != GameResult::InProgress || ply >= want)
@@ -338,6 +354,19 @@ void Tutorial::advance(float dt, Session& s, Settings& st) {
 }
 
 void Tutorial::requestHint(Session& s) {
+  if (const io::TutorialStep* step = currentStep();
+      step != nullptr && step->goal == io::TutorGoal::Play) {
+    // A game has no goal move to show: ask a level-3 search what it would play for the
+    // player, on the worker, and light that.
+    if (phase_ != TutorPhase::Playing || s.game().result() != GameResult::InProgress ||
+        s.engineToMove())
+      return;
+    s.setTutorFocus(std::nullopt);
+    s.startHintSearch(s.hintLevel());
+    hintPly_ = s.game().plyCount();
+    rung_ = 1;
+    return;
+  }
   if (phase_ != TutorPhase::Playing || rung_ >= 3) return;
   ++rung_;
   applyHelp(s);

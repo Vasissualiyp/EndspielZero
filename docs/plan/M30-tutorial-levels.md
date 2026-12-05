@@ -1226,3 +1226,55 @@ and pins that the lesson starts on the initial view, which is the condition unde
 draws no INITIAL button; the VR capture uses `--vr-t 30`. Tests: `[tutorial]` 39 cases / 1799
 assertions; `[render],[app],[view]` plus `[tutorial]` 974 cases / 21,724,558 assertions pass;
 `gui-tutorial` passes (the timeout is 1800 s: more captures); precommit OK.
+
+**M31.6 built 2026-12-05 (Claude Sonnet 5.5).** The time lesson, the first game and the front door.
+`assets/tutorial/levels/11-time.toml` (`5d`, `start = "variant"`, the two-move prelude, undo floor at
+ply 2, goal `timetravel`, terms `time travel` and `timeline`) and `12-first-game.toml` (cylinder, a
+`play` step: `engine:1` as Black, complete after 16 plies or at the game's end, the game goes on;
+the existing LIBRARY / LESSONS card is the completion toast). HINT in lesson 12 is a new session
+seam: `Session::startHintSearch(level)` / `pollHintSearch` / `finishHintSearch` run `ai::chooseMove`
+at level 3 (`setHintLevel`, so a Debug test can search shallower) on a copy of the game with the
+hint's own `Evaluator` (it never races the opponent's worker); `Tutorial::requestHint` starts it,
+`Tutorial::advance` polls it and lights the answer through `setTutorFocus` (rung 3), and any move
+played since the question clears it. The curated rows teach their board (2.8):
+`Shell::rowLessons(variant)` (the lessons of that variant, a `play` lesson not among them),
+`startRow`, `rowEndsHere`, `startRowGame`: standard plays lessons 1-2, cylinder 3-4, torus 5-6,
+cube5 9, 5d 11, then on the last success card the button reads PLAY A GAME (a word button in
+place of NEXT, with "Next: a game on <variant> against the computer." under the line, and on the
+torus the second-pawn-row sentence of risk 4) and starts the variant's opening array in place (the
+board reboots, as a lesson's does: no new session, so no fake board move in the lab) against the
+computer at level 1; the player's own opponent settings stay in the snapshot, so the file never
+sees `vs_computer`. The first-run offer: `Shell::offersTutorial()` (`!seenWelcome` and no lesson
+done) draws "New here? Twelve short lessons, about 10 minutes." (`widgets::firstRunCaption`) under
+the main menu's Tutorial row and gives that row the keyboard focus once. SURPRISE ME's caption
+reads `Shell::lastSurprise()`, so a fresh hub has none. Debug access: console `tutorial row
+<variant>`, `tutorial hint` waits for a game's search, `tutorial solve` plays a game to its
+completion; CLI `--tutorial-done A,B`; help, `docs/debug-console.md` and AGENTS.md updated.
+Tests: `[app][tutorial]` lessons 11/12 in course order and the 540 s budget; lesson 11's goal
+moves, UNDO cannot take the prelude back, rung 3 lights exactly the knight's targets and the
+player's clicks solve it; lesson 12 through the Shell with `finishEngineMove` completes (16 plies
+or a game end), the game is still playable and the result is not suppressed; HINT's search
+lights one legal move and a move clears it; a stale hint answer is dropped; each curated row's
+path (its lessons in order, then an opening-array game against the computer at level 1, the saved
+file unchanged); the first-run offer and the surprise caption. The table-driven solve/fail case
+and the no-dead-end walk skip lesson 12's move goal (it has none; restart and leave are checked).
+`[render][gpu][tutorial]`: coaches of lessons 11 and 12 and of a row's last card (standard,
+torus) at scales 1 and 3 in both themes (inside the screen, clear of the other panels, no
+scrolling text), PLAY A GAME in place of NEXT, the main menu pane taller with the offer and the
+Tutorial row holding the navigation focus; `[widgets]` `firstRunCaption`. `gui-tutorial` gained
+twelve captures (taken twice each, byte-identical, exit 0): lesson 11 rung 3 lights the knight's
+cell, solved it draws a second row of boards, lab on is the VR; lesson 12 at ply 2 is not the
+opening and HINT lights the board; the hub with progress marks and the main menu's offer differ
+from their plain forms. Sheets in `out/m31/6/` (`sheet_l11`, `sheet_l12`, `sheet_front`,
+`sheet_3x`), all looked at. Deviations: (1) lesson 11 has **four** goal moves, two for each
+knight (the b1 knight's first in the legal order), not the single solution the design recorded;
+rung 3 shows the first knight's two, and either knight solves it. (2) The first-run caption
+says "about 10 minutes" (the sum of the loaded lessons' `target_seconds`, as the hub's does), not
+"ten". (3) The row's last card button is the word PLAY A GAME (a destination, like LIBRARY),
+not the M29 NEXT icon. (4) The hub rows go straight into the first lesson (no card). (5) The
+console `tutorial hint` blocks for a game's search (30 s at most). Observed, not fixed: at 3x the
+hub's "Continue: lesson n - title" row is cut at the pane's edge, and the main menu pane scrolls
+(it already did without the caption); both are M31.7's readability pass.
+Gates: `tools/precommit.sh` prints `precommit: OK`; `[render],[app],[view]` 980 cases / 21,725,332
+assertions pass; `[tutorial]` (the lesson, row, hint and first-run cases among them) passes;
+`ctest -L gui` 82/82 (`gui-tutorial` 1,680 s).

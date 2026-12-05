@@ -72,6 +72,7 @@ std::string gTutorial, gTutorialCard;
 int gTutorialStep = 0;
 int gTutorialHint = 0;
 bool gTutorialSolved = false, gTutorialWrong = false, gTutorialLive = false;
+std::string gTutorialDone;  // --tutorial-done a,b: lessons already done (hub marks, first-run offer)
 int gCoach = -1;  // --coach 0|1: draw the lesson's coach panel (default on)
 bool gMatteCapture = false;
 bool gDevOverlay = false;
@@ -2265,6 +2266,7 @@ void syncAdjacent(app::Shell& shell) {
 /// commands so a capture shows exactly what a console session would.
 bool setupTutorialCapture(app::Shell& shell) {
   if (gCoach >= 0) shell.settings().tutorialCoach = gCoach == 1;
+  if (!gTutorialDone.empty()) shell.settings().tutorialDone = gTutorialDone;
   if (gTutorial.empty() && gTutorialCard.empty()) return true;
   app::DebugConsole console;
   const auto run = [&](const std::string& line) {
@@ -3696,7 +3698,8 @@ int main(int argc, char** argv) {
           "--tutorial N|ID starts that lesson on the game screen, settled (M31.3); with\n"
           "--tutorial-step K (satisfy K press steps), --tutorial-hint R (rung 0..3),\n"
           "--tutorial-wrong, --tutorial-solved. --tutorial-card N|ID shows its card.\n"
-          "--coach 0|1 hides or draws the lesson's coach panel.\n"
+          "--coach 0|1 hides or draws the lesson's coach panel; --tutorial-done A,B marks\n"
+          "those lessons done for this run (the hub's marks, the first-run offer).\n"
           "--seam-hover AXIS pins that drawn axis's seam-legend highlight for this run.\n"
           "--adjacent draws the board's neighbours through its glued edges (M22.2, one\n"
           "ring since M26.1); --adjacent-amount 0..1 the reveal.\n"
@@ -3814,6 +3817,8 @@ int main(int argc, char** argv) {
       gTutorialStep = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
     else if (arg == "--tutorial-hint" && i + 1 < argc)
       gTutorialHint = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
+    else if (arg == "--tutorial-done" && i + 1 < argc)
+      gTutorialDone = argv[++i];
     else if (arg == "--coach" && i + 1 < argc)
       gCoach = std::strtol(argv[++i], nullptr, 10) != 0 ? 1 : 0;
     else if (arg == "--tutorial-solved")

@@ -3620,8 +3620,15 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     std::string body;
     std::string gloss;
     std::string hintLine;
+    const bool rowEnd = shell.rowEndsHere();
     if (done) {
       body = doc.solved;
+      // The last lesson of a curated row hands over to a game on that board (M30 2.8).
+      if (rowEnd) {
+        gloss = "Next: a game on " + doc.variant + " against the computer.";
+        if (doc.variant == "torus")
+          gloss += " Each army has a second pawn row that marches the other way.";
+      }
     } else if (phase == app::TutorPhase::Wrong) {
       body = coachWrongText(controlIconsOn_);
     } else {
@@ -3770,9 +3777,12 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         ImGui::SameLine();
         next = widgets::button("LESSONS", t, w.second, false, false, true, actionF);
       } else {
-        const auto w = pair(90, 100);
-        next =
-            coachControl("NEXT", "next", "Next lesson", "N", true, false, true, w.first);
+        const auto w = rowEnd ? pair(150, 100) : pair(90, 100);
+        // The row's last lesson has no next lesson: its NEXT starts the game (a word, the
+        // one control that is a destination).
+        next = rowEnd ? widgets::button("PLAY A GAME", t, w.first, true, false, true, actionF)
+                      : coachControl("NEXT", "next", "Next lesson", "N", true, false, true,
+                                     w.first);
         ImGui::SameLine();
         again = coachControl("REPLAY", "reset", "Replay the lesson", nullptr, false,
                              false, true, w.second);

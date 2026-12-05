@@ -1,0 +1,17 @@
+# M30 lesson 12: a real game on the cylinder against the computer at level 1.
+# The lesson completes after 16 plies or at the game's end; the game goes on.
+schema = 1
+id = "first-game"
+title = "Your first game"
+idea = "A real game, on a board with one twist you now understand."
+variant = "cylinder"
+start = "variant"
+solved = "That is the course. Keep playing, or open the library to try any board."
+target_seconds = 120
+
+[[step]]
+text = "A real game on the cylinder against the computer. Checkmate wins - and remember the edges."
+goal = "play"
+plies = 16
+opponent = "engine:1"
+hint = "The computer's choice for you is lit. It is a suggestion, not an order."

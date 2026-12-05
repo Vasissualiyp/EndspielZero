@@ -265,6 +265,24 @@ class Shell {
   /// The lesson "Continue" starts: the first loadable lesson after `tutorialLast` that is
   /// not done (the first one when none was started); nullopt when all are done.
   [[nodiscard]] std::optional<std::size_t> continueLevel() const;
+  /// M30 2.8: the lessons a curated "Start here" row teaches - those whose variant is
+  /// `variant`, in course order, a `play` lesson not among them (the game is the row's end).
+  [[nodiscard]] std::vector<std::size_t> rowLessons(const std::string& variant) const;
+  /// Start a curated row: its first lesson now, the others as each is solved, then an
+  /// ordinary game on `variant` against the computer at level 1 (for this session only,
+  /// the player's own settings are what the file keeps). Fails when the row has no lesson.
+  Result<void> startRow(const std::string& variant);
+  /// The running lesson is the last of a row: its NEXT is "play a game on <variant>".
+  [[nodiscard]] bool rowEndsHere() const noexcept;
+  /// The variant of the row being taught, or empty when the course is not on a row.
+  [[nodiscard]] const std::string& rowVariant() const noexcept { return rowVariant_; }
+  /// First run (M30 2.8): the main menu offers the tutorial with a caption while the
+  /// welcome was never seen and no lesson is done.
+  [[nodiscard]] bool offersTutorial() const noexcept {
+    return !settings_.seenWelcome && settings_.tutorialDone.empty();
+  }
+  /// The variant SURPRISE ME last drew in this session; empty before the first draw.
+  [[nodiscard]] const std::string& lastSurprise() const noexcept { return lastSurprise_; }
   /// A puzzle lesson runs: the result panel is not built for it.
   [[nodiscard]] bool tutorialSuppressesResult() const noexcept;
   /// Drive the tutor one frame (game screen only), recording a solved lesson.
@@ -628,6 +646,10 @@ class Shell {
   OverturePlayer overtures_;
   /// Where "Surprise me" is in the library, so repeated presses move on (M14.2).
   std::size_t surpriseCursor_{0};
+  std::string lastSurprise_;  ///< what SURPRISE ME last drew (the hub captions it)
+  std::string rowVariant_;    ///< the curated row being taught (M31.6)
+  std::vector<std::size_t> rowLessons_;
+  void startRowGame();
   std::unique_ptr<Editor> editor_;
   bool editorLeaveRequested_{false};
   bool forceLeaveEditor_{false};

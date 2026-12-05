@@ -212,6 +212,10 @@ void eyebrow(const char* text, const view::Theme& theme, ImFont* monoFont, float
 /// they take, from their `target_seconds` ("Two short lessons, about a minute").
 [[nodiscard]] std::string lessonsCaption(const std::vector<int>& targetSeconds);
 
+/// The line under the main menu's Tutorial row for a first-run player (M31.6): "New here?
+/// Twelve short lessons, about 10 minutes." - empty when no lesson loaded.
+[[nodiscard]] std::string firstRunCaption(const std::vector<int>& targetSeconds);
+
 /// The size a title of natural `size` and width `wide` is set at in a pane `room` wide:
 /// it steps down to fit, to half at the least (M31.3 review, round 2).
 [[nodiscard]] float fitTitleSize(float size, float wide, float room) noexcept;

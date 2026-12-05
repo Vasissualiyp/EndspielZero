@@ -247,6 +247,25 @@ UiRequest Ui::buildMainMenu(app::Shell& shell) {
       else
         shell.go(entry.screen);
     }
+    // A first-run player is offered the lessons, never taken into them (M30 2.8): the
+    // row has the keyboard focus and a caption.
+    if (entry.screen == app::Screen::Welcome && shell.offersTutorial()) {
+      if (!firstRunFocused_) {
+        ImGui::SetKeyboardFocusHere(-1);
+        firstRunFocused_ = true;
+      }
+      std::vector<int> seconds;
+      for (const auto& level : shell.tutorial().levels())
+        if (level.doc) seconds.push_back(level.doc->targetSeconds);
+      ImGui::PushFont(static_cast<ImFont*>(fontSmall_));
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneDim));
+      ImGui::PushTextWrapPos(0.0f);
+      ImGui::TextWrapped("%s", widgets::firstRunCaption(seconds).c_str());
+      ImGui::PopTextWrapPos();
+      ImGui::PopStyleColor();
+      ImGui::PopFont();
+      ImGui::Dummy(ImVec2(0, px(4)));
+    }
   }
 
   endScreenPane();
@@ -523,7 +542,14 @@ UiRequest Ui::buildWelcome(app::Shell& shell) {
   // The curated path: standard first, exotic last. A front door, not a gate.
   for (const app::CuratedVariant& c : app::curatedVariants()) {
     if (menuEntry(c.name.c_str(), row++, t, actionFont(), width, true, scale_)) {
-      start(c.name);
+      // A board with lessons teaches itself first, then plays (M30 2.8); the rest start
+      // as a game.
+      if (shell.rowLessons(c.name).empty()) {
+        start(c.name);
+      } else {
+        shell.dismissWelcome();
+        (void)shell.startRow(c.name);
+      }
       break;
     }
     caption(c.what.c_str());
@@ -531,7 +557,9 @@ UiRequest Ui::buildWelcome(app::Shell& shell) {
   if (menuEntry("Surprise me", row++, t, actionFont(), width, true, scale_)) {
     start(shell.surpriseVariant());
   }
-  const std::string surprise = shell.currentVariant();
+  // Only once a pick was drawn this session: on a fresh hub the caption would describe
+  // whatever board happens to be loaded, not a surprise (M31.6).
+  const std::string surprise = shell.lastSurprise();
   if (!surprise.empty()) {
     // Say why the last pick is strange, so a random choice still teaches.
     const std::string why = shell.variantDescription(surprise);

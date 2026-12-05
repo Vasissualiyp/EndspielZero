@@ -330,6 +330,20 @@ class Session {
   /// Block until the running search answers and play it: for captures and tests, which
   /// have no frame loop to wait across.
   void finishEngineMove();
+  /// M31.6: the computer's preferred move for the side to move, asked of a search at
+  /// `level` on a worker of its own (a copy of the game and its own evaluator, so it never
+  /// touches the opponent's). Nothing is played. A search already running is abandoned.
+  void startHintSearch(int level);
+  [[nodiscard]] bool hintSearching() const noexcept { return hintJob_.valid(); }
+  /// How hard HINT looks (the tutor's first game asks for 3: a good move, not the best;
+  /// a Debug test turns it down to stay quick).
+  void setHintLevel(int level) noexcept { hintLevel_ = level; }
+  [[nodiscard]] int hintLevel() const noexcept { return hintLevel_; }
+  /// The answer if the worker has finished and the position is still the one asked about;
+  /// nullopt while it runs or when the answer is stale (then the search is gone).
+  [[nodiscard]] std::optional<Move> pollHintSearch();
+  /// Block for the answer (captures and tests).
+  [[nodiscard]] std::optional<Move> finishHintSearch();
   /// Move the animation on. Returns true while something is still moving, which is how
   /// the front end knows to keep drawing frames.
   bool advanceAnimation(float dt);
@@ -688,6 +702,14 @@ class Session {
   std::uint64_t engineAskedHash_{0};
   std::size_t engineAskedPly_{0};
   float engineClock_{0.0f};
+  int hintLevel_{3};
+  std::unique_ptr<ai::Evaluator> hintEval_;  ///< the hint's own, so it never races the opponent's
+  std::future<ai::SearchResult> hintJob_;
+  std::shared_ptr<std::atomic<bool>> hintStop_;
+  std::uint64_t hintAskedHash_{0};
+  std::size_t hintAskedPly_{0};
+  [[nodiscard]] std::optional<Move> takeHintAnswer(const ai::SearchResult& r);
+  void stopHint();
   void stopEngine();
   void startEngine();
   void takeEngineAnswer(const ai::SearchResult& r);

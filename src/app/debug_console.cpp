@@ -4,6 +4,8 @@
 #include <cstdio>
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -136,8 +138,8 @@ void tutorClicks(Shell& shell, CellId from, CellId to, bool live = false) {
 
 std::string tutorialCommand(Shell& shell, const std::vector<std::string>& w) {
   const std::string usage =
-      "usage: tutorial [start <n|id>|card <n|id>|hint|solve [live]|wrong|press|skip|next|"
-      "progress reset|off]";
+      "usage: tutorial [start <n|id>|card <n|id>|row <variant>|hint|solve [live]|wrong|"
+      "press|skip|next|progress reset|off]";
   if (w.size() == 1) return tutorStatus(shell);
   const std::string& sub = w[1];
   Tutorial& t = shell.tutorial();
@@ -156,6 +158,12 @@ std::string tutorialCommand(Shell& shell, const std::vector<std::string>& w) {
       return "card of lesson " + std::to_string(*which + 1);
     }
     if (auto ok = shell.startLevel(*which); !ok) return ok.error().message;
+    return tutorStatus(shell);
+  }
+  if (sub == "row") {
+    // A curated "Start here" row: its lessons, then a game on that board (M31.6).
+    if (w.size() != 3) return usage;
+    if (auto ok = shell.startRow(w[2]); !ok) return "cannot: " + ok.error().message;
     return tutorStatus(shell);
   }
   if (sub == "progress") {
@@ -213,10 +221,37 @@ std::string tutorialCommand(Shell& shell, const std::vector<std::string>& w) {
     }
     if (sub == "hint") {
       t.requestHint(*s);
+      // A game's HINT is a search on a worker; the frame loop would poll it, a console
+      // line (and a capture) waits for the answer so the board shows it.
+      for (int i = 0; i < 30000 && s->hintSearching(); ++i) {
+        shell.advanceTutorial(0.0f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      }
+      shell.advanceTutorial(0.0f);
       return tutorStatus(shell);
     }
     const io::TutorialStep* step = t.currentStep();
     if (step == nullptr) return "no lesson is running";
+    if (sub == "solve" && step->goal == io::TutorGoal::Play) {
+      // A game is "solved" by playing it: the player's moves are a level-1 search's
+      // choices, the computer answers, until the lesson completes (or the game ends).
+      const int level = s->hintLevel();
+      s->setHintLevel(1);
+      for (int i = 0; i < 80 && t.phase() == TutorPhase::Playing &&
+                      s->game().result() == GameResult::InProgress;
+           ++i) {
+        s->startHintSearch(1);
+        const std::optional<Move> pick = s->finishHintSearch();
+        if (!pick) break;
+        tutorClicks(shell, pick->from, pick->to);
+        s->finishEngineMove();
+        while (s->advanceAnimation(1.0f)) {
+        }
+        shell.advanceTutorial(0.0f);
+      }
+      s->setHintLevel(level);
+      return tutorStatus(shell);
+    }
     if (sub == "solve") {
       const auto goal = goalMoves(s->game(), *step);
       if (goal.empty()) return "this step is not a move: press its control";
@@ -787,8 +822,8 @@ std::string DebugConsole::help() {
          "leaves\n"
          "hudfx [turn|move|think|all]  preview the HUD turn flip, new ledger row, or "
          "toggle the thinking indicator\n"
-         "tutorial [start <n|id>|card <n|id>|hint|solve [live]|wrong|press|skip|next|progress "
-         "reset|off]\n"
+         "tutorial [start <n|id>|card <n|id>|row <variant>|hint|solve [live]|wrong|press|skip|"
+         "next|progress reset|off]\n"
          "                           the lessons: status; start one; raise the hint; "
          "play the first\n"
          "                           goal move or the first wrong move by clicks; skip; "

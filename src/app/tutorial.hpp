@@ -91,6 +91,7 @@ class Tutorial {
   float wrongClock_{0.0f};
   std::optional<Position> armed_;  ///< the position the player is about to move from
   std::size_t armedPly_{0};
+  std::size_t hintPly_{0};  ///< the ply a `play` lesson's HINT was asked at
 };
 
 }  // namespace cb::app

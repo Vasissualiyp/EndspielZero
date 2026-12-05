@@ -178,9 +178,11 @@ std::string Shell::surpriseVariant() {
     const std::string& name = library_[(surpriseCursor_ + i) % library_.size()];
     if (name != "standard") {
       surpriseCursor_ = (surpriseCursor_ + i + 1) % library_.size();
+      lastSurprise_ = name;
       return name;
     }
   }
+  lastSurprise_ = library_.front();
   return library_.front();
 }
 
@@ -643,8 +645,77 @@ Result<void> Shell::startLevel(std::size_t i) {
   return {};
 }
 
+std::vector<std::size_t> Shell::rowLessons(const std::string& variant) const {
+  std::vector<std::size_t> out;
+  const auto& levels = tutorial_.levels();
+  for (std::size_t i = 0; i < levels.size(); ++i) {
+    if (!levels[i].doc || levels[i].doc->variant != variant) continue;
+    const bool game = std::any_of(levels[i].doc->steps.begin(), levels[i].doc->steps.end(),
+                                  [](const io::TutorialStep& st) {
+                                    return st.goal == io::TutorGoal::Play;
+                                  });
+    if (!game) out.push_back(i);
+  }
+  return out;
+}
+
+Result<void> Shell::startRow(const std::string& variant) {
+  const std::vector<std::size_t> lessons = rowLessons(variant);
+  if (lessons.empty()) return fail(ErrorCode::OutOfRange, "no lesson teaches this board");
+  endTutorialRun();
+  rowVariant_ = variant;
+  rowLessons_ = lessons;
+  if (auto ok = startLevel(lessons.front()); !ok) {
+    rowVariant_.clear();
+    rowLessons_.clear();
+    return ok;
+  }
+  return {};
+}
+
+bool Shell::rowEndsHere() const noexcept {
+  return !rowVariant_.empty() && tutorial_.current() && !rowLessons_.empty() &&
+         *tutorial_.current() == rowLessons_.back();
+}
+
+void Shell::startRowGame() {
+  // The row's lessons are over: the same board, from its opening array, against the
+  // computer at level 1. The session stays (the board reboots, as a lesson's does), and
+  // the snapshot stays too, so the file keeps the player's own opponent settings and the
+  // game ends the course run when the player leaves it.
+  rowVariant_.clear();
+  rowLessons_.clear();
+  tutorial_.end();
+  tutorSeenPhase_ = TutorPhase::Off;
+  clearTutorSession();
+  cardLevel_.reset();
+  if (session_ == nullptr) return;
+  if (tutorSnapshot_) tutorSnapshot_->applyTo(settings_);
+  settings_.geometryView = false;
+  settings_.geometryFormed = 0.0f;
+  settings_.showAdjacent = false;
+  settings_.adjacentFormed = 1.0f;
+  settings_.adjacentLeaving = false;
+  settings_.vsComputer = true;
+  settings_.computerPlaysWhite = false;
+  settings_.computerLevel = 1;
+  session_->restartFromVariantStart();
+  session_->markInitialFlatView(settings_.flatView);
+  applySettings();
+  if (screen_ != Screen::Game) go(Screen::Game);
+}
+
 void Shell::nextLevel() {
   if (!tutorial_.current()) return;
+  if (!rowVariant_.empty()) {
+    // A curated row: its lessons, then its game (M30 2.8).
+    const auto at = std::find(rowLessons_.begin(), rowLessons_.end(), *tutorial_.current());
+    if (at != rowLessons_.end() && at + 1 != rowLessons_.end())
+      (void)startLevel(*(at + 1));
+    else
+      startRowGame();
+    return;
+  }
   const auto& levels = tutorial_.levels();
   std::size_t j = *tutorial_.current() + 1;
   while (j < levels.size() && !levels[j].doc) ++j;
@@ -697,6 +768,8 @@ void Shell::endTutorialRun() {
   tutorSeenPhase_ = TutorPhase::Off;
   clearTutorSession();
   cardLevel_.reset();
+  rowVariant_.clear();
+  rowLessons_.clear();
   if (tutorSnapshot_) {
     tutorSnapshot_->applyTo(settings_);
     tutorSnapshot_.reset();
