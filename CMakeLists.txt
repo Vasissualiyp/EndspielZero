@@ -64,6 +64,11 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/lab/
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/pieces/
         DESTINATION share/endspielzero/assets/pieces
         FILES_MATCHING PATTERN "*.toml")
+# The shared move-set library (movesets/*.moveset) is read by every variant that names a
+# move-set ("queen", "knight", ...): an install without it cannot even parse `standard`.
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/movesets/
+        DESTINATION share/endspielzero/movesets
+        FILES_MATCHING PATTERN "*.moveset")
 # The bundled showcase games for the "Watch a game" action (M12.8) are content too: the
 # menu reads them at startup, so an install that left them behind would ship a dead row.
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/games/

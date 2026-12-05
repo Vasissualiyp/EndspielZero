@@ -31,8 +31,8 @@ void setMovesetDirs(std::vector<std::filesystem::path> dirs) {
 std::vector<std::filesystem::path> movesetDirs() {
   if (!configured().empty()) return configured();
   std::vector<std::filesystem::path> found;
-  for (const char* base : {"movesets", "../movesets", "../../movesets", "share/chessbox/movesets",
-                           "/usr/share/chessbox/movesets"}) {
+  for (const char* base : {"movesets", "../movesets", "../../movesets", "share/endspielzero/movesets",
+                           "/usr/share/endspielzero/movesets"}) {
     if (std::filesystem::is_directory(base)) {
       found.emplace_back(base);
       break;

@@ -98,3 +98,22 @@ Planned 2026-12-04.
    previously failed outright, so it cannot have been the user's case unless they have a `variants/` there) is now
    also covered. Open question for the user: how they launch the game.
 4. *Minor (defect 4).* No change asked; agreed.
+
+**Review fixes 2026-12-04 (round 2).**
+1. *Installed build (review defect 1: right).* No install rule shipped `movesets/`, so an installed copy could not parse
+   `standard`; round 1's claim that an install prefix is covered was **wrong** and is withdrawn. Fixed: `install(DIRECTORY
+   movesets/ ... share/endspielzero/movesets *.moveset)` in `CMakeLists.txt`, and the old `share/chessbox/...` candidates in
+   `movesetDirs()` renamed to `share/endspielzero/...`. Test first: ctest `gui-m34-install`
+   (`tests/check_m34_install.cmake`) runs `cmake --install` into `/tmp/endspielzero-m34-install` (outside the repo, or the
+   executable walk would find the source tree's `movesets/`), starts the installed binary from an unrelated directory and
+   from the prefix, and requires success, no `figurines` line on stderr and a frame equal to the repo-root frame. It failed
+   before the fix with `no moveset is called 'queen'`, and passes now.
+2. *Sheets (defect 2: right).* My round-1 sheets had no text (ImageMagick had no font). Regenerated with DejaVu: every
+   tile of `out/m34/contact-lvp.png`, `contact-gpu.png` carries "device theme lab side figurines"; every
+   `out/m34/sheet4x-*.png` has a caption (left `--figurines 0`, right `1`; top near rank, bottom far rank). Moved from
+   `out/m34r/` to `out/m34/` as the spec asks (the raw `.ppm` captures stay in `out/m34r/`). Looked at the GPU contact
+   sheet and the GPU console lab-on white 4x sheet: the turned figurines against the faceted primitives, as before.
+3. *Root cause (defect 3).* Still **unknown**. New fact: the user's main-tree binary draws the figurines from the repo root
+   with their own settings file (`settings_version = 2`, `figurines = true`). Remaining suspects: an installed or `nix run`
+   copy (the install gap above was real and is closed) or how the game is launched. Question for the user stands.
+4. *Nit (defect 4).* Agreed; the two exe-walks stay duplicated because `io` must not depend on `gui`.
