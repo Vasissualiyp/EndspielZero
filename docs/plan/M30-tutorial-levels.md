@@ -1124,3 +1124,20 @@ brighten at rung 2 and the rook and the knight are lit at rung 3; at rung 3 on l
 bishop, the knight and the knight's cell on the copy are lit; on the torus shape rung 3 lights
 the rook's cell and the knight's. Gates: see the commit message.
 
+**M31.4 review fixes, round 1, 2026-12-05 (Claude Sonnet 5.5).** All four defects were right.
+(1) The "copy's g5 is lit" check measured the main board's corner and the seam rail; it now
+measures the left copy's own g5 cell (box 640,372-690,402 at 1920x1080, `--hud-framing 0`)
+at rung 3 against rung 2 (both carry the seam pin, so no rail can pass it): the cell must
+change and its red channel must rise (91 -> 117), and a non-target copy cell must not move
+(0). The Status line above that said the old box tested it was wrong. (2) Every sheet in
+`out/m31/4/` was remade from the current build (icons, not words). (3) Added the missing
+frames: lessons 4 and 5 at rung 2 of the press step (ADJ / SHAPE ringed), lessons 4 and 5 at
+every rung after the press, and lab on for all four lessons (settled, after the press, rung 3,
+lesson 5 on the shape at rungs 0 and 2); all looked at. (4) The seam pin on the shape reads
+(a purple band across the torus widens and brightens at rung 2); no code change was needed,
+but it is now asserted: `l5s0` against `l5s2`, the band's luma rises (95.8 -> 102.5, margin 3
+levels) and nothing far from the shape moves. Minor: lesson 3's rail check now measures a box
+on each rail (rails rise by at least 5 levels: left 35 -> 60, right 72 -> 113) and the board's
+middle must not change; the `gui-tutorial` timeout is 900 s. Observation for M31.7: the
+doughnut is drawn small (about 500 px of 1920). The "Sonnet 5.5" trailer is the attribution the
+harness specifies, so it stays.
