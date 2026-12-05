@@ -7,6 +7,9 @@
 #     lesson differs only inside the top-centre band;
 #   - after a wrong move UNDO is ringed (the dock band changes);
 #   - captures default to lab off, so `--lab 0` is the default capture.
+# M31.4 (lessons 3-6): the seam pin brightens lesson 3's rails, the copy's g5 is lit on lesson
+# 4, the shape differs from the flat board on lesson 5, lesson 6 shows the check vignette, and
+# the lab deploy of lesson 3 differs from its settled board and repeats byte for byte.
 include("${CMAKE_CURRENT_LIST_DIR}/ppm_region.cmake")
 set(DIR "${OUT_DIR}/tutorial")
 file(MAKE_DIRECTORY "${DIR}")
@@ -43,6 +46,17 @@ shot(res --tutorial 2 --tutorial-solved --result --end-t 9)
 shot(resless --tutorial 2 --tutorial-solved --end-t 9)
 shot(x3 --tutorial 1 --ui-scale 3)
 shot(x3r3 --tutorial 1 --tutorial-hint 3 --ui-scale 3)
+
+# M31.4: lessons 3-6.
+shot(l3r0 --tutorial 3 --hud-framing 0)
+shot(l3r2 --tutorial 3 --tutorial-hint 2 --hud-framing 0)
+shot(l4r0 --tutorial 4 --tutorial-step 1 --hud-framing 0)
+shot(l4r3 --tutorial 4 --tutorial-step 1 --tutorial-hint 3 --hud-framing 0)
+shot(l5flat --tutorial 5)
+shot(l5shape --tutorial 5 --tutorial-step 1)
+shot(l6 --tutorial 6)
+shot(l3settled --tutorial 3 --theme manifold --lab 1 --deploy-t 30)
+shot(l3deploy --tutorial 3 --theme manifold --lab 1 --deploy-t 1.0)
 
 if(NOT hash_r0 STREQUAL hash_labless)
   message(FATAL_ERROR "--lab 0 differs from the default capture")
@@ -112,3 +126,45 @@ foreach(pair "hub card" "card r0" "r0 solved")
     message(FATAL_ERROR "${a} and ${b} are the same picture")
   endif()
 endforeach()
+
+# Lesson 3, rung 2: the file seam is pinned, so the rails (the diagonals either side of the
+# board) are brighter than at rung 0; the far left column is untouched.
+ppm_luma(l3r0 600 330 1350 950 6 rails0)
+ppm_luma(l3r2 600 330 1350 950 6 rails2)
+ppm_diff(l3r0 l3r2 0 300 300 900 12 l3far)
+message(STATUS "lesson 3 rails luma: rung 0 ${rails0}, rung 2 ${rails2}; far ${l3far}")
+if(NOT rails2 GREATER rails0)
+  message(FATAL_ERROR "the seam pin does not brighten lesson 3's rails (${rails0} -> ${rails2})")
+endif()
+if(NOT l3far EQUAL 0)
+  message(FATAL_ERROR "the seam pin changed pixels far from the board (${l3far})")
+endif()
+
+# Lesson 4, after the ADJ step, rung 3: g5 is lit on the copy as well as on the board.
+ppm_diff(l4r0 l4r3 1120 780 1220 880 4 copycell)
+message(STATUS "lesson 4 rung 3 vs 0: the copy's g5 ${copycell}")
+if(copycell LESS 5000)
+  message(FATAL_ERROR "the target is not lit on the ADJ copy (${copycell})")
+endif()
+
+# Lesson 5: the shape is not the flat board.
+ppm_diff(l5flat l5shape 700 250 1250 800 9 shapevsflat)
+message(STATUS "lesson 5 shape vs flat: ${shapevsflat}")
+if(shapevsflat LESS 10000)
+  message(FATAL_ERROR "lesson 5 after SHAPE looks like the flat board (${shapevsflat})")
+endif()
+
+# Lesson 6 starts in check: the red vignette is on the screen's edge; lesson 3 has none.
+ppm_rgb(l6 0 300 24 800 6 edge6)
+ppm_rgb(l3r0 0 300 24 800 6 edge3)
+list(GET edge6 0 r6)
+list(GET edge3 0 r3)
+message(STATUS "left edge red: lesson 6 ${r6}, lesson 3 ${r3}")
+if(NOT r6 GREATER r3)
+  message(FATAL_ERROR "lesson 6 shows no check vignette (${r6} vs ${r3})")
+endif()
+
+# Lab on: the deploy of lesson 3's board differs from the settled board.
+if(hash_l3settled STREQUAL hash_l3deploy)
+  message(FATAL_ERROR "the lab deploy of lesson 3 is the same picture as its settled board")
+endif()

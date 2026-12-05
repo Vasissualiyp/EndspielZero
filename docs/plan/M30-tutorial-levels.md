@@ -1098,3 +1098,29 @@ minute"); the capture flags' non-zero exit is covered by `gui-tutorial-bad-lesso
 `gui-tutorial-bad-card` (`WILL_FAIL`, `--tutorial 99`, `--tutorial-card 99`). Deviation: the
 hint replaces the gloss on step 0 when docked (the gloss is on the card and shows again at
 rung 0). Gates: see the commit message.
+
+**M31.4 built 2026-12-05 (Claude Sonnet 5.5).** Lessons 3-6: `assets/tutorial/levels/03-door.toml`
+(cylinder, the rook leaves by the a-file edge; seam `file`), `04-neighbours.toml` (cylinder: a
+`press` ADJ step, then the bishop's b2-g5; seam `file`), `05-doughnut.toml` (torus: a `press`
+SHAPE step, then d13-d3 over the top; seam `rank`), `06-behind-you.toml` (torus: take the rook that
+checks across the rank edge; seam `rank`), each exactly as section 1 words them. No gap needed
+fixing: the seam pin, the copy highlights under a focus, the shape and the check vignette all
+read as designed. Tests: the table-driven `[app][tutorial]` case "every shipped lesson is solved
+and failed through the player's path" iterates every file that loads (press steps through the
+state their control writes, the goal by clicks; the wrong move, UNDO, rung >= 2, the tutor-undo,
+rung 3 selects the goal piece and lights exactly the goal targets) and "lessons 3-6 are the
+cylinder and the torus, in course order"; the no-dead-end walk now performs a lesson's press steps
+first; the render case "every control a lesson asks the player to press is offered on its
+variant" (`adjacentButton` offered/enabled/not lit, `hasPlaySurface`). `gui-tutorial` gained nine
+captures, each taken twice: lesson 3's rail band is brighter at rung 2 than rung 0 and nothing far
+from the board moves; lesson 4 after ADJ at rung 3 lights g5 on the copy; lesson 5 after SHAPE
+differs from the flat board; lesson 6 has the red check vignette at the screen edge and lesson 3
+does not; lab on, lesson 3's deploy (`--deploy-t 1.0`) differs from its settled board.
+Deviations: the `gui-tutorial` ctest timeout is 1500 s (was 600: the pure-CMake pixel sampling of
+twenty-two captures no longer fit) and my samples are sparse (steps 4-9). Sheets in
+`out/m31/4/` (`sheet_l3`..`sheet_l6`: settled, rung 2, rung 3, solved; `sheet_misc`: the pressed
+ADJ/SHAPE steps, lesson 5 on the shape at rung 3, lab deploy and cards). Seen: lesson 3's rails
+brighten at rung 2 and the rook and the knight are lit at rung 3; at rung 3 on lesson 4 the
+bishop, the knight and the knight's cell on the copy are lit; on the torus shape rung 3 lights
+the rook's cell and the knight's. Gates: see the commit message.
+

@@ -13,7 +13,10 @@
 #include <string>
 
 #include "app/session.hpp"
+#include "io/tutorial_doc.hpp"
+#include "render/overture_scene.hpp"
 #include "render/ui.hpp"
+#include "view/adjacent.hpp"
 #include "support/variants.hpp"
 
 using namespace cb;
@@ -124,6 +127,37 @@ TEST_CASE(
     CHECK(b.enabled);
     CHECK(b.lit);
   }
+}
+
+TEST_CASE("every control a lesson asks the player to press is offered on its variant (M31.4)",
+          "[render][tutorial]") {
+  const auto levels = io::loadTutorialLevels(test::repoRoot() / "assets/tutorial/levels");
+  REQUIRE(levels.size() >= 6);
+  int pressed = 0;
+  for (const io::LoadedLevel& lv : levels) {
+    REQUIRE(lv.doc.has_value());
+    const VariantSpec v = test::loadVariant(lv.doc->variant);
+    app::Settings settings;
+    // The lesson's own starting view: the control is not yet pressed, and not flat.
+    settings.showAdjacent = lv.doc->view.adjacent;
+    settings.geometryView = lv.doc->view.shape;
+    const bool copies =
+        !view::adjacentCopies(v, view::ViewConfig::forBoard(v.dims), view::kAdjacentRings).empty();
+    for (const io::TutorialStep& step : lv.doc->steps) {
+      if (step.goal != io::TutorGoal::Press) continue;
+      INFO(lv.doc->id << " presses " << step.control);
+      ++pressed;
+      if (step.control == "ADJ") {
+        const AdjacentButton b = adjacentButton(settings, false, hasPlaySurface(v), copies);
+        CHECK(b.offered);
+        CHECK(b.enabled);
+        CHECK_FALSE(b.lit);
+      } else if (step.control == "SHAPE") {
+        CHECK(hasPlaySurface(v));
+      }
+    }
+  }
+  CHECK(pressed >= 2);
 }
 
 TEST_CASE("the 2D/3D button is re-purposed on the shape view", "[render]") {

@@ -19,7 +19,7 @@ using namespace cb::app;
 namespace {
 
 std::unique_ptr<Shell> makeShell(const std::filesystem::path& settings = {}) {
-  auto shell = Shell::create({"standard", "cylinder", "5d"}, settings);
+  auto shell = Shell::create({"standard", "cylinder", "torus", "5d"}, settings);
   shell->setVariantLoader([](const std::string& name) -> Result<VariantSpec> {
     auto v = loadVariantFile(test::variantPath(name));
     if (!v.has_value()) return fail(v.error().code, v.error().message);
@@ -64,6 +64,21 @@ CellId cellOf(Shell& sh, const char* name) {
 }
 bool has(const std::string& s, const char* t) {
   return s.find(t) != std::string::npos;
+}
+
+void doPresses(Shell& sh) {
+  // Satisfy each press step in order, the way the dock buttons would.
+  while (sh.tutorial().phase() == TutorPhase::Playing) {
+    const auto& steps = sh.tutorial().levels()[*sh.tutorial().current()].doc->steps;
+    const auto& step = steps[sh.tutorial().step()];
+    if (step.goal != io::TutorGoal::Press) return;
+    const std::size_t at = sh.tutorial().step();
+    if (step.control == "ADJ") sh.settings().showAdjacent = true;
+    if (step.control == "SHAPE") sh.settings().geometryView = true;
+    if (step.control == "CAMERA") sh.settings().cameraMode = "route";
+    sh.advanceTutorial(0.016f);
+    REQUIRE(sh.tutorial().step() == at + 1);
+  }
 }
 
 }  // namespace
@@ -266,6 +281,7 @@ TEST_CASE("no dead end: from every phase a short way back to play exists",
       INFO("lesson " << i << " phase " << phase);
       auto shell = makeShell(tempSettings("tutor-dead.conf"));
       REQUIRE(shell->startLevel(i).has_value());
+      doPresses(*shell);
       Session& s = *shell->session();
       const auto& step = shell->tutorial().levels()[i].doc->steps.back();
       const auto moves = goalMoves(s.game(), step);
@@ -323,6 +339,93 @@ TEST_CASE("no dead end: from every phase a short way back to play exists",
       CHECK(shell->screen() == Screen::Welcome);
     }
   }
+}
+
+// The course, table-driven: every shipped lesson that loads is validated, solved by the
+// player's own clicks (press steps through the state their control writes) and failed on
+// purpose (a wrong move, UNDO, the ladder, then rung 3 shows exactly the goal moves).
+
+TEST_CASE("every shipped lesson is solved and failed through the player's path",
+          "[app][tutorial]") {
+  auto first = makeShell(tempSettings("tutor-course-count.conf"));
+  const auto count = first->tutorial().levels().size();
+  REQUIRE(count >= 6);
+  for (std::size_t i = 0; i < count; ++i) {
+    const std::string id = first->tutorial().levels()[i].doc->id;
+    INFO("lesson " << i + 1 << " " << id);
+    REQUIRE(first->tutorial().levels()[i].doc.has_value());
+    for (const bool fail : {false, true}) {
+      auto shell = makeShell(tempSettings("tutor-course.conf"));
+      REQUIRE(shell->startLevel(i).has_value());
+      doPresses(*shell);
+      Session& s = *shell->session();
+      const auto& step = shell->tutorial().levels()[i].doc->steps.back();
+      const auto goals = goalMoves(s.game(), step);
+      REQUIRE_FALSE(goals.empty());
+      const auto isGoal = [&](const Move& m) {
+        return std::any_of(goals.begin(), goals.end(), [&](const Move& g) {
+          return g.from == m.from && g.to == m.to;
+        });
+      };
+      const auto clickMove = [&](const Move& m) {
+        Action a;
+        a.kind = ActionKind::ClickCell;
+        a.cell = m.from;
+        REQUIRE(s.apply(a).has_value());
+        a.cell = m.to;
+        REQUIRE(s.apply(a).has_value());
+        while (s.advanceAnimation(1.0f)) {
+        }
+        shell->advanceTutorial(0.016f);
+      };
+      if (!fail) {
+        clickMove(goals.front());
+        CHECK(shell->tutorial().phase() == TutorPhase::Solved);
+        CHECK(has(shell->settings().tutorialDone, id.c_str()));
+        continue;
+      }
+      const auto legal = s.game().legalMoves();
+      const auto wrong = std::find_if(legal.begin(), legal.end(),
+                                      [&](const Move& m) { return !isGoal(m); });
+      REQUIRE(wrong != legal.end());
+      clickMove(*wrong);
+      CHECK(shell->tutorial().phase() == TutorPhase::Wrong);
+      act(*shell, ActionKind::Undo);
+      CHECK(shell->tutorial().phase() == TutorPhase::Playing);
+      CHECK(shell->tutorial().rung() >= 2);
+      clickMove(*wrong);
+      shell->advanceTutorial(4.1f);
+      CHECK(shell->tutorial().phase() == TutorPhase::Playing);
+      CHECK(shell->tutorial().rung() == 3);
+      // Rung 3 lights exactly the goal targets of the shown piece.
+      std::vector<CellId> want;
+      for (const Move& g : goals)
+        if (g.from == goals.front().from) want.push_back(g.to);
+      auto lit = s.snapshot().highlighted();
+      std::vector<CellId> got(lit.begin(), lit.end());
+      std::sort(want.begin(), want.end());
+      std::sort(got.begin(), got.end());
+      want.erase(std::unique(want.begin(), want.end()), want.end());
+      got.erase(std::unique(got.begin(), got.end()), got.end());
+      CHECK(got == want);
+      CHECK(s.selected() == goals.front().from);
+    }
+  }
+}
+
+TEST_CASE("lessons 3-6 are the cylinder and the torus, in course order", "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-order.conf"));
+  const auto& lv = shell->tutorial().levels();
+  REQUIRE(lv.size() >= 6);
+  const char* ids[] = {"pick-up", "mate", "door", "neighbours", "doughnut", "behind-you"};
+  const char* variants[] = {"standard", "standard", "cylinder", "cylinder", "torus", "torus"};
+  for (std::size_t i = 0; i < 6; ++i) {
+    REQUIRE(lv[i].doc.has_value());
+    CHECK(lv[i].doc->id == ids[i]);
+    CHECK(lv[i].doc->variant == variants[i]);
+  }
+  CHECK(lv[3].doc->steps[0].control == "ADJ");
+  CHECK(lv[4].doc->steps[0].control == "SHAPE");
 }
 
 TEST_CASE("a press step is satisfied by its predicate and a move during it is wrong",

@@ -1,0 +1,21 @@
+# M30 lesson 4: ADJ draws the board's neighbours, so a wrapped move reads as a straight line.
+schema = 1
+id = "neighbours"
+title = "See the neighbours"
+idea = "ADJ draws the board's neighbours, so a wrapped move reads as a straight line."
+variant = "cylinder"
+start = "4k3/8/8/6n1/8/8/1B6/4K3 w - - 0 1"
+solved = "The copies are only a picture: every piece lives on the one board in the middle."
+target_seconds = 45
+
+[[step]]
+text = "Press ADJ to draw copies of the board beside it, the way the edges join."
+goal = "press"
+control = "ADJ"
+
+[[step]]
+text = "Now the bishop's path is a straight line. Take the knight."
+goal = "capture"
+cell = "g5"
+hint = "Follow the diagonal off the left edge into the copy."
+seam = "file"
