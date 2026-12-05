@@ -72,3 +72,29 @@ Planned 2026-12-04.
    *Deviation:* the LOD test checks the chosen level for the default-camera pixel range, not a triangle count of
    a live frame. Lab-off captures that draw neither pieces nor panels are untouched (the menu check in
    `check_figurines.cmake` still passes).
+
+**Review fixes 2026-12-04 (round 1).**
+1. *Differently-located build (review defect 1: right).* The earlier fallback in `piecesDir()` was dead code,
+   because `variantDir()` itself only looked relative to the working directory and the game would not start from
+   elsewhere at all. Corrected the Status claim above: it was **not** fixed by the first commit. Now `variantDir()` and
+   `gameDir()` fall back to the executable's own tree (`besideExecutable`, walking up from `/proc/self/exe` to a
+   directory holding `variants/` or `share/endspielzero/variants`), the working-directory candidates still come
+   first; `piecesDir()` and `loadLab()` follow `variantDir()`, so every data directory resolves the same way; the
+   moveset library (`movesetDirs()`) got the same fallback, without which `standard` did not parse from another
+   directory. Test first: ctest `gui-m34-pieces-cwd` (`tests/check_m34_pieces_cwd.cmake`) runs the binary from
+   `build/dev/m34-elsewhere` with no `--pieces-dir`: the capture succeeds (it failed with
+   "cannot open variant file" before), stderr has no `figurines` line, the frame differs from `--figurines 0` and
+   equals the one from the repo root.
+2. *Capture set (defect 2: right).* `out/m34r/`: 32 captures at 1920x1080, default camera, standard game,
+   {lavapipe, RTX 3090 (NVIDIA ICD, 3.3 GB free; its md5s differ from lavapipe's, so it really ran)} x
+   {console, manifold} x {lab off, lab on} x {white's side, black's side (`--script 'orbit 3.14159 0'`)} x
+   `--figurines 0|1`, run from `/tmp/m34cwd` (not the repo root). Labelled contact sheets `contact-lvp.png`,
+   `contact-gpu.png` (every tile labelled); 4x crops of the near and far ranks per case, `sheet4x-<dev>-<theme>-lab<n>-<w|b>.png`
+   (left `--figurines 0`, right `1`; top near rank, bottom far rank). I looked at both contact sheets and the 4x
+   sheets for GPU console lab-on, white and black (the user's configuration): in every pair `--figurines 1` shows the
+   turned figurines (rounded pawns, carved knights, crowned rooks) against the faceted primitives, in both themes,
+   lab on and off, both sides, on both devices. The ADJ/shape-view claim stays "the frames differ" (not re-sheeted).
+3. *Root cause (defect 3).* Still not reproduced; with defect 1 fixed, a launch from another directory (which
+   previously failed outright, so it cannot have been the user's case unless they have a `variants/` there) is now
+   also covered. Open question for the user: how they launch the game.
+4. *Minor (defect 4).* No change asked; agreed.

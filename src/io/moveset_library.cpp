@@ -38,6 +38,17 @@ std::vector<std::filesystem::path> movesetDirs() {
       break;
     }
   }
+  if (found.empty()) {
+    // M34: a build tree or an install run from another directory, found from the executable.
+    std::error_code ec;
+    auto dir = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
+    for (int up = 0; !ec && up < 6 && dir != dir.parent_path(); ++up, dir = dir.parent_path()) {
+      for (const char* rel : {"movesets", "share/endspielzero/movesets"}) {
+        std::error_code probe;
+        if (std::filesystem::is_directory(dir / rel, probe)) return {dir / rel};
+      }
+    }
+  }
   return found;
 }
 

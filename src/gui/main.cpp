@@ -1880,32 +1880,38 @@ view::Theme resolveTheme(const app::Settings& settings) {
   return theme;
 }
 
-/// Where the variants live, whether running from the build tree or an install.
+/// The first of `rels` that is a directory, searched upward from the executable's own
+/// directory (a build tree or an install prefix, run from any working directory).
+std::optional<std::filesystem::path> besideExecutable(
+    std::initializer_list<const char*> rels) {
+  std::error_code ec;
+  const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+  if (ec) return std::nullopt;
+  std::error_code probe;
+  auto dir = exe.parent_path();
+  for (int up = 0; up < 6; ++up, dir = dir.parent_path()) {
+    for (const char* rel : rels)
+      if (std::filesystem::is_directory(dir / rel, probe)) return dir / rel;
+    if (!dir.has_parent_path() || dir == dir.parent_path()) break;
+  }
+  return std::nullopt;
+}
+
+/// Where the variants live, whether running from the build tree or an install: the working
+/// directory's candidates first, then the executable's own tree (M34), so every data
+/// directory (assets/lab, assets/pieces) resolves the same way from anywhere.
 std::filesystem::path variantDir() {
   for (const char* base :
        {"variants", "../variants", "../../variants", "share/endspielzero/variants",
         "/usr/share/endspielzero/variants"}) {
     if (std::filesystem::is_directory(base)) return base;
   }
+  if (const auto exe = besideExecutable({"variants", "share/endspielzero/variants"})) return *exe;
   return "variants";
 }
 
-/// Where `assets/pieces` is (M34): beside the variants as before, else relative to the
-/// executable (a build tree or an installed prefix run from any directory).
-std::filesystem::path piecesDir() {
-  std::error_code ec;
-  const auto beside = variantDir().parent_path() / "assets/pieces";
-  if (std::filesystem::is_directory(beside, ec)) return beside;
-  if (const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec); !ec) {
-    auto dir = exe.parent_path();
-    for (int up = 0; up < 5 && dir.has_parent_path(); ++up, dir = dir.parent_path()) {
-      for (const char* rel : {"assets/pieces", "share/endspielzero/assets/pieces"}) {
-        if (std::filesystem::is_directory(dir / rel, ec)) return dir / rel;
-      }
-    }
-  }
-  return beside;
-}
+/// Where `assets/pieces` is (M34): beside the variants, wherever those were found.
+std::filesystem::path piecesDir() { return variantDir().parent_path() / "assets/pieces"; }
 
 bool loadLab(render::BoardRenderer& renderer) {
   const auto file = variantDir().parent_path() / "assets/lab/lab.toml";
@@ -2002,6 +2008,7 @@ std::filesystem::path gameDir() {
                            "/usr/share/endspielzero/games"}) {
     if (std::filesystem::is_directory(base)) return base;
   }
+  if (const auto exe = besideExecutable({"games", "share/endspielzero/games"})) return *exe;
   return "games";
 }
 
