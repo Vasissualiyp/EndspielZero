@@ -982,3 +982,14 @@ the tutor settled at (a session Reset). (6) `startLevel` validates against the l
 before replacing the session and takes the snapshot only on success. Also the unused `fen`
 nit. Tests: `[tutorial]` 30 cases / 457 assertions (was 14 cases); `[render],[app],[view]`
 and `ctest -L gui` pass; precommit OK. Deviation: none. No sheets (headless).
+
+**M31.2 review fixes 2026-12-04 (round 2, Claude Sonnet 5.5).** (1) Right: `go()` now also
+exempts `PauseQuitConfirm` and `QuitConfirm`, so a cancelled quit (BACK) returns to the paused
+lesson with the tutor, the lock and the lesson's opponent setting intact; the quit itself still
+ends the run through `requestQuit`. Test: pause, Quit, BACK in `[tutorial]` (31 sections incl.
+engine side and phase). (2) Taken the second option the review offers: settings changed on the
+Settings screen during a lesson are reverted when the run ends (the file keeps the player's
+values), because the live values cannot tell the player's edit from the lesson's own override;
+M31.3 should grey those rows out while a lesson runs. Nits: commit subject follows the
+requested "review fixes for M26 section 31.2" wording; the tutor clock gaining the boot length
+is left as harmless. Deviation: none. No sheets (headless).

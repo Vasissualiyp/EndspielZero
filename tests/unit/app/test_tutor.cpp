@@ -470,6 +470,21 @@ TEST_CASE("leaving a lesson by any other route ends the tutor", "[app][tutorial]
     CHECK_FALSE(shell->tutorialActive());
     CHECK(shell->settings().showAdjacent);
   }
+  SECTION("a cancelled quit from the pause menu keeps the lesson") {
+    auto shell = makeShell(tempSettings("tutor-exit-quit.conf"));
+    shell->settings().vsComputer = true;
+    REQUIRE(shell->startLevel(0).has_value());
+    shell->back();  // Paused
+    shell->go(Screen::PauseQuitConfirm);
+    shell->back();
+    CHECK(shell->screen() == Screen::Paused);
+    CHECK(shell->tutorialActive());
+    CHECK_FALSE(shell->settings().vsComputer);
+    CHECK_FALSE(shell->session()->engineSide().has_value());
+    shell->back();
+    CHECK(shell->screen() == Screen::Game);
+    CHECK(shell->tutorial().phase() == TutorPhase::Playing);
+  }
   SECTION("a saved game loaded on the same variant") {
     auto shell = makeShell(tempSettings("tutor-exit-load.conf"));
     REQUIRE(shell->startGame("standard").has_value());

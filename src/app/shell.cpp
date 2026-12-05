@@ -232,9 +232,10 @@ float Shell::boardPullBack() const noexcept {
 void Shell::go(Screen s) {
   if (s == screen_) return;
   // A lesson ends on every way out of it but the pause overlays, the settings screens and
-  // the card of the next lesson (M31.2 review): the hub and Lessons are the exits M30 names.
+  // the quit confirmations (a cancelled quit comes back), the card of the next lesson (M31.2 review): the hub and Lessons are the exits M30 names.
   if ((tutorialActive() || tutorSnapshot_) && s != Screen::Game && s != Screen::Paused &&
       s != Screen::Settings && s != Screen::GameInfo && s != Screen::PieceMoves &&
+      s != Screen::PauseQuitConfirm && s != Screen::QuitConfirm &&
       !(s == Screen::Welcome && cardLevel_))
     endTutorialRun();
   // Opening the editor with nothing loaded edits the current variant, or standard as a
