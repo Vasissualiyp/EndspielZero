@@ -30,6 +30,8 @@
 #include "app/session.hpp"
 #include "app/shell.hpp"
 #include "io/fen.hpp"
+#include "io/notation.hpp"
+#include "io/tutorial_doc.hpp"
 #include "render/board_renderer.hpp"
 #include "render/offscreen_target.hpp"
 #include "render/panel_response.hpp"
@@ -5111,6 +5113,159 @@ TEST_CASE("seam legend hover covers swatches and labels and clears each frame",
   frame(swatches[0]);
   CHECK((*ui)->seamHover() == -1);
   CHECK(gpu().ctx.takeValidationMessages().empty());
+}
+
+
+TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (M31.3)",
+          "[render][gpu][tutorial]") {
+  if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
+  SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+  REQUIRE(SDL_Init(SDL_INIT_VIDEO));
+  struct SdlGuard {
+    ~SdlGuard() { SDL_Quit(); }
+  } sdl;
+  SDL_Window* window = SDL_CreateWindow("tutor", 1920, 1080, SDL_WINDOW_HIDDEN);
+  REQUIRE(window != nullptr);
+  struct WindowGuard {
+    SDL_Window* window;
+    ~WindowGuard() { SDL_DestroyWindow(window); }
+  } guard{window};
+  const auto clickCell = [](app::Shell& sh, const char* name) {
+    app::Session& s = *sh.session();
+    app::Action a;
+    a.kind = app::ActionKind::ClickCell;
+    a.cell = *parseCell(s.variant().dims, name);
+    REQUIRE(s.apply(a).has_value());
+  };
+  const auto overlaps = [](const ImGuiWindow* a, const ImGuiWindow* b) {
+    return a->Pos.x < b->Pos.x + b->Size.x && b->Pos.x < a->Pos.x + a->Size.x &&
+           a->Pos.y < b->Pos.y + b->Size.y && b->Pos.y < a->Pos.y + a->Size.y;
+  };
+  for (const auto& theme : {view::Theme::console(), view::Theme::manifold()}) {
+    for (const float scale : {1.0f, 3.0f}) {
+      CAPTURE(scale, theme.liveControls);
+      auto shell = app::Shell::create(
+          {"standard"}, std::filesystem::path(CB_BINARY_DIR) / "tutor-ui.conf");
+      shell->settings().vsync = false;
+      shell->setVariantLoader([](const std::string& name) -> Result<VariantSpec> {
+        return test::loadVariant(name);
+      });
+      shell->tutorial().setLevels(
+          io::loadTutorialLevels(test::repoRoot() / "assets/tutorial/levels"));
+      REQUIRE(shell->tutorial().levels().size() >= 2);
+      auto ui = Ui::create(gpu().ctx, window, theme);
+      REQUIRE(ui.has_value());
+      REQUIRE((*ui)->setScale(scale).has_value());
+      const auto frame = [&](float dt = 0.1f) {
+        (*ui)->tick(dt);
+        (*ui)->newFrame();
+        (void)(*ui)->build(*shell, 60);
+        (*ui)->endFrame();
+      };
+      const auto settle = [&] {
+        for (int i = 0; i < 12; ++i) frame(1.0f);
+      };
+      const auto checkCoach = [&] {
+        const auto* coach = ImGui::FindWindowByName("##tutor");
+        REQUIRE(coach != nullptr);
+        CHECK(coach->Active);
+        CHECK(coach->Pos.x >= 0);
+        CHECK(coach->Pos.y >= 0);
+        CHECK(coach->Pos.x + coach->Size.x <= 1920.5f);
+        CHECK(coach->Pos.y + coach->Size.y <= 1080.5f);
+        for (const char* other : {"##status", "##controls", "##variant"}) {
+          const auto* w = ImGui::FindWindowByName(other);
+          REQUIRE(w != nullptr);
+          CHECK_FALSE(overlaps(coach, w));
+        }
+        // The coach gives the right-hand ledger and trays room too.
+        for (const char* other : {"##recent", "##captured"}) {
+          const auto* w = ImGui::FindWindowByName(other);
+          if (w != nullptr && w->Active) CHECK_FALSE(overlaps(coach, w));
+        }
+      };
+      // Lesson 1: the coach is there, the dock hint line is not, no ring yet.
+      REQUIRE(shell->startLevel(0).has_value());
+      settle();
+      checkCoach();
+      CHECK((*ui)->tutorRing().empty());
+      CHECK((*ui)->dockRect("UNDO").has_value());
+      CHECK((*ui)->dockRect("RESET").has_value());
+      CHECK((*ui)->dockRect("MENU").has_value());
+      // A wrong move: the coach says so and UNDO is ringed.
+      clickCell(*shell, "d1");
+      clickCell(*shell, "d2");
+      while (shell->session()->advanceAnimation(1.0f)) {
+      }
+      shell->advanceTutorial(0.016f);
+      REQUIRE(shell->tutorial().phase() == app::TutorPhase::Wrong);
+      frame();
+      checkCoach();
+      CHECK((*ui)->tutorRing() == "UNDO");
+      // The ring is drawn: the dock's draw list holds more vertices than without it.
+      const auto* dock = ImGui::FindWindowByName("##controls");
+      REQUIRE(dock != nullptr);
+      const int withRing = dock->DrawList->VtxBuffer.Size;
+      shell->advanceTutorial(4.5f);  // the tutor undoes it itself
+      frame();
+      CHECK((*ui)->tutorRing().empty());
+      CHECK(dock->DrawList->VtxBuffer.Size < withRing);
+      // Lesson 2, mate: no result panel for a puzzle lesson.
+      REQUIRE(shell->startLevel(1).has_value());
+      settle();
+      checkCoach();
+      clickCell(*shell, "a1");
+      clickCell(*shell, "a8");
+      while (shell->session()->advanceAnimation(1.0f)) {
+      }
+      shell->advanceTutorial(0.016f);
+      REQUIRE(shell->tutorial().phase() == app::TutorPhase::Solved);
+      REQUIRE(shell->session()->game().result() != GameResult::InProgress);
+      for (int i = 0; i < 40; ++i) frame(0.5f);
+      checkCoach();
+      CHECK(shell->tutorialSuppressesResult());
+      const auto* result = ImGui::FindWindowByName("##result");
+      CHECK((result == nullptr || !result->Active));
+      CHECK(gpu().ctx.takeValidationMessages().empty());
+      // The hub: the first row is clickable and opens that lesson's card.
+      shell->leaveTutorial();
+      REQUIRE(shell->screen() == app::Screen::Welcome);
+      settle();
+      const auto* body = ImGui::FindWindowByName("##welcomebody");
+      // A child's name is prefixed by its parent's; find it by suffix.
+      const ImGuiWindow* hub = nullptr;
+      for (const ImGuiWindow* w : GImGui->Windows)
+        if (w->Active && std::strstr(w->Name, "##welcomebody") != nullptr) hub = w;
+      (void)body;
+      REQUIRE(hub != nullptr);
+      CHECK(hub->Pos.x + hub->Size.x <= 1920.5f);
+      CHECK(hub->Pos.y + hub->Size.y <= 1080.5f);
+      bool opened = false;
+      for (float y = hub->Pos.y + 4 * scale; y < hub->Pos.y + 200 * scale && !opened;
+           y += 6 * scale) {
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(hub->Pos.x + 100 * scale, y);
+        frame();
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+        opened = shell->cardLevel().has_value();
+      }
+      INFO("hub " << hub->Pos.x << "," << hub->Pos.y << " " << hub->Size.x << "x" << hub->Size.y << " screen " << static_cast<int>(shell->screen()));
+      CHECK(opened);
+      settle();
+      CHECK(shell->screen() == app::Screen::Welcome);
+      bool card = false;
+      for (const ImGuiWindow* w : GImGui->Windows)
+        if (w->Active && std::strstr(w->Name, "##cardbody") != nullptr) {
+          card = true;
+          CHECK(w->Pos.y + w->Size.y <= 1080.5f);
+        }
+      CHECK(card);
+      CHECK(gpu().ctx.takeValidationMessages().empty());
+    }
+  }
 }
 
 #endif  // CB_HAVE_IMGUI

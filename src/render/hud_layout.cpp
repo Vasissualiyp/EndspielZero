@@ -104,6 +104,21 @@ ResultPanelFx resultPanelFx(float age, view::EndKind kind, int maxDistance,
           content * content * (3 - 2 * content),
           calm ? content * content * (3 - 2 * content) : 1};
 }
+CoachPlacement coachRect(HudRect viewport, HudRect left, HudRect right, float height,
+                         float scale) noexcept {
+  const float margin = 16 * scale;
+  const float from = left.x + left.width + margin;
+  const float gap = right.x - margin - from;
+  if (gap >= 320 * scale) {
+    const float width = std::min(560 * scale, gap);
+    const float top = std::min(left.y, right.y);
+    return {{from + (gap - width) * .5f, top, width, height}, false};
+  }
+  const float width = std::min({560 * scale, viewport.width - 2 * margin,
+                                std::max(320 * scale, right.width)});
+  const float x = std::max(viewport.x + margin, right.x + right.width - width);
+  return {{x, right.y + right.height + margin, width, height}, true};
+}
 DockLayout dockLayout(std::span<const float> widths, std::size_t viewStart,
                       float available, float height, float gap, float groupGap) {
   DockLayout l;

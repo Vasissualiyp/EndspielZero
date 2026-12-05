@@ -256,6 +256,12 @@ class Shell {
   void leaveTutorial();
   /// The Welcome screen shows the card of this lesson (a variant change is pending).
   [[nodiscard]] std::optional<std::size_t> cardLevel() const noexcept { return cardLevel_; }
+  /// The Welcome screen shows lesson `i`'s card (the hub's row, M30 2.6); START is
+  /// `startLevel(i)`, Esc is `back()` (the hub).
+  void showCard(std::size_t i);
+  /// The lesson "Continue" starts: the first loadable lesson after `tutorialLast` that is
+  /// not done (the first one when none was started); nullopt when all are done.
+  [[nodiscard]] std::optional<std::size_t> continueLevel() const;
   /// A puzzle lesson runs: the result panel is not built for it.
   [[nodiscard]] bool tutorialSuppressesResult() const noexcept;
   /// Drive the tutor one frame (game screen only), recording a solved lesson.

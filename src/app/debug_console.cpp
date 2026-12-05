@@ -130,11 +130,12 @@ void tutorClicks(Shell& shell, CellId from, CellId to) {
 
 std::string tutorialCommand(Shell& shell, const std::vector<std::string>& w) {
   const std::string usage =
-      "usage: tutorial [start <n|id>|hint|solve|wrong|skip|next|progress reset|off]";
+      "usage: tutorial [start <n|id>|card <n|id>|hint|solve|wrong|press|skip|next|"
+      "progress reset|off]";
   if (w.size() == 1) return tutorStatus(shell);
   const std::string& sub = w[1];
   Tutorial& t = shell.tutorial();
-  if (sub == "start") {
+  if (sub == "start" || sub == "card") {
     if (w.size() != 3) return usage;
     std::optional<std::size_t> which;
     char* end = nullptr;
@@ -143,6 +144,10 @@ std::string tutorialCommand(Shell& shell, const std::vector<std::string>& w) {
     for (std::size_t i = 0; i < t.levels().size() && !which; ++i)
       if (t.levels()[i].doc && t.levels()[i].doc->id == w[2]) which = i;
     if (!which) return "no such lesson: " + w[2];
+    if (sub == "card") {
+      shell.showCard(*which);
+      return "card of lesson " + std::to_string(*which + 1);
+    }
     if (auto ok = shell.startLevel(*which); !ok) return ok.error().message;
     return tutorStatus(shell);
   }
@@ -167,9 +172,38 @@ std::string tutorialCommand(Shell& shell, const std::vector<std::string>& w) {
     shell.skipLevel();
     return "skipped " + id + "; " + tutorStatus(shell);
   }
-  if (sub == "hint" || sub == "solve" || sub == "wrong") {
+  if (sub == "hint" || sub == "solve" || sub == "wrong" || sub == "press") {
     Session* s = shell.session();
     if (!shell.tutorialActive() || s == nullptr) return "no lesson is running";
+    if (sub == "press") {
+      // Satisfy the running press step through the state its dock control writes.
+      const io::TutorialStep* step = t.currentStep();
+      if (step == nullptr || step->goal != io::TutorGoal::Press)
+        return "this step is not a press: play its move";
+      Settings& st = shell.settings();
+      const std::string& c = step->control;
+      if (c == "ADJ") {
+        st.showAdjacent = true;
+      } else if (c == "SHAPE") {
+        st.geometryView = true;
+        st.geometryFormed = 1.0f;
+      } else if (c == "CAMERA") {
+        st.cameraMode = "route";
+      } else if (c == "2D" || c == "3D") {
+        s->setFlatView(c == "2D");
+        st.flatView = c == "2D";
+      } else if (c == "AXES" || c == "INITIAL") {
+        Action a;
+        a.kind = ActionKind::SetScreenAxes;
+        const DimSpec& d = s->variant().dims;
+        a.text = c == "INITIAL" ? std::string("initial") : d.name(0) + "," + d.name(1);
+        a.gridVertical = c == "AXES";
+        (void)s->apply(a);
+      }
+      shell.applySettings();
+      shell.advanceTutorial(0.0f);
+      return tutorStatus(shell);
+    }
     if (sub == "hint") {
       t.requestHint(*s);
       return tutorStatus(shell);
@@ -746,7 +780,7 @@ std::string DebugConsole::help() {
          "leaves\n"
          "hudfx [turn|move|think|all]  preview the HUD turn flip, new ledger row, or "
          "toggle the thinking indicator\n"
-         "tutorial [start <n|id>|hint|solve|wrong|skip|next|progress reset|off]\n"
+         "tutorial [start <n|id>|card <n|id>|hint|solve|wrong|press|skip|next|progress reset|off]\n"
          "                           the lessons: status; start one; raise the hint; play the first\n"
          "                           goal move or the first wrong move by clicks; skip; next; forget\n"
          "                           progress; leave the course\n"

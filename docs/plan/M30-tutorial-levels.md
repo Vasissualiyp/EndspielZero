@@ -993,3 +993,48 @@ values), because the live values cannot tell the player's edit from the lesson's
 M31.3 should grey those rows out while a lesson runs. Nits: commit subject follows the
 requested "review fixes for M26 section 31.2" wording; the tutor clock gaining the boot length
 is left as harmless. Deviation: none. No sheets (headless).
+
+**M31.3 built 2026-12-04 (Claude Sonnet 5.5).** The coach, the hints, the hub and the card on
+screen. `Ui::buildGameHud` draws the coach `##tutor` (eyebrow "LESSON n OF N - VARIANT", title,
+step text, the gloss of the lesson's new terms on step 0, the hint line from rung 1, the "New to
+chess? How the pieces move" link on lesson 1, HINT/SKIP; after the goal the success card with
+NEXT/REPLAY, or LIBRARY/LESSONS on `Complete`; keys H, N, Enter), placed by the pure
+`render::coachRect` (`hud_layout.*`) and fed into the stage, so the board is never framed under
+it. Every `dockButton` records its rect in `Ui::dockRects_` (`Ui::dockRect(name)`); the focus
+ring (a shape, pulsing only when not calm) goes round UNDO after a wrong move and round the
+step's control at rung 2 (`Ui::tutorRing()`). RESET is `Shell::restartLevel` in a lesson, the
+dock's ply-0 hint line is silent, the pause menu's "Main menu" row reads "Lessons"
+(`leaveTutorial`), and the result panel is not built for puzzle lessons (it already was not
+reachable: `Shell::tutorialSuppressesResult` gates it). The Welcome screen is the hub: row 01 is
+"Play the lessons" / "Continue: lesson n - title" (`Shell::continueLevel`), the five curated rows
+and SURPRISE ME are unchanged, a "lessons" section lists every lesson with its done/skipped mark
+(a lesson that did not load is listed with its error); rows open the lesson's card
+(`Shell::showCard`), the card shows the idea, the glossary lines and START / LESSONS, with the
+lesson variant's overture on the bench (lab) or deco. Esc on a card returns to the hub (the M31.2
+test that expected the main menu was changed). GUI flags `--tutorial`, `--tutorial-step`,
+`--tutorial-hint`, `--tutorial-wrong`, `--tutorial-solved`, `--tutorial-card` and `--coach 0|1`
+run the console's `tutorial` commands (new `tutorial card <n|id>` and `tutorial press`);
+`assets/tutorial` is installed and `tools/package.sh` fails without it; the Settings screen greys
+out the lesson-owned rows (flat 2D, ADJ, move camera, play against the computer) while a lesson
+runs (the M31.2 round 2 follow-up). Captures now delete their scratch settings file first, so a
+lesson solved by one capture never shows as progress in the next. AGENTS.md's tutorial row and
+`docs/debug-console.md` name all of it. Tests: `coachRect` (`[hud-layout][tutorial]`, 3
+viewports x 3 scales, the docked fallback); the real-UI `[render][gpu][tutorial]` case (both
+themes, scales 1 and 3 at 1920x1080: `##tutor` inside the screen and clear of the variant, status,
+dock, ledger and tray panels, the ring on UNDO in `Wrong` and gone after the tutor-undo, no
+`##result` after the lesson 2 mate, the hub's first row clickable and the card built);
+`[app][tutorial]` hub/card/continue; `gui-tutorial` (`tests/check_tutorial.cmake`): nine
+captures each taken twice (byte-identical, exit 0), rung 3 differs from rung 0 inside the d4
+cell and not at all far from the board, `--coach 0` differs from the default only inside the
+top-centre band (with `--hud-framing 0`), UNDO's band changes after a wrong move, `--lab 0`
+equals the default. Sheets in `out/m31/3/`. Deviations: (1) the coach's fallback when the gap
+between the variant and status panels is under `px(320)` docks under the status panel as the
+spec says, and the move ledger then starts below it (the ledger shares that column); (2) the
+card has no "How the pieces move" link (Back from the pieces screen goes to the pause menu, which
+a card has no game for), only lesson 1's coach carries it; (3) the hub's "Play the lessons"
+caption counts the lessons that loaded ("Two short lessons ..." until the course is complete,
+"Twelve" at twelve) rather than hard-coding twelve; (4) the new setting `tutorial_coach`
+(`--coach`) exists so a capture can prove the coach is the only thing a lesson draws; (5) the
+lesson-2-solved `Wrong`/`Solved` phase buttons use the words HINT/SKIP/NEXT/REPLAY, not M29
+icons (M29 is on another branch).
+

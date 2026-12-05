@@ -230,6 +230,8 @@ Settings Settings::load(const std::filesystem::path& path) {
       s.tutorialSkipped = value;
     else if (key == "tutorial_last")
       s.tutorialLast = value;
+    else if (key == "tutorial_coach")
+      s.tutorialCoach = asBool(value);
     else if (key == "volume_master")
       s.volumeMaster = asFloat(value, s.volumeMaster);
     else if (key == "volume_music")
@@ -328,6 +330,7 @@ Result<void> Settings::save(const std::filesystem::path& path) const {
   out << "tutorial_done = " << tutorialDone << '\n';
   out << "tutorial_skipped = " << tutorialSkipped << '\n';
   out << "tutorial_last = " << tutorialLast << '\n';
+  out << "tutorial_coach = " << boolText(tutorialCoach) << '\n';
   out << "volume_master = " << volumeMaster << '\n';
   out << "volume_music = " << volumeMusic << '\n';
   out << "volume_effects = " << volumeEffects << '\n';

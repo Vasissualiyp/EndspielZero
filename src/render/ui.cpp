@@ -1368,17 +1368,33 @@ void Ui::drawShellFrame(app::Shell& shell, ImVec2& menuMin, ImVec2& menuMax) {
   // And the library's object is the selected variant's overture: the 8x8 board becoming
   // whatever that variant plays on, and back again. It replaces the turning lattice,
   // which said only how many boards there were.
-  if (shell.screen() == app::Screen::NewGame) {
+  // A lesson's card shows the next variant's overture, like the library does (M30 2.6).
+  const bool cardScreen =
+      shell.screen() == app::Screen::Welcome && shell.cardLevel().has_value();
+  if (cardScreen) {
+    const auto& levels = shell.tutorial().levels();
+    if (*shell.cardLevel() < levels.size() && levels[*shell.cardLevel()].doc) {
+      pickedVariant_ = levels[*shell.cardLevel()].doc->variant;
+      if (!ghosting_ && !shell.overtures().pinned()) {
+        shell.overtures().select(pickedVariant_);
+        shell.overtures().advance(lastDt_);
+      }
+    }
+  }
+  if (shell.screen() == app::Screen::NewGame || cardScreen) {
     refreshOvertureCache(shell);
     if (!labBackdrop_) drawOvertureObject(shell, decoMin, decoMax, inZoom, inE);
   }
 
   hologramRequest_.seconds = clock_;
   hologramRequest_.yaw = objectYaw_;
-  if (shell.screen() == app::Screen::NewGame) {
+  if (shell.screen() == app::Screen::NewGame || cardScreen) {
     hologramRequest_.kind = HologramRequest::Overture;
-    hologramRequest_.projector = HologramRequest::Projector::Wall;
-    hologramRequest_.radiusMetres = kWallHologramRadiusMetres;
+    // The library's lens is the wall; a lesson's card keeps the bench, beside the pane.
+    hologramRequest_.projector =
+        cardScreen ? HologramRequest::Projector::Bench : HologramRequest::Projector::Wall;
+    hologramRequest_.radiusMetres = cardScreen ? kMenuHologramRadiusMetres
+                                               : kWallHologramRadiusMetres;
   } else if (shell.screen() == app::Screen::Editor && editorPage_ == 1) {
     hologramRequest_.kind = HologramRequest::Editor;
     hologramRequest_.radiusMetres = .38f;
@@ -2517,6 +2533,9 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   const view::Theme& t = theme_;
   app::Session& session = *shell.session();
   pinnedSeam_ = session.seamHoverPin();
+  dockRects_.clear();
+  tutorRing_.clear();
+  coachHeight_ = 0.0f;
   const VariantSpec& v = session.variant();
   const Game& game = session.game();
   auto* display = static_cast<ImFont*>(fontDisplay_);
@@ -2987,6 +3006,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         for (std::int16_t c : partial) hint += std::to_string(c) + " ";
     } else if (reviewing) {
       // No hint line: it would grow the dock and reframe the board under the player.
+    } else if (shell.tutorialActive()) {
+      // The coach is the one voice during a lesson (M30 section 2.4).
     } else if (game.plyCount() == 0) {
       hint = surfaceView ? "middle-drag slides; right-drag orbits"
                          : "click a piece, then a lit cell";
@@ -3020,7 +3041,11 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       ImGui::SetCursorScreenPos(ImVec2(dockOrigin.x + rect.x, dockOrigin.y + rect.y));
       width = rect.width;
     }
-    return widgets::button(name, theme, width, primary, cold, enabled, font, compactDock);
+    const bool pressed =
+        widgets::button(name, theme, width, primary, cold, enabled, font, compactDock);
+    const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    dockRects_.emplace_back(name, HudRect{lo.x, lo.y, hi.x - lo.x, hi.y - lo.y});
+    return pressed;
   };
   if (shell.attracting()) {
     // A trailer beat is a watch run under the hood, so `watching()` is also true here -
@@ -3146,9 +3171,13 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       }
       ImGui::SameLine();
       if (dockButton("RESET", t, px(84), false, false, true, actionFont())) {
-        app::Action a;
-        a.kind = app::ActionKind::Reset;
-        (void)session.apply(a);
+        if (shell.tutorialActive()) {
+          shell.restartLevel();  // a lesson restarts from its own position
+        } else {
+          app::Action a;
+          a.kind = app::ActionKind::Reset;
+          (void)session.apply(a);
+        }
       }
     }
     if (v.dims.dims() > 2) {
@@ -3336,6 +3365,28 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   ImGui::EndDisabled();
   ImGui::PopStyleVar();
   ImDrawList* dockDl = ImGui::GetWindowDrawList();
+  // The tutor's focus rung: a ring round the control the step needs, or round UNDO after a
+  // wrong move. A shape, not only a colour; calm presentation holds it still (M30 2.2).
+  if (shell.tutorialActive() && !shell.attracting() && !shell.watching()) {
+    const app::Tutorial& tutor = shell.tutorial();
+    const io::TutorialStep* step = tutor.currentStep();
+    std::string want;
+    if (tutor.phase() == app::TutorPhase::Wrong) {
+      want = "UNDO";
+    } else if (tutor.phase() == app::TutorPhase::Playing && step != nullptr &&
+               step->goal == io::TutorGoal::Press && tutor.rung() >= 2) {
+      want = step->control;
+    }
+    if (const auto rect = dockRect(want); !want.empty() && rect) {
+      const bool calm = shell.settings().presentationIntensity < .5f;
+      const float pulse = calm ? 1.0f : 0.65f + 0.35f * std::sin(clock_ * 5.0f);
+      const float grow = px(3.0f) + (calm ? 0.0f : px(1.5f) * (1.0f - pulse));
+      dockDl->AddRect(ImVec2(rect->x - grow, rect->y - grow),
+                      ImVec2(rect->x + rect->width + grow, rect->y + rect->height + grow),
+                      u32(t.ember, pulse), px(4.0f), 0, px(2.0f));
+      tutorRing_ = want;
+    }
+  }
   for (const auto& rule : dock.rules)
     dockDl->AddRectFilled(
         ImVec2(dockOrigin.x + rule.x, dockOrigin.y + rule.y),
@@ -3357,6 +3408,143 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   endFramed(hudLevel_);
   const HudRect dockRect = lastPanel;
 
+  // ------------------------------------------------------ the tutor's coach, top centre
+  // One panel during a lesson (M30 section 2.6): which lesson, the step, the hint ladder's
+  // text, and HINT / SKIP; after the goal, the success card with NEXT / REPLAY.
+  bool coachDocked = false;
+  HudRect coachPanel{};
+  if (shell.tutorialActive() && shell.settings().tutorialCoach && !shell.attracting() &&
+      !shell.watching() && shell.tutorial().doc() != nullptr && shell.tutorial().currentStep() != nullptr) {
+    app::Tutorial& tutor = shell.tutorial();
+    const io::TutorialLevelDoc& doc = *tutor.doc();
+    const io::TutorialStep& step = *tutor.currentStep();
+    const app::TutorPhase phase = tutor.phase();
+    const bool done = phase == app::TutorPhase::Solved || phase == app::TutorPhase::Complete;
+    auto* label = static_cast<ImFont*>(fontLabel_);
+    auto* actionF = actionFont();
+    const std::string eyebrow =
+        "LESSON " + std::to_string(tutor.current().value_or(0) + 1) + " OF " +
+        std::to_string(tutor.levels().size()) + " - " + upper(doc.variant);
+    std::string body;
+    std::string gloss;
+    std::string hintLine;
+    if (done) {
+      body = doc.solved;
+    } else if (phase == app::TutorPhase::Wrong) {
+      body = "Not that one. Press UNDO to try again.";
+    } else {
+      body = step.text;
+      if (tutor.step() == 0)
+        for (const std::string& term : doc.terms)
+          for (const app::GlossaryEntry& g : app::glossary())
+            if (g.term == term)
+              gloss += (gloss.empty() ? "" : "  ") + std::string(g.term) + ": " +
+                       std::string(g.definition);
+      if (tutor.rung() >= 1 && !step.hint.empty()) hintLine = step.hint;
+    }
+    // Place first with the width alone, measure the text in that width, then place again.
+    const HudRect viewport{vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y};
+    const float sc = px(1.0f);
+    const float wrap = coachRect(viewport, variantRect, statusRect, 0, sc).rect.width -
+                       2 * hudPad;
+    const auto lines = [&](ImFont* f, const std::string& text) {
+      return text.empty() ? 0.0f
+                          : f->CalcTextSizeA(f->FontSize, FLT_MAX, wrap, text.c_str()).y;
+    };
+    const float gapY = ImGui::GetStyle().ItemSpacing.y;
+    const bool pieceLink = tutor.current() == std::optional<std::size_t>(0) && !done;
+    const float buttonH = std::ceil(controlHeight());
+    float h = lines(label, eyebrow) + lines(actionF, doc.title) +
+              lines(small, done ? std::string("Solved.") : std::string()) +
+              lines(small, body) + lines(small, gloss) + lines(small, hintLine) +
+              (pieceLink ? label->FontSize : 0.0f) + buttonH + 2 * hudPad;
+    const int gaps = 3 + (gloss.empty() ? 0 : 1) + (hintLine.empty() ? 0 : 1) +
+                     (pieceLink ? 1 : 0) + (done ? 1 : 0);
+    h += gapY * static_cast<float>(gaps) + px(4.0f);
+    const CoachPlacement place = coachRect(viewport, variantRect, statusRect, h, sc);
+    coachDocked = place.docked;
+    coachPanel = place.rect;
+    coachHeight_ = h;
+    beginFramed("##tutor", ImVec2(place.rect.x, place.rect.y), ImVec2(0, 0));
+    ImGui::Dummy(ImVec2(wrap, 0));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+    ImGui::PushFont(label);
+    ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
+    ImGui::TextUnformatted(eyebrow.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    ImGui::PushFont(actionF);
+    ImGui::PushStyleColor(ImGuiCol_Text, col(t.ember));
+    ImGui::TextUnformatted(doc.title.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    ImGui::PushFont(small);
+    if (done) {
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.ember));
+      ImGui::TextUnformatted("Solved.");
+      ImGui::PopStyleColor();
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, col(t.bone));
+    ImGui::TextUnformatted(body.c_str());
+    ImGui::PopStyleColor();
+    if (!gloss.empty()) {
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneDim));
+      ImGui::TextUnformatted(gloss.c_str());
+      ImGui::PopStyleColor();
+    }
+    if (!hintLine.empty()) {
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneDim));
+      ImGui::TextUnformatted(hintLine.c_str());
+      ImGui::PopStyleColor();
+    }
+    ImGui::PopFont();
+    if (pieceLink) {
+      ImGui::PushFont(label);
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.rift));
+      ImGui::TextUnformatted("New to chess? How the pieces move");
+      ImGui::PopStyleColor();
+      ImGui::PopFont();
+      if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+      if (ImGui::IsItemClicked()) shell.go(app::Screen::PieceMoves);
+    }
+    ImGui::PopTextWrapPos();
+    const bool keys = !ImGui::GetIO().WantTextInput && !session.hotSeat() &&
+                      hudContent_ >= 1.0f && !ImGui::IsAnyItemActive();
+    bool next = false, again = false, wantHint = false, skip = false, library = false;
+    if (done) {
+      const bool course = phase == app::TutorPhase::Complete;
+      if (course) {
+        library = widgets::button("LIBRARY", t, px(110), true, false, true, actionF);
+        ImGui::SameLine();
+        next = widgets::button("LESSONS", t, px(110), false, false, true, actionF);
+      } else {
+        next = widgets::button("NEXT", t, px(90), true, false, true, actionF);
+        ImGui::SameLine();
+        again = widgets::button("REPLAY", t, px(100), false, false, true, actionF);
+        if (keys && (ImGui::IsKeyPressed(ImGuiKey_N, false) ||
+                     ImGui::IsKeyPressed(ImGuiKey_Enter, false)))
+          next = true;
+      }
+      if (course) {
+        if (library) shell.go(app::Screen::NewGame);
+        if (next) shell.leaveTutorial();
+        next = false;
+      }
+    } else {
+      wantHint = widgets::button("HINT", t, px(78), false, true, tutor.rung() < 3, actionF);
+      ImGui::SameLine();
+      skip = widgets::button("SKIP", t, px(78), false, true, true, actionF);
+      if (keys && ImGui::IsKeyPressed(ImGuiKey_H, false) && tutor.rung() < 3) wantHint = true;
+    }
+    endFramed(1.0f);
+    if (wantHint) tutor.requestHint(session);
+    if (skip) shell.skipLevel();
+    if (again) shell.restartLevel();
+    if (next) shell.nextLevel();
+    coachPanel_ = lastPanel;
+    coachPanel = lastPanel;
+  }
+
   // ------------------------------------------------------- move ledger, right edge
   // A measured, scrolling column from status to dock: the newest row lit,
   // older rows fading. The rows are measured with the strings and fonts they are drawn
@@ -3364,7 +3552,10 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   HudRect ledgerRect;
   if (game.plyCount() > 0) {
     auto* readout = static_cast<ImFont*>(fontMono_);
-    const float ledgerTop = statusRect.y + statusRect.height + margin;
+    const float ledgerTop =
+        std::max(statusRect.y + statusRect.height,
+                 coachDocked ? coachPanel.y + coachPanel.height : 0.0f) +
+        margin;
     const float ledgerHeight = std::max(px(30), dockRect.y - margin - ledgerTop);
     const auto& moves = game.moveHistory();
     const std::size_t show = moves.size();
@@ -3568,7 +3759,11 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
                                     {statusRect, StageEdge::Top},
                                     {trayRect, StageEdge::Left},
                                     {ledgerRect, StageEdge::Right},
-                                    {dockRect, StageEdge::Bottom}};
+                                    {dockRect, StageEdge::Bottom},
+                                    // Docked under the status panel the coach overlays the
+                                    // right of the board: the stage is a centred box, and a
+                                    // right-hand panel would squeeze it to nothing at 3x.
+                                    {coachDocked ? HudRect{} : coachPanel, StageEdge::Top}};
   const auto stage = render::stageRect({vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y},
                                        stagePanels, px(4));
   if (!shell.attracting()) {

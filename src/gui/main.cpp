@@ -67,6 +67,12 @@ namespace {
 
 std::string gThemeOverride;
 std::string gSeamHover;
+// M31.3 tutorial captures (M30 section 2.10): the lesson, how far into it, and its state.
+std::string gTutorial, gTutorialCard;
+int gTutorialStep = 0;
+int gTutorialHint = 0;
+bool gTutorialSolved = false, gTutorialWrong = false;
+int gCoach = -1;  // --coach 0|1: draw the lesson's coach panel (default on)
 bool gMatteCapture = false;
 bool gDevOverlay = false;
 float gRoomLightOverride = -1.0f;
@@ -2216,6 +2222,33 @@ void syncAdjacent(app::Shell& shell) {
        st.adjacentPick});
 }
 
+/// The capture flags of M30 section 2.10, run through the console's own `tutorial` commands
+/// so a capture shows exactly what a console session would.
+bool setupTutorialCapture(app::Shell& shell) {
+  if (gCoach >= 0) shell.settings().tutorialCoach = gCoach == 1;
+  if (gTutorial.empty() && gTutorialCard.empty()) return true;
+  app::DebugConsole console;
+  const auto run = [&](const std::string& line) {
+    const std::string out = console.run(shell, line);
+    if (out.rfind("no such", 0) == 0 || out.find("cannot") != std::string::npos ||
+        out.rfind("usage", 0) == 0 || out.rfind("this step", 0) == 0 ||
+        out == "tutorial: off") {
+      std::fprintf(stderr, "--tutorial: %s\n", out.c_str());
+      return false;
+    }
+    return true;
+  };
+  if (!gTutorialCard.empty()) return run("tutorial card " + gTutorialCard);
+  if (!run("tutorial start " + gTutorial)) return false;
+  for (int k = 0; k < gTutorialStep; ++k)
+    if (!run("tutorial press")) return false;
+  for (int r = 0; r < gTutorialHint; ++r) (void)run("tutorial hint");
+  if (gTutorialWrong) (void)run("tutorial wrong");
+  if (gTutorialSolved) (void)run("tutorial solve");
+  shell.advanceTutorial(0.016f);
+  return true;
+}
+
 /// Resolve a run-only legend pin once the command-line session has loaded.
 bool pinSeamHover(app::Shell& shell) {
   if (gSeamHover.empty()) return true;
@@ -2553,9 +2586,15 @@ int captureFrame(const std::string& variantName, const std::string& path,
   // Captures use default settings, never the person's own. A screenshot that changes
   // because whoever ran it likes a larger interface is not a screenshot of the game -
   // and `ctest -R gui-` would then pass or fail by whose machine it ran on.
-  auto shell = makeShell(gUseUserSettings ? app::Settings::defaultPath()
-                                          : std::filesystem::temp_directory_path() /
-                                                "endspielzero-capture-defaults.conf");
+  // The scratch file is removed first: a lesson solved by an earlier capture must not turn
+  // up as progress in this one (M31.3), or the hub would depend on what ran before it.
+  const auto captureSettings =
+      std::filesystem::temp_directory_path() / "endspielzero-capture-defaults.conf";
+  if (!gUseUserSettings) {
+    std::error_code ec;
+    std::filesystem::remove(captureSettings, ec);
+  }
+  auto shell = makeShell(gUseUserSettings ? app::Settings::defaultPath() : captureSettings);
   // M12.6: a game file names its own variant and start position, and its moves are then
   // played one at a time below rather than through the bulk `applyGameFile`.
   GameFile gameFile;
@@ -2585,6 +2624,7 @@ int captureFrame(const std::string& variantName, const std::string& path,
     return 1;
   }
   if (!pinSeamHover(*shell)) return 1;
+  if (!setupTutorialCapture(*shell)) return 1;
   // M24.6: the lab follows the layout the script changes, and a move it plays can ride a
   // light bridge.
   gCapturing = true;
@@ -3572,6 +3612,10 @@ int main(int argc, char** argv) {
           "for this run only (not saved).\n"
           "--theme console|manifold overrides the theme for this run; --matte disables "
           "materials.\n"
+          "--tutorial N|ID starts that lesson on the game screen, settled (M31.3); with\n"
+          "--tutorial-step K (satisfy K press steps), --tutorial-hint R (rung 0..3),\n"
+          "--tutorial-wrong, --tutorial-solved. --tutorial-card N|ID shows its card.\n"
+          "--coach 0|1 hides or draws the lesson's coach panel.\n"
           "--seam-hover AXIS pins that drawn axis's seam-legend highlight for this run.\n"
           "--adjacent draws the board's neighbours through its glued edges (M22.2, one\n"
           "ring since M26.1); --adjacent-amount 0..1 the reveal.\n"
@@ -3674,6 +3718,20 @@ int main(int argc, char** argv) {
       gThemeOverride = argv[++i];
     else if (arg == "--seam-hover" && i + 1 < argc)
       gSeamHover = argv[++i];
+    else if (arg == "--tutorial" && i + 1 < argc)
+      gTutorial = argv[++i];
+    else if (arg == "--tutorial-card" && i + 1 < argc)
+      gTutorialCard = argv[++i];
+    else if (arg == "--tutorial-step" && i + 1 < argc)
+      gTutorialStep = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
+    else if (arg == "--tutorial-hint" && i + 1 < argc)
+      gTutorialHint = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
+    else if (arg == "--coach" && i + 1 < argc)
+      gCoach = std::strtol(argv[++i], nullptr, 10) != 0 ? 1 : 0;
+    else if (arg == "--tutorial-solved")
+      gTutorialSolved = true;
+    else if (arg == "--tutorial-wrong")
+      gTutorialWrong = true;
     else if (arg == "--visual-time") {
       if (i + 1 >= argc) {
         std::fprintf(stderr, "--visual-time requires finite nonnegative seconds\n");

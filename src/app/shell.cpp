@@ -306,7 +306,11 @@ void Shell::back() {
       break;
     case Screen::Welcome:
       // The tutorial is a screen off the menu now, so backing out returns there; a card
-      // abandoned here ends the run and gives the player's settings back.
+      // abandoned here ends the run, gives the player's settings back and shows the hub.
+      if (cardLevel_) {
+        endTutorialRun();
+        break;
+      }
       endTutorialRun();
       screen_ = Screen::MainMenu;
       break;
@@ -688,6 +692,25 @@ void Shell::endTutorialRun() {
     tutorSnapshot_.reset();
     applySettings();
   }
+}
+
+void Shell::showCard(std::size_t i) {
+  if (i >= tutorial_.levels().size() || !tutorial_.levels()[i].doc) return;
+  endTutorialRun();
+  cardLevel_ = i;
+  if (screen_ != Screen::Welcome) go(Screen::Welcome);
+}
+
+std::optional<std::size_t> Shell::continueLevel() const {
+  const auto& levels = tutorial_.levels();
+  std::size_t from = 0;
+  for (std::size_t i = 0; i < levels.size(); ++i)
+    if (levels[i].doc && levels[i].doc->id == settings_.tutorialLast) from = i + 1;
+  for (std::size_t n = 0; n < levels.size(); ++n) {
+    const std::size_t i = (from + n) % levels.size();
+    if (levels[i].doc && !idListHas(settings_.tutorialDone, levels[i].doc->id)) return i;
+  }
+  return std::nullopt;
 }
 
 void Shell::leaveTutorial() {

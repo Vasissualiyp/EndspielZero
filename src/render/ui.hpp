@@ -18,6 +18,7 @@
 #include "app/shell.hpp"
 #include "assets/piece_model.hpp"
 #include "render/deco.hpp"
+#include "render/hud_layout.hpp"
 #include "render/overture_scene.hpp"
 #include "render/piece_icon.hpp"
 #include "render/piece_mesh.hpp"
@@ -189,6 +190,14 @@ class Ui {
   /// True while the pointer or the keyboard belongs to the interface.
   [[nodiscard]] bool capturesMouse() const;
   [[nodiscard]] bool capturesKeyboard() const;
+  /// The dock button labelled `name` as drawn last frame, or nothing (tests, M31.3).
+  [[nodiscard]] std::optional<HudRect> dockRect(std::string_view name) const {
+    for (const auto& [label, rect] : dockRects_)
+      if (label == name) return rect;
+    return std::nullopt;
+  }
+  /// The dock control the tutor ringed in the last game frame ("" when none).
+  [[nodiscard]] const std::string& tutorRing() const noexcept { return tutorRing_; }
 
   /// Advance the shell's own clock. The menus animate continuously - the manifold
   /// turns, the field drifts - so the interface needs time, which only the main loop
@@ -436,6 +445,12 @@ class Ui {
   bool forceDevOverlay_{false};
   std::optional<std::uint8_t> seamHover_;
   std::optional<std::uint8_t> pinnedSeam_;
+  /// Every dock button drawn this frame, keyed by its label (its automation name), in screen
+  /// pixels: the tutor rings one of them (M30 section 2.2).
+  std::vector<std::pair<std::string, HudRect>> dockRects_;
+  std::string tutorRing_;     ///< the dock control ringed this frame ("" when none)
+  float coachHeight_{0.0f};   ///< the tutor coach's measured height this frame (0: no coach)
+  HudRect coachPanel_{};      ///< where it was drawn
   std::optional<float> captureAge_;
   HudEvents hudEvents_;
   std::optional<float> resultAge_;

@@ -524,7 +524,11 @@ TEST_CASE("a lesson's view is never saved, on any exit", "[app][tutorial]") {
     CHECK(disk.vsComputer);
     CHECK(disk.cameraMode == "route");
   }
-  shell->back();  // the card abandoned
+  shell->back();  // the card abandoned: Esc returns to the hub (M30 2.6)
+  CHECK(shell->screen() == Screen::Welcome);
+  CHECK_FALSE(shell->cardLevel().has_value());
+  CHECK_FALSE(shell->tutorialActive());
+  shell->back();
   CHECK(shell->screen() == Screen::MainMenu);
   CHECK(shell->settings().vsComputer);
   CHECK(shell->settings().cameraMode == "route");
@@ -605,4 +609,30 @@ TEST_CASE("a focus filters the copies' marks too, and clearing it brings them ba
   CHECK(s.copyHighlights()[0].source == cellOf(*shell, "a1"));
   s.setTutorFocus(std::nullopt);
   CHECK(s.copyHighlights().size() == all);
+}
+
+TEST_CASE("the hub opens a lesson's card, Continue resumes after the last lesson started",
+          "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-hub.conf"));
+  REQUIRE(shell->tutorial().levels().size() >= 2);
+  shell->go(Screen::Welcome);
+  // Nothing played: Continue is lesson 1.
+  REQUIRE(shell->continueLevel().has_value());
+  CHECK(*shell->continueLevel() == 0);
+  shell->showCard(1);
+  CHECK(shell->screen() == Screen::Welcome);
+  REQUIRE(shell->cardLevel().has_value());
+  CHECK(*shell->cardLevel() == 1);
+  REQUIRE(shell->startLevel(0).has_value());
+  play(*shell, "d1", "d4");
+  CHECK(shell->tutorial().phase() == TutorPhase::Solved);
+  shell->leaveTutorial();
+  // Lesson 1 is done and was the last started: Continue is the next one.
+  REQUIRE(shell->continueLevel().has_value());
+  CHECK(*shell->continueLevel() == 1);
+  shell->showCard(0);
+  CHECK(*shell->cardLevel() == 0);
+  shell->back();  // the hub, not the menu
+  CHECK(shell->screen() == Screen::Welcome);
+  CHECK_FALSE(shell->cardLevel().has_value());
 }
