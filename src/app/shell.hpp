@@ -212,7 +212,10 @@ class Shell {
     return transitionSerial_;
   }
   void back();
-  void requestQuit() { quit_ = true; }
+  void requestQuit() {
+    endTutorialRun();  // the player's own settings, not a lesson's, are what stays on disk
+    quit_ = true;
+  }
 
   /// Start a game. The loader is injected so the shell stays testable without files.
   using VariantLoader = std::function<Result<VariantSpec>(const std::string&)>;
@@ -252,9 +255,13 @@ class Shell {
   /// End the course run: the player's view settings come back, the Welcome hub opens.
   void leaveTutorial();
   /// The Welcome screen shows the card of this lesson (a variant change is pending).
-  [[nodiscard]] std::optional<std::size_t> cardLevel() const noexcept {
-    return cardLevel_;
-  }
+  [[nodiscard]] std::optional<std::size_t> cardLevel() const noexcept { return cardLevel_; }
+  /// The Welcome screen shows lesson `i`'s card (the hub's row, M30 2.6); START is
+  /// `startLevel(i)`, Esc is `back()` (the hub).
+  void showCard(std::size_t i);
+  /// The lesson "Continue" starts: the first loadable lesson after `tutorialLast` that is
+  /// not done (the first one when none was started); nullopt when all are done.
+  [[nodiscard]] std::optional<std::size_t> continueLevel() const;
   /// A puzzle lesson runs: the result panel is not built for it.
   [[nodiscard]] bool tutorialSuppressesResult() const noexcept;
   /// Drive the tutor one frame (game screen only), recording a solved lesson.
@@ -564,11 +571,17 @@ class Shell {
         computerPlaysWhite;
     int computerLevel;
     std::string cameraMode;
+    /// Put the player's values back into `st` (the lesson's own view is never theirs).
+    void applyTo(Settings& st) const;
   };
+  /// End the course run wherever the player left it: the tutor stops, the session is
+  /// cleaned and the player's settings come back. Does not change the screen.
+  void endTutorialRun();
   Tutorial tutorial_;
   std::optional<TutorSnapshot> tutorSnapshot_;
   std::optional<std::size_t> cardLevel_;
   TutorPhase tutorSeenPhase_{TutorPhase::Off};
+  std::uint64_t tutorEpoch_{0};  ///< the session's presentationEpoch the lesson settled at
 
   /// Start beat `index`: switch to its variant and load its short game into the watch
   /// runner, landing on the game screen. Fails when the variant will not load.

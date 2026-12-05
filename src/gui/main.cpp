@@ -67,6 +67,12 @@ namespace {
 
 std::string gThemeOverride;
 std::string gSeamHover;
+// M31.3 tutorial captures (M30 section 2.10): the lesson, how far into it, and its state.
+std::string gTutorial, gTutorialCard;
+int gTutorialStep = 0;
+int gTutorialHint = 0;
+bool gTutorialSolved = false, gTutorialWrong = false;
+int gCoach = -1;  // --coach 0|1: draw the lesson's coach panel (default on)
 bool gMatteCapture = false;
 bool gDevOverlay = false;
 float gRoomLightOverride = -1.0f;
@@ -683,10 +689,11 @@ std::string lodReport(const render::BoardRenderer& renderer,
   if (renderer.lodProfile() != render::LodProfile::Full) {
     const bool gpu = renderer.lodProfile() == render::LodProfile::Gpu;
     char px[96];
-    std::snprintf(px, sizeof px, "; level 0 from %.0f px, 1 from %.0f, 2 from %.0f, else 3",
-                  static_cast<double>(gpu ? render::kLodPixelsGpu[0] : render::kLodPixels[0]),
-                  static_cast<double>(gpu ? render::kLodPixelsGpu[1] : render::kLodPixels[1]),
-                  static_cast<double>(gpu ? render::kLodPixelsGpu[2] : render::kLodPixels[2]));
+    std::snprintf(
+        px, sizeof px, "; level 0 from %.0f px, 1 from %.0f, 2 from %.0f, else 3",
+        static_cast<double>(gpu ? render::kLodPixelsGpu[0] : render::kLodPixels[0]),
+        static_cast<double>(gpu ? render::kLodPixelsGpu[1] : render::kLodPixels[1]),
+        static_cast<double>(gpu ? render::kLodPixelsGpu[2] : render::kLodPixels[2]));
     out += px;
   }
   return out;
@@ -1162,7 +1169,8 @@ render::GpuLightBlock drawLabGame(const RigFrame& rig, const app::Shell& shell,
         at.centre = centre;
         at.radius = b.radius();
         at.alpha = rig.parked;
-        instances.holoBeam.push_back(render::projectorBeam(*lens, at, renderer.theme(), render::kStackedBeamGain));
+        instances.holoBeam.push_back(
+            render::projectorBeam(*lens, at, renderer.theme(), render::kStackedBeamGain));
       }
     }
   }
@@ -2216,6 +2224,44 @@ void syncAdjacent(app::Shell& shell) {
        st.adjacentPick});
 }
 
+/// The capture flags of M30 section 2.10, run through the console's own `tutorial`
+/// commands so a capture shows exactly what a console session would.
+bool setupTutorialCapture(app::Shell& shell) {
+  if (gCoach >= 0) shell.settings().tutorialCoach = gCoach == 1;
+  if (gTutorial.empty() && gTutorialCard.empty()) return true;
+  app::DebugConsole console;
+  const auto run = [&](const std::string& line) {
+    const std::string out = console.run(shell, line);
+    if (out.rfind("no such", 0) == 0 || out.find("cannot") != std::string::npos ||
+        out.rfind("usage", 0) == 0 || out.rfind("this step", 0) == 0 ||
+        out == "tutorial: off") {
+      std::fprintf(stderr, "--tutorial: %s\n", out.c_str());
+      return false;
+    }
+    return true;
+  };
+  // A refusal's wording is not a contract (a validator message matches no pattern): the
+  // state is. A capture that did not reach a lesson or a card must not exit 0.
+  if (!gTutorialCard.empty()) {
+    if (!run("tutorial card " + gTutorialCard)) return false;
+    if (shell.cardLevel().has_value()) return true;
+    std::fprintf(stderr, "--tutorial-card: no card for %s\n", gTutorialCard.c_str());
+    return false;
+  }
+  if (!run("tutorial start " + gTutorial)) return false;
+  if (!shell.tutorialActive()) {
+    std::fprintf(stderr, "--tutorial: lesson %s did not start\n", gTutorial.c_str());
+    return false;
+  }
+  for (int k = 0; k < gTutorialStep; ++k)
+    if (!run("tutorial press")) return false;
+  for (int r = 0; r < gTutorialHint; ++r) (void)run("tutorial hint");
+  if (gTutorialWrong) (void)run("tutorial wrong");
+  if (gTutorialSolved) (void)run("tutorial solve");
+  shell.advanceTutorial(0.016f);
+  return true;
+}
+
 /// Resolve a run-only legend pin once the command-line session has loaded.
 bool pinSeamHover(app::Shell& shell) {
   if (gSeamHover.empty()) return true;
@@ -2399,8 +2445,9 @@ void updateShapeSequence(app::Shell& shell, render::ShapeMoveSequence& seq, floa
 }
 
 /// `lab`: a lab game frames its board on more of the screen (`render::labStageArea`,
-/// M24.9); the same framing feeds the pick ray, so clicks stay exact. A flat board (the 2-D
-/// token view) keeps the HUD's own stage: grown, its first rank ran under the dock (M27).
+/// M24.9); the same framing feeds the pick ray, so clicks stay exact. A flat board (the
+/// 2-D token view) keeps the HUD's own stage: grown, its first rank ran under the dock
+/// (M27).
 bool applyStage(app::Session& session, const render::UiRequest& request,
                 render::BoardRect viewport, bool enabled, bool lab) {
   if (!enabled || request.stageRect[2] <= 0 || request.stageRect[3] <= 0)
@@ -2428,8 +2475,8 @@ void frameBoard(app::Shell& shell) {
   app::Session* session = shell.session();
   if (session == nullptr) return;
   if (labEnabled(shell) && session->flatView()) {
-    // The picture fills the stage the HUD leaves, not the window: a board framed on the whole
-    // height ran its first rank under the dock (M27).
+    // The picture fills the stage the HUD leaves, not the window: a board framed on the
+    // whole height ran its first rank under the dock (M27).
     const auto stage = session->framingArea();
     auto picture = render::vrPictureCamera(view::boundsOf(session->placements()),
                                            session->boardAspect() * stage[0] / stage[1]);
@@ -2553,9 +2600,17 @@ int captureFrame(const std::string& variantName, const std::string& path,
   // Captures use default settings, never the person's own. A screenshot that changes
   // because whoever ran it likes a larger interface is not a screenshot of the game -
   // and `ctest -R gui-` would then pass or fail by whose machine it ran on.
-  auto shell = makeShell(gUseUserSettings ? app::Settings::defaultPath()
-                                          : std::filesystem::temp_directory_path() /
-                                                "endspielzero-capture-defaults.conf");
+  // The scratch file is removed first: a lesson solved by an earlier capture must not
+  // turn up as progress in this one (M31.3), or the hub would depend on what ran before
+  // it.
+  const auto captureSettings =
+      std::filesystem::temp_directory_path() / "endspielzero-capture-defaults.conf";
+  if (!gUseUserSettings) {
+    std::error_code ec;
+    std::filesystem::remove(captureSettings, ec);
+  }
+  auto shell =
+      makeShell(gUseUserSettings ? app::Settings::defaultPath() : captureSettings);
   // M12.6: a game file names its own variant and start position, and its moves are then
   // played one at a time below rather than through the bulk `applyGameFile`.
   GameFile gameFile;
@@ -2585,6 +2640,7 @@ int captureFrame(const std::string& variantName, const std::string& path,
     return 1;
   }
   if (!pinSeamHover(*shell)) return 1;
+  if (!setupTutorialCapture(*shell)) return 1;
   // M24.6: the lab follows the layout the script changes, and a move it plays can ride a
   // light bridge.
   gCapturing = true;
@@ -3584,6 +3640,10 @@ int main(int argc, char** argv) {
           "for this run only (not saved).\n"
           "--theme console|manifold overrides the theme for this run; --matte disables "
           "materials.\n"
+          "--tutorial N|ID starts that lesson on the game screen, settled (M31.3); with\n"
+          "--tutorial-step K (satisfy K press steps), --tutorial-hint R (rung 0..3),\n"
+          "--tutorial-wrong, --tutorial-solved. --tutorial-card N|ID shows its card.\n"
+          "--coach 0|1 hides or draws the lesson's coach panel.\n"
           "--seam-hover AXIS pins that drawn axis's seam-legend highlight for this run.\n"
           "--adjacent draws the board's neighbours through its glued edges (M22.2, one\n"
           "ring since M26.1); --adjacent-amount 0..1 the reveal.\n"
@@ -3650,7 +3710,8 @@ int main(int argc, char** argv) {
           "software is\n"
           "lavapipe's thresholds, gpu a GPU's, full every piece as authored; auto (the "
           "default) lets\n"
-          "the device decide. --bench-frame names the device and the profile it measured.\n"
+          "the device decide. --bench-frame names the device and the profile it "
+          "measured.\n"
           "--piece NAME opens the designer captures on that piece.\n"
           "--result shows a decided result panel; --end-t pins its event age.\n"
           "--review PLY browses the scripted game to that ply (0 = the start).\n"
@@ -3691,6 +3752,20 @@ int main(int argc, char** argv) {
       gThemeOverride = argv[++i];
     else if (arg == "--seam-hover" && i + 1 < argc)
       gSeamHover = argv[++i];
+    else if (arg == "--tutorial" && i + 1 < argc)
+      gTutorial = argv[++i];
+    else if (arg == "--tutorial-card" && i + 1 < argc)
+      gTutorialCard = argv[++i];
+    else if (arg == "--tutorial-step" && i + 1 < argc)
+      gTutorialStep = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
+    else if (arg == "--tutorial-hint" && i + 1 < argc)
+      gTutorialHint = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
+    else if (arg == "--coach" && i + 1 < argc)
+      gCoach = std::strtol(argv[++i], nullptr, 10) != 0 ? 1 : 0;
+    else if (arg == "--tutorial-solved")
+      gTutorialSolved = true;
+    else if (arg == "--tutorial-wrong")
+      gTutorialWrong = true;
     else if (arg == "--visual-time") {
       if (i + 1 >= argc) {
         std::fprintf(stderr, "--visual-time requires finite nonnegative seconds\n");
@@ -3800,8 +3875,7 @@ int main(int argc, char** argv) {
       (arg == "--cam-eye"      ? gCamEye
        : arg == "--cam-aim"    ? gCamAim
        : arg == "--cam-follow" ? gCamFollow
-                               : gCamTool) =
-          std::array<float, 3>{x, y, z};
+                               : gCamTool) = std::array<float, 3>{x, y, z};
     } else if (arg == "--board-eye" || arg == "--board-aim") {
       float x = 0, y = 0, z = 0;
       const char* value = i + 1 < argc ? argv[++i] : "";
@@ -4285,7 +4359,8 @@ int main(int argc, char** argv) {
     if (!mixer && audioStart.timedOut()) {
       if (auto late = audioStart.poll()) {
         mixer = std::move(late);
-        mixer->setVolumes(shell->settings().volumeMaster, shell->settings().volumeEffects);
+        mixer->setVolumes(shell->settings().volumeMaster,
+                          shell->settings().volumeEffects);
         audio::setSink(mixer.get());
       }
     }
@@ -4819,6 +4894,8 @@ int main(int argc, char** argv) {
     if (!shell->attracting() && !fxTimeline.booting(visualSeconds)) {
       (void)shell->advanceEngine(dt);
     }
+    // The lesson's judge (M30 2.4): a move just made, the tutor-undo, the hint clock.
+    if (!shell->attracting()) shell->advanceTutorial(dt);
 
     // The attract sequence (M13.9): started from the "Watch trailer" button, never by
     // merely sitting on the menu. It plays on the ordinary game screen like a watched

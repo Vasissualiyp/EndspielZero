@@ -292,6 +292,10 @@ struct Settings {
   std::string tutorialDone;
   std::string tutorialSkipped;
   std::string tutorialLast;
+  /// Development: draw the lesson's coach panel (M31.3). Off lets a capture show the
+  /// board and HUD of a lesson with nothing of the coach on it; console `set
+  /// tutorial_coach false`.
+  bool tutorialCoach{true};
 
   // ---- audio --------------------------------------------------------------
   // Sound effects are generated in code at startup and played through SDL3 (M18.5);

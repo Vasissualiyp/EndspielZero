@@ -19,6 +19,7 @@
 #include "assets/piece_model.hpp"
 #include "render/control_icons.hpp"
 #include "render/deco.hpp"
+#include "render/hud_layout.hpp"
 #include "render/overture_scene.hpp"
 #include "render/piece_icon.hpp"
 #include "render/piece_mesh.hpp"
@@ -190,6 +191,16 @@ class Ui {
   /// True while the pointer or the keyboard belongs to the interface.
   [[nodiscard]] bool capturesMouse() const;
   [[nodiscard]] bool capturesKeyboard() const;
+  /// The dock button labelled `name` as drawn last frame, or nothing (tests, M31.3).
+  [[nodiscard]] std::optional<HudRect> dockRect(std::string_view name) const {
+    for (const auto& record : controlRects_)
+      if (record.id == name && record.window.find("##controls") != std::string::npos)
+        return HudRect{record.rect[0], record.rect[1], record.rect[2] - record.rect[0],
+                       record.rect[3] - record.rect[1]};
+    return std::nullopt;
+  }
+  /// The dock control the tutor ringed in the last game frame ("" when none).
+  [[nodiscard]] const std::string& tutorRing() const noexcept { return tutorRing_; }
 
   /// Advance the shell's own clock. The menus animate continuously - the manifold
   /// turns, the field drifts - so the interface needs time, which only the main loop
@@ -258,6 +269,10 @@ class Ui {
   /// Point the library at a variant, for a capture that names one - the same forcing the
   /// overture player gets from `jumpTo`. No effect once the player has picked.
   void pickVariant(const std::string& name) { pickedVariant_ = name; }
+  /// The library's selected variant (a lesson's card never changes it).
+  [[nodiscard]] const std::string& pickedVariant() const noexcept {
+    return pickedVariant_;
+  }
   /// Swap the palette. The theme is read every frame, so a change is immediate - and a
   /// retheme never touches the renderer.
   void setTheme(const view::Theme& t) noexcept;
@@ -448,6 +463,12 @@ class Ui {
   bool forceDevOverlay_{false};
   std::optional<std::uint8_t> seamHover_;
   std::optional<std::uint8_t> pinnedSeam_;
+  /// Every dock button drawn this frame, keyed by its label (its automation name), in
+  /// screen pixels: the tutor rings one of them (M30 section 2.2).
+  std::string tutorRing_;  ///< the dock control ringed this frame ("" when none)
+  float coachHeight_{
+      0.0f};              ///< the tutor coach's measured height this frame (0: no coach)
+  HudRect coachPanel_{};  ///< where it was drawn
   std::optional<float> captureAge_;
   HudEvents hudEvents_;
   std::optional<float> resultAge_;
@@ -500,6 +521,7 @@ class Ui {
   /// The library's object: the selected variant's overture, in the half the
   /// decoration would otherwise occupy.
   void refreshOvertureCache(app::Shell& shell);
+  [[nodiscard]] const std::string& overtureSubject(const app::Shell& shell) const;
   void drawOvertureObject(app::Shell& shell, const ImVec2& min, const ImVec2& max,
                           float zoom, float alpha);
   /// Let the player turn whatever object the screen is showing, by dragging it.
@@ -804,6 +826,10 @@ class Ui {
   VkPipeline boardFieldHdrPipeline_{VK_NULL_HANDLE};
   /// Which variant the new-game screen is showing details for.
   std::string pickedVariant_;
+  /// The variant a lesson card previews (the card never touches the library's selection).
+  std::string cardVariant_;
+  /// The variant whose overture the screen last drew; the departing ghost compares to it.
+  std::string lastSubject_;
   /// That variant's own one-line description, and the name it was read for, so the file
   /// is read once per selection rather than once per frame.
   std::string pickedDescription_;

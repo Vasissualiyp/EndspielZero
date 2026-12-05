@@ -1224,7 +1224,7 @@ HologramRequest Ui::hologramRequest() const {
   const float radius =
       std::lerp(leavingHologram_.radiusMetres, out.radiusMetres, smoothstep(enter_));
   if (out.projector == leavingHologram_.projector && out.kind == leavingHologram_.kind &&
-      (out.kind != HologramRequest::Overture || leavingVariant_ == pickedVariant_))
+      (out.kind != HologramRequest::Overture || leavingVariant_ == lastSubject_))
     return out;
   if (enter_ < .4f) {
     out = leavingHologram_;
@@ -1293,6 +1293,11 @@ void Ui::updateObjectDrag(app::Shell& shell, const ImVec2& min, const ImVec2& ma
   objectElev_ = std::clamp(objectElev_, -1.15f, 1.15f);
 }
 
+const std::string& Ui::overtureSubject(const app::Shell& shell) const {
+  const bool card = shell.screen() == app::Screen::Welcome && shell.cardLevel().has_value();
+  return card && !cardVariant_.empty() ? cardVariant_ : pickedVariant_;
+}
+
 void Ui::refreshOvertureCache(app::Shell& shell) {
   const app::OverturePlayer& p = shell.overtures();
   const app::Overture which = p.current();
@@ -1300,23 +1305,25 @@ void Ui::refreshOvertureCache(app::Shell& shell) {
   const bool intro = p.intro();
   // A variant with a hand-authored scene uses it; anything else - a Workshop package, a
   // variant added as data - animates with the scene derived from its own spec (M13).
-  const VariantSpec* spec = shell.preview(pickedVariant_);
-  const bool derived = !app::hasBespokeOverture(pickedVariant_) && spec != nullptr;
+  const std::string& subject = overtureSubject(shell);
+  const VariantSpec* spec = shell.preview(subject);
+  const bool derived = !app::hasBespokeOverture(subject) && spec != nullptr;
   // Rebuild only when the inputs changed. The held dwell pins `t` at 1 for 700 ms, so
   // this is the difference between rebuilding 1600 quads every frame and building them
   // once; a scene is pure, so the cache is exact rather than approximate.
   if (!overtureCacheValid_ || overtureCacheWhich_ != which ||
       overtureCacheT_ != progress || overtureCacheIntro_ != intro ||
-      overtureCacheVariant_ != pickedVariant_ || overtureCacheDerived_ != derived) {
+      overtureCacheVariant_ != subject || overtureCacheDerived_ != derived) {
     overtureCache_ = derived ? derivedOvertureScene(*spec, progress, theme_)
                              : render::overtureScene(which, progress, intro, theme_);
     overtureCacheWhich_ = which;
     overtureCacheT_ = progress;
     overtureCacheIntro_ = intro;
-    overtureCacheVariant_ = pickedVariant_;
+    overtureCacheVariant_ = subject;
     overtureCacheDerived_ = derived;
     overtureCacheValid_ = true;
   }
+  lastSubject_ = subject;
 }
 
 void Ui::drawOvertureObject(app::Shell& shell, const ImVec2& min, const ImVec2& max,
@@ -1411,17 +1418,34 @@ void Ui::drawShellFrame(app::Shell& shell, ImVec2& menuMin, ImVec2& menuMax) {
   // And the library's object is the selected variant's overture: the 8x8 board becoming
   // whatever that variant plays on, and back again. It replaces the turning lattice,
   // which said only how many boards there were.
-  if (shell.screen() == app::Screen::NewGame) {
+  // A lesson's card shows the next variant's overture, like the library does (M30 2.6).
+  const bool cardScreen =
+      shell.screen() == app::Screen::Welcome && shell.cardLevel().has_value();
+  if (cardScreen) {
+    const auto& levels = shell.tutorial().levels();
+    if (*shell.cardLevel() < levels.size() && levels[*shell.cardLevel()].doc) {
+      // The card has its own subject: the library's selection is the player's, not ours.
+      cardVariant_ = levels[*shell.cardLevel()].doc->variant;
+      if (!ghosting_ && !shell.overtures().pinned()) {
+        shell.overtures().select(cardVariant_);
+        shell.overtures().advance(lastDt_);
+      }
+    }
+  }
+  if (shell.screen() == app::Screen::NewGame || cardScreen) {
     refreshOvertureCache(shell);
     if (!labBackdrop_) drawOvertureObject(shell, decoMin, decoMax, inZoom, inE);
   }
 
   hologramRequest_.seconds = clock_;
   hologramRequest_.yaw = objectYaw_;
-  if (shell.screen() == app::Screen::NewGame) {
+  if (shell.screen() == app::Screen::NewGame || cardScreen) {
     hologramRequest_.kind = HologramRequest::Overture;
-    hologramRequest_.projector = HologramRequest::Projector::Wall;
-    hologramRequest_.radiusMetres = kWallHologramRadiusMetres;
+    // The library's lens is the wall; a lesson's card keeps the bench, beside the pane.
+    hologramRequest_.projector =
+        cardScreen ? HologramRequest::Projector::Bench : HologramRequest::Projector::Wall;
+    hologramRequest_.radiusMetres = cardScreen ? kMenuHologramRadiusMetres
+                                               : kWallHologramRadiusMetres;
   } else if (shell.screen() == app::Screen::Editor && editorPage_ == 1) {
     hologramRequest_.kind = HologramRequest::Editor;
     hologramRequest_.radiusMetres = .38f;
@@ -2101,7 +2125,7 @@ UiRequest Ui::build(app::Shell& shell, float fps) {
     const bool interrupted = move_ == app::ScreenMove::Station && enter_ < 1;
     leavingHologram_ = hologramRequest();
     overtureLeaving_ = overtureCache_;
-    leavingVariant_ = pickedVariant_;
+    leavingVariant_ = lastSubject_;
     if (previewed) {
       lastTransitionSerial_ = shell.transitionSerial();
       lastScreen_ = static_cast<int>(shell.transitionFrom());
@@ -2610,6 +2634,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   const view::Theme& t = theme_;
   app::Session& session = *shell.session();
   pinnedSeam_ = session.seamHoverPin();
+  tutorRing_.clear();
+  coachHeight_ = 0.0f;
   const VariantSpec& v = session.variant();
   const Game& game = session.game();
   auto* display = static_cast<ImFont*>(fontDisplay_);
@@ -3115,6 +3141,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         for (std::int16_t c : partial) hint += std::to_string(c) + " ";
     } else if (reviewing) {
       // No hint line: it would grow the dock and reframe the board under the player.
+    } else if (shell.tutorialActive()) {
+      // The coach is the one voice during a lesson (M30 section 2.4).
     } else if (game.plyCount() == 0) {
       hint = surfaceView ? "middle-drag slides; right-drag orbits"
                          : "click a piece, then a lit cell";
@@ -3303,9 +3331,13 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       ImGui::SameLine();
       if (dockButton("RESET", "reset", "Reset the game", "R", false, false, false, true,
                      84)) {
-        app::Action a;
-        a.kind = app::ActionKind::Reset;
-        (void)session.apply(a);
+        if (shell.tutorialActive()) {
+          shell.restartLevel();  // a lesson restarts from its own position
+        } else {
+          app::Action a;
+          a.kind = app::ActionKind::Reset;
+          (void)session.apply(a);
+        }
       }
     }
     if (v.dims.dims() > 2) {
@@ -3507,6 +3539,28 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   ImGui::EndDisabled();
   ImGui::PopStyleVar();
   ImDrawList* dockDl = ImGui::GetWindowDrawList();
+  // The tutor's focus rung: a ring round the control the step needs, or round UNDO after a
+  // wrong move. A shape, not only a colour; calm presentation holds it still (M30 2.2).
+  if (shell.tutorialActive() && !shell.attracting() && !shell.watching()) {
+    const app::Tutorial& tutor = shell.tutorial();
+    const io::TutorialStep* step = tutor.currentStep();
+    std::string want;
+    if (tutor.phase() == app::TutorPhase::Wrong) {
+      want = "UNDO";
+    } else if (tutor.phase() == app::TutorPhase::Playing && step != nullptr &&
+               step->goal == io::TutorGoal::Press && tutor.rung() >= 2) {
+      want = step->control;
+    }
+    if (const auto rect = dockRect(want); !want.empty() && rect) {
+      const bool calm = shell.settings().presentationIntensity < .5f;
+      const float pulse = calm ? 1.0f : 0.65f + 0.35f * std::sin(clock_ * 5.0f);
+      const float grow = px(3.0f) + (calm ? 0.0f : px(1.5f) * (1.0f - pulse));
+      dockDl->AddRect(ImVec2(rect->x - grow, rect->y - grow),
+                      ImVec2(rect->x + rect->width + grow, rect->y + rect->height + grow),
+                      u32(t.ember, 1.0f), px(4.0f), 0, px(3.0f));
+      tutorRing_ = want;
+    }
+  }
   for (const auto& rule : dock.rules)
     dockDl->AddRectFilled(
         ImVec2(dockOrigin.x + dockShift + rule.x, dockOrigin.y + rule.y),
@@ -3529,15 +3583,219 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   endFramed(hudLevel_, !dockWidths.empty() || shell.attracting() || shell.watching());
   const HudRect dockRect = lastPanel;
 
+  // ------------------------------------------------------ the tutor's coach, top centre
+  // One panel during a lesson (M30 section 2.6): which lesson, the step, the hint ladder's
+  // text, and HINT / SKIP; after the goal, the success card with NEXT / REPLAY.
+  bool coachDocked = false;
+  HudRect coachPanel{};
+  if (shell.tutorialActive() && shell.settings().tutorialCoach && !shell.attracting() &&
+      !shell.watching() && shell.tutorial().doc() != nullptr && shell.tutorial().currentStep() != nullptr) {
+    app::Tutorial& tutor = shell.tutorial();
+    const io::TutorialLevelDoc& doc = *tutor.doc();
+    const io::TutorialStep& step = *tutor.currentStep();
+    const app::TutorPhase phase = tutor.phase();
+    const bool done = phase == app::TutorPhase::Solved || phase == app::TutorPhase::Complete;
+    auto* label = static_cast<ImFont*>(fontLabel_);
+    auto* actionF = actionFont();
+    const HudRect viewport{vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y};
+    const float sc = px(1.0f);
+    const CoachPlacement probe = coachRect(viewport, variantRect, statusRect, 0, sc);
+    // A narrow docked column keeps the eyebrow to one line: the variant is on the dock's
+    // own panel anyway.
+    const std::string eyebrow =
+        "LESSON " + std::to_string(tutor.current().value_or(0) + 1) + " OF " +
+        std::to_string(tutor.levels().size()) +
+        (probe.docked ? std::string() : " - " + upper(doc.variant));
+    std::string body;
+    std::string gloss;
+    std::string hintLine;
+    if (done) {
+      body = doc.solved;
+    } else if (phase == app::TutorPhase::Wrong) {
+      body = "Not that one. Press UNDO to try again.";
+    } else {
+      body = step.text;
+      if (tutor.step() == 0)
+        for (const std::string& term : doc.terms)
+          for (const app::GlossaryEntry& g : app::glossary())
+            if (g.term == term)
+              gloss += (gloss.empty() ? "" : "  ") + std::string(g.term) + ": " +
+                       std::string(g.definition);
+      if (tutor.rung() >= 1 && !step.hint.empty()) {
+        hintLine = step.hint;
+        // Docked, the hint is what the player asked for: it takes the gloss's place.
+        if (probe.docked) gloss.clear();
+      }
+    }
+    // Place first with the width alone, measure the text in that width, then place again.
+    const float wrap = probe.rect.width - 2 * hudPad;
+    auto* bodyF = static_cast<ImFont*>(fontBody_);
+    const float gapY = ImGui::GetStyle().ItemSpacing.y;
+    const bool pieceLink = tutor.current() == std::optional<std::size_t>(0) && !done;
+    const float buttonH = std::ceil(controlHeight());
+    // The instruction is set in the body font; the gloss and the hint are captions. When the
+    // docked column cannot hold it all at full size the type steps down (to 60%) until it
+    // fits, so no word is ever behind a scrollbar.
+    constexpr const char* kPieceLink = "New to chess? How the pieces move";
+    float k = 1.0f;
+    float headH = 0, textH = 0, h = 0;
+    CoachPlacement place;
+    float room = 0;
+    bool scrolls = false;
+    for (;; k -= .05f) {
+      const auto lines = [&](ImFont* f, const std::string& text) {
+        return text.empty()
+                   ? 0.0f
+                   : f->CalcTextSizeA(f->FontSize * k, FLT_MAX, wrap, text.c_str()).y;
+      };
+      headH = lines(label, eyebrow) + lines(actionF, doc.title) + 2 * gapY;
+      textH = lines(small, done ? std::string("Solved.") : std::string()) +
+              lines(bodyF, body) + lines(small, gloss) + lines(small, hintLine) +
+              (pieceLink ? lines(label, kPieceLink) : 0.0f) +
+              gapY * static_cast<float>(1 + (gloss.empty() ? 0 : 1) +
+                                        (hintLine.empty() ? 0 : 1) + (pieceLink ? 1 : 0) +
+                                        (done ? 1 : 0));
+      h = headH + textH + buttonH + 2 * hudPad + px(4.0f);
+      place = coachRect(viewport, variantRect, statusRect, h, sc);
+      // Never run into the dock.
+      room = dockRect.y - margin - place.rect.y;
+      scrolls = h > room;
+      if (!scrolls || !place.docked || k <= .6f) break;
+    }
+    if (scrolls) {
+      // Past the smallest type the text scrolls inside the panel.
+      h = std::max(room, headH + buttonH + 2 * hudPad + px(44.0f));
+      place = coachRect(viewport, variantRect, statusRect, h, sc);
+    }
+    const float viewH = scrolls ? h - (headH + buttonH + 2 * hudPad + px(4.0f)) : textH;
+    // The two buttons share the panel's width: narrower than the pair wants, both shrink.
+    const auto pair = [&](float a, float b) {
+      const float want = px(a) + px(b) + ImGui::GetStyle().ItemSpacing.x;
+      const float shrink = std::min(1.0f, wrap / want);
+      return std::pair<float, float>{px(a) * shrink, px(b) * shrink};
+    };
+    coachDocked = place.docked;
+    coachPanel = place.rect;
+    coachHeight_ = h;
+    beginFramed("##tutor", ImVec2(place.rect.x, place.rect.y), ImVec2(0, 0),
+                (scrolls || coachDocked) ? ImVec2(place.rect.width, h) : ImVec2(0, 0));
+    ImGui::Dummy(ImVec2(wrap, 0));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap);
+    ImGui::SetWindowFontScale(k);
+    ImGui::PushFont(label);
+    ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
+    ImGui::TextUnformatted(eyebrow.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    ImGui::PushFont(actionF);
+    ImGui::PushStyleColor(ImGuiCol_Text, col(t.ember));
+    ImGui::TextUnformatted(doc.title.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    if (scrolls) {
+      ImGui::BeginChild("##tutortext", ImVec2(wrap, viewH), false,
+                        ImGuiWindowFlags_NoBackground);
+      ImGui::SetWindowFontScale(k);
+      ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap - px(12.0f));
+    }
+    if (done) {
+      ImGui::PushFont(small);
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.ember));
+      ImGui::TextUnformatted("Solved.");
+      ImGui::PopStyleColor();
+      ImGui::PopFont();
+    }
+    ImGui::PushFont(bodyF);
+    ImGui::PushStyleColor(ImGuiCol_Text, col(t.bone));
+    ImGui::TextUnformatted(body.c_str());
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    ImGui::PushFont(small);
+    if (!gloss.empty()) {
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneDim));
+      ImGui::TextUnformatted(gloss.c_str());
+      ImGui::PopStyleColor();
+    }
+    if (!hintLine.empty()) {
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneDim));
+      ImGui::TextUnformatted(hintLine.c_str());
+      ImGui::PopStyleColor();
+    }
+    ImGui::PopFont();
+    if (pieceLink) {
+      ImGui::PushFont(label);
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.rift));
+      ImGui::TextUnformatted(kPieceLink);
+      ImGui::PopStyleColor();
+      ImGui::PopFont();
+      if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+      if (ImGui::IsItemClicked()) shell.go(app::Screen::PieceMoves);
+    }
+    if (scrolls) {
+      ImGui::PopTextWrapPos();
+      ImGui::EndChild();
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::SetWindowFontScale(1.0f);
+    const bool keys = !ImGui::GetIO().WantTextInput && !session.hotSeat() &&
+                      hudContent_ >= 1.0f && !ImGui::IsAnyItemActive();
+    bool next = false, again = false, wantHint = false, skip = false, library = false;
+    if (done) {
+      const bool course = phase == app::TutorPhase::Complete;
+      if (course) {
+        const auto w = pair(110, 110);
+        library = widgets::button("LIBRARY", t, w.first, true, false, true, actionF);
+        ImGui::SameLine();
+        next = widgets::button("LESSONS", t, w.second, false, false, true, actionF);
+      } else {
+        const auto w = pair(90, 100);
+        next = widgets::button("NEXT", t, w.first, true, false, true, actionF);
+        ImGui::SameLine();
+        again = widgets::button("REPLAY", t, w.second, false, false, true, actionF);
+        if (keys && (ImGui::IsKeyPressed(ImGuiKey_N, false) ||
+                     ImGui::IsKeyPressed(ImGuiKey_Enter, false)))
+          next = true;
+      }
+      if (course) {
+        if (library) shell.go(app::Screen::NewGame);
+        if (next) shell.leaveTutorial();
+        next = false;
+      }
+    } else {
+      const auto w = pair(78, 78);
+      wantHint = widgets::button("HINT", t, w.first, false, true, tutor.rung() < 3, actionF);
+      ImGui::SameLine();
+      skip = widgets::button("SKIP", t, w.second, false, true, true, actionF);
+      if (keys && ImGui::IsKeyPressed(ImGuiKey_H, false) && tutor.rung() < 3) wantHint = true;
+    }
+    endFramed(1.0f);
+    if (wantHint) tutor.requestHint(session);
+    if (skip) shell.skipLevel();
+    if (again) shell.restartLevel();
+    if (next) shell.nextLevel();
+    coachPanel_ = lastPanel;
+    coachPanel = lastPanel;
+  }
+
   // ------------------------------------------------------- move ledger, right edge
   // A measured, scrolling column from status to dock: the newest row lit,
   // older rows fading. The rows are measured with the strings and fonts they are drawn
   // in.
   HudRect ledgerRect;
+  bool ledgerLeft = false;
   if (game.plyCount() > 0) {
     auto* readout = static_cast<ImFont*>(fontMono_);
-    const float ledgerTop = statusRect.y + statusRect.height + margin;
-    const float ledgerHeight = std::max(px(30), dockRect.y - margin - ledgerTop);
+    // Beside a docked coach the right column has no room left for it: the ledger moves to the
+    // left column, under the variant panel, and the captured trays go below it.
+    ledgerLeft = coachDocked;
+    const float ledgerTop =
+        ledgerLeft ? variantRect.y + variantRect.height + margin
+                   : statusRect.y + statusRect.height + margin;
+    const float rowH = readout->FontSize + px(6.0f);
+    const float ledgerHeight =
+        ledgerLeft ? std::min(std::max(px(30), dockRect.y - margin - ledgerTop),
+                              2 * hudPad + small->FontSize + px(10.0f) + 5 * rowH)
+                   : std::max(px(30), dockRect.y - margin - ledgerTop);
     const auto& moves = game.moveHistory();
     const std::size_t show = moves.size();
     std::vector<HudTextRow> recent;
@@ -3587,8 +3845,10 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     ImGui::PopFont();
     ledger.size = ImVec2(ledgerWidth, ledgerHeight);
     ledgerRect = drawHudText("##recent", recent,
-                             ImVec2(vp->WorkPos.x + vp->WorkSize.x - margin, ledgerTop),
-                             ImVec2(1, 0), overlayFlags, px(1), &ledger);
+                             ImVec2(ledgerLeft ? vp->WorkPos.x + margin
+                                               : vp->WorkPos.x + vp->WorkSize.x - margin,
+                                    ledgerTop),
+                             ImVec2(ledgerLeft ? 0.0f : 1.0f, 0), overlayFlags, px(1), &ledger);
   }
 
   HudRect trayRect;
@@ -3647,8 +3907,8 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
                         ImGui::CalcTextSize("CAPTURED").x + 7 * small->FontSize * .12f);
       ImGui::PopFont();
       const float top = small->FontSize + px(6);
-      const float trayRoom =
-          dockRect.y - margin - variantRect.y - variantRect.height - margin;
+      const float trayTop = ledgerLeft ? ledgerRect.y + ledgerRect.height : variantRect.y + variantRect.height;
+      const float trayRoom = dockRect.y - margin - trayTop - margin;
       if (y + top + 2 * hudPad > trayRoom) {
         // On a short, highly scaled screen put both sections in one row, retaining both
         // labels and full-size icons. Each section is measured before Begin.
@@ -3670,8 +3930,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         widest = std::max(widest, x - gap);
       }
       ImGui::SetNextWindowPos(
-          ImVec2(vp->WorkPos.x + margin, variantRect.y + variantRect.height + margin),
-          ImGuiCond_Always, ImVec2(0, 0));
+          ImVec2(vp->WorkPos.x + margin, trayTop + margin), ImGuiCond_Always, ImVec2(0, 0));
       ImGui::SetNextWindowSize(ImVec2(widest + 2 * hudPad, y + top + 2 * hudPad),
                                ImGuiCond_Always);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(hudPad, hudPad));
@@ -3736,13 +3995,29 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     }
   }
 
-  const StagePanel stagePanels[] = {{variantRect, StageEdge::Left},
-                                    {statusRect, StageEdge::Top},
-                                    {trayRect, StageEdge::Left},
-                                    {ledgerRect, StageEdge::Right},
-                                    {dockRect, StageEdge::Bottom}};
-  const auto stage = render::stageRect({vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y},
-                                       stagePanels, px(4));
+  const HudRect screen{vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y};
+  StagePanel stagePanels[] = {{variantRect, StageEdge::Left},
+                              {statusRect, StageEdge::Top},
+                              {trayRect, StageEdge::Left},
+                              {ledgerRect, ledgerLeft ? StageEdge::Left : StageEdge::Right},
+                              {dockRect, StageEdge::Bottom},
+                              {coachPanel, coachDocked ? StageEdge::Right : StageEdge::Top}};
+  auto stage = render::stageRect(screen, stagePanels, px(4));
+  if (coachDocked) {
+    // Docked, the coach takes the stage's right or its top, never sits over it. The board
+    // is framed on the screen's centre (`applyStage`), so what counts is the centred
+    // area: keep whichever edge leaves the larger one.
+    const auto centred = [&](const HudRect& r) {
+      const float w = std::max(0.0f, std::min(screen.x + screen.width * .5f - r.x,
+                                              r.x + r.width - screen.x - screen.width * .5f));
+      const float h = std::max(0.0f, std::min(screen.y + screen.height * .5f - r.y,
+                                              r.y + r.height - screen.y - screen.height * .5f));
+      return w * h;
+    };
+    stagePanels[5].edge = StageEdge::Top;
+    const auto below = render::stageRect(screen, stagePanels, px(4));
+    if (centred(below) > centred(stage)) stage = below;
+  }
   if (!shell.attracting()) {
     request.stageRect[0] = stage.x;
     request.stageRect[1] = stage.y;
@@ -3752,7 +4027,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
 
   // Result shares the end event's age; ordinary captures stay panel-free unless asked.
   if (game.result() != GameResult::InProgress && !session.resultCollapsed() &&
-      !shell.watching() && !shell.attracting() &&
+      !shell.watching() && !shell.attracting() && !shell.tutorialSuppressesResult() &&
       (resultAge_ || session.resultRequested())) {
     const auto end = session.endEvent().value_or(view::EndFx{});
     int maxDistance = 0;

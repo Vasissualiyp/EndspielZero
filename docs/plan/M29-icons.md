@@ -341,3 +341,32 @@ Gates (2026-12-04, lavapipe through the gfx shell): `tools/precommit.sh`: `preco
 `[render]`: 459 test cases, 21,087,028 assertions, all passed. `[app],[view]`: 495 cases,
 636,221 assertions, all passed.
 `ctest -L gui` (serial): 75 of 75 passed (1205 s).
+
+### 2026-12-05 - merge of main (M31 sections 1-3, the tutorial coach) into m29-icons
+
+Five textual conflicts, each keeping both sides:
+
+- `src/render/ui.cpp`, dock: every dock control stays `Ui::controlButton`. Main's second
+  registry for the tutor's ring (`dockRects_`) is dropped: `Ui::dockRect(name)` now reads
+  `controlRects_` (the `##controls` window), the single registry this note asked for.
+  RESET calls `Shell::restartLevel()` during a lesson, `ActionKind::Reset` otherwise, behind
+  the `reset` icon.
+- `src/render/ui_menus.cpp`, pause menu: the last row is `Lessons` (`leaveTutorial`) in a
+  lesson, `Main menu` otherwise, numbered with `row++` (not main's fixed 7) so it follows the
+  icon commands above it.
+- `src/app/shell.cpp`, `shell.hpp`, `debug_console.cpp`: main's side (the snapshot reset when
+  the lesson's variant fails to load, `showCard`, `continueLevel`, the `card` and `press`
+  console words).
+
+The coach's own buttons (HINT, SKIP, NEXT, REPLAY, LIBRARY, LESSONS) and the card's buttons
+have no picture in `assets/icons/controls.toml`, so they stay words; their automation names are
+unchanged. The tutor ring surrounds the icon button's rectangle for UNDO and for a press step's
+control. Gates are listed below the entry once run.
+
+Gates (2026-12-05, lavapipe through the gfx shell): `tools/precommit.sh`: `precommit: OK`
+(after `clang-format` of the files the merge left unformatted). `[render],[app],[view],[figurines],[io]`:
+1026 test cases, 21,725,374 assertions, all passed. `ctest --preset dev -L gui` (serial): 78 of
+78 passed, including `gui-m27-dock` (unchanged: the INITIAL-on-2-D guard) and `gui-tutorial*`.
+Sheets in `out/m29merge2/` (`sheet-a/b/c.png`): pause menu with and without a lesson (icon
+commands, `LESSONS` row), the dock (plain and in a lesson with the coach and its HINT / SKIP),
+the Welcome hub with the lesson rows, a game screen lab off and lab on (settled), a lesson in the lab.

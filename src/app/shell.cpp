@@ -165,7 +165,10 @@ std::string_view glossaryFor(std::string_view term) {
 void Shell::dismissWelcome() {
   settings_.seenWelcome = true;
   applySettings();  // persist, so the sequence plays once
-  if (screen_ == Screen::Welcome) screen_ = Screen::MainMenu;
+  if (screen_ == Screen::Welcome) {
+    endTutorialRun();
+    screen_ = Screen::MainMenu;
+  }
 }
 
 std::string Shell::surpriseVariant() {
@@ -228,6 +231,13 @@ float Shell::boardPullBack() const noexcept {
 
 void Shell::go(Screen s) {
   if (s == screen_) return;
+  // A lesson ends on every way out of it but the pause overlays, the settings screens and
+  // the quit confirmations (a cancelled quit comes back), the card of the next lesson (M31.2 review): the hub and Lessons are the exits M30 names.
+  if ((tutorialActive() || tutorSnapshot_) && s != Screen::Game && s != Screen::Paused &&
+      s != Screen::Settings && s != Screen::GameInfo && s != Screen::PieceMoves &&
+      s != Screen::PauseQuitConfirm && s != Screen::QuitConfirm &&
+      !(s == Screen::Welcome && cardLevel_))
+    endTutorialRun();
   // Opening the editor with nothing loaded edits the current variant, or standard as a
   // base. A failure leaves the screen with no document, which the screen reports rather
   // than trapping the player on a menu.
@@ -295,7 +305,13 @@ void Shell::back() {
     case Screen::MainMenu:
       break;
     case Screen::Welcome:
-      // The tutorial is a screen off the menu now, so backing out returns there.
+      // The tutorial is a screen off the menu now, so backing out returns there; a card
+      // abandoned here ends the run, gives the player's settings back and shows the hub.
+      if (cardLevel_) {
+        endTutorialRun();
+        break;
+      }
+      endTutorialRun();
       screen_ = Screen::MainMenu;
       break;
   }
@@ -367,6 +383,8 @@ Result<void> Shell::saveEditor() {
 }
 
 Result<void> Shell::startGame(const std::string& variantName) {
+  // Any ordinary game start leaves a lesson behind, and the lesson's view with it.
+  endTutorialRun();
   return startGameWith(loader_, variantName);
 }
 
@@ -460,6 +478,7 @@ Result<void> Shell::loadGame(const std::string& name) {
     message_ = file.error().format();
     return fail(file.error().code, file.error().message);
   }
+  endTutorialRun();
   // The file names its variant; start it first if it is not the one already loaded.
   if (session_ == nullptr || file->variant != currentVariant_) {
     if (auto ok = startGame(file->variant); !ok.has_value()) return ok;
@@ -539,6 +558,28 @@ Result<void> Shell::startLevel(std::size_t i) {
   const bool inPlace = tutorialActive() && session_ != nullptr &&
                        currentVariant_ == doc.variant &&
                        (screen_ == Screen::Game || screen_ == Screen::Paused);
+  // Validate before anything is replaced: a lesson that cannot be played leaves the
+  // player where they were (M31.2 review).
+  {
+    const VariantLoader& load = shippedLoader_ ? shippedLoader_ : loader_;
+    if (inPlace) {
+      if (auto ok = validateLevel(doc, session_->variant()); !ok) {
+        message_ = ok.error().message;
+        return ok;
+      }
+    } else {
+      auto v = load(doc.variant);
+      if (!v.has_value()) {
+        message_ = v.error().format();
+        return fail(v.error().code, v.error().message);
+      }
+      if (auto ok = validateLevel(doc, *v); !ok) {
+        message_ = ok.error().message;
+        return ok;
+      }
+    }
+  }
+  const bool tookSnapshot = !tutorSnapshot_;
   if (!tutorSnapshot_) {
     const Settings& st = settings_;
     tutorSnapshot_ = TutorSnapshot{st.flatView,
@@ -555,15 +596,12 @@ Result<void> Shell::startLevel(std::size_t i) {
                                    st.cameraMode};
   }
   if (!inPlace) {
-    if (auto ok = startGameWith(shippedLoader_ ? shippedLoader_ : loader_, doc.variant);
-        !ok)
+    if (auto ok = startGameWith(shippedLoader_ ? shippedLoader_ : loader_, doc.variant); !ok) {
+      if (tookSnapshot) tutorSnapshot_.reset();
       return ok;
+    }
   }
   Session& s = *session_;
-  if (auto ok = validateLevel(doc, s.variant()); !ok) {
-    message_ = ok.error().message;
-    return ok;
-  }
   clearTutorSession();
   // The lesson's own view, on top of the player's settings; leaveTutorial puts them back.
   Settings& st = settings_;
@@ -595,6 +633,7 @@ Result<void> Shell::startLevel(std::size_t i) {
   }
   tutorial_.begin(i, s, st);
   tutorSeenPhase_ = TutorPhase::Playing;
+  tutorEpoch_ = s.presentationEpoch();
   st.tutorialLast = doc.id;
   cardLevel_.reset();
   applySettings();
@@ -635,29 +674,55 @@ void Shell::skipLevel() {
   nextLevel();
 }
 
-void Shell::leaveTutorial() {
+void Shell::TutorSnapshot::applyTo(Settings& st) const {
+  st.flatView = flatView;
+  st.geometryView = geometryView;
+  st.geometryFormed = geometryFormed;
+  st.showAdjacent = showAdjacent;
+  st.cameraMode = cameraMode;
+  st.geometryGhost = geometryGhost;
+  st.geometryInvert = geometryInvert;
+  st.shapePieceCylinders = shapePieceCylinders;
+  st.followUpright = followUpright;
+  st.vsComputer = vsComputer;
+  st.computerLevel = computerLevel;
+  st.computerPlaysWhite = computerPlaysWhite;
+}
+
+void Shell::endTutorialRun() {
+  if (!tutorialActive() && !tutorSnapshot_ && !cardLevel_) return;
   tutorial_.end();
   tutorSeenPhase_ = TutorPhase::Off;
   clearTutorSession();
   cardLevel_.reset();
   if (tutorSnapshot_) {
-    Settings& st = settings_;
-    const TutorSnapshot& k = *tutorSnapshot_;
-    st.flatView = k.flatView;
-    st.geometryView = k.geometryView;
-    st.geometryFormed = k.geometryFormed;
-    st.showAdjacent = k.showAdjacent;
-    st.cameraMode = k.cameraMode;
-    st.geometryGhost = k.geometryGhost;
-    st.geometryInvert = k.geometryInvert;
-    st.shapePieceCylinders = k.shapePieceCylinders;
-    st.followUpright = k.followUpright;
-    st.vsComputer = k.vsComputer;
-    st.computerLevel = k.computerLevel;
-    st.computerPlaysWhite = k.computerPlaysWhite;
+    tutorSnapshot_->applyTo(settings_);
     tutorSnapshot_.reset();
+    applySettings();
   }
-  applySettings();
+}
+
+void Shell::showCard(std::size_t i) {
+  if (i >= tutorial_.levels().size() || !tutorial_.levels()[i].doc) return;
+  endTutorialRun();
+  cardLevel_ = i;
+  if (screen_ != Screen::Welcome) go(Screen::Welcome);
+}
+
+std::optional<std::size_t> Shell::continueLevel() const {
+  const auto& levels = tutorial_.levels();
+  std::size_t from = 0;
+  for (std::size_t i = 0; i < levels.size(); ++i)
+    if (levels[i].doc && levels[i].doc->id == settings_.tutorialLast) from = i + 1;
+  for (std::size_t n = 0; n < levels.size(); ++n) {
+    const std::size_t i = (from + n) % levels.size();
+    if (levels[i].doc && !idListHas(settings_.tutorialDone, levels[i].doc->id)) return i;
+  }
+  return std::nullopt;
+}
+
+void Shell::leaveTutorial() {
+  endTutorialRun();
   go(Screen::Welcome);
 }
 
@@ -668,6 +733,12 @@ bool Shell::tutorialSuppressesResult() const noexcept {
 
 void Shell::advanceTutorial(float dt) {
   if (session_ == nullptr || screen_ != Screen::Game || !tutorialActive()) return;
+  // The session's own Reset (or any position swap behind the tutor's back) puts the board
+  // somewhere the tutor did not arm: a Reset is a restart of the lesson (M31.2 review).
+  if (session_->presentationEpoch() != tutorEpoch_) {
+    restartLevel();
+    return;
+  }
   tutorial_.advance(dt, *session_, settings_);
   const TutorPhase now = tutorial_.phase();
   if (now == tutorSeenPhase_) return;
@@ -1685,7 +1756,11 @@ void Shell::applySettings() {
     // panel is one) would turn the chase back on.
     if (attracting()) applyTrailerCamera();
   }
-  if (auto ok = settings_.save(settingsPath_); !ok.has_value()) {
+  // A lesson's view is never saved (M30 2.4): while a run is active the file keeps the
+  // player's own values, so quitting from a lesson loses nothing.
+  Settings toSave = settings_;
+  if (tutorSnapshot_) tutorSnapshot_->applyTo(toSave);
+  if (auto ok = toSave.save(settingsPath_); !ok.has_value()) {
     message_ = ok.error().message;
   }
 }

@@ -193,4 +193,54 @@ TEST_CASE("vector arrows point where they say, inside their square", "[render][a
   CHECK(arrowStrokes(c, size, ArrowDir::Left)[0].b.x < c.x);
   CHECK(arrowStrokes(c, size, ArrowDir::Up)[0].b.y < c.y);
 }
+
+TEST_CASE(
+    "the tutor coach sits top centre, clear of the status panels, or docks under the "
+    "right one",
+    "[render][hud-layout][tutorial]") {
+  struct Size {
+    float w, h;
+  };
+  for (const Size vpSize : {Size{1280, 720}, Size{1920, 1080}, Size{3840, 2160}}) {
+    for (const float scale : {0.6f, 1.0f, 3.0f}) {
+      CAPTURE(vpSize.w, vpSize.h, scale);
+      const HudRect vp{0, 0, vpSize.w, vpSize.h};
+      const float m = 16 * scale;
+      // The variant panel top left, the status panel top right (their real shapes).
+      const HudRect left{m, m, 190 * scale, 70 * scale};
+      const HudRect right{vpSize.w - m - 220 * scale, m, 220 * scale, 60 * scale};
+      const float height = 110 * scale;
+      const CoachPlacement place = coachRect(vp, left, right, height, scale);
+      const HudRect r = place.rect;
+      CHECK(r.x >= 0);
+      CHECK(r.y >= 0);
+      CHECK(r.x + r.width <= vpSize.w + 0.01f);
+      CHECK(r.y + r.height <= vpSize.h + 0.01f);
+      CHECK(r.height == Approx(height));
+      CHECK(r.width <= 560 * scale + 0.01f);
+      if (!place.docked) {
+        CHECK(r.x >= left.x + left.width + m - 0.01f);
+        CHECK(r.x + r.width <= right.x - m + 0.01f);
+        CHECK(r.width >= 320 * scale - 0.01f);
+      } else {
+        // Under the right-hand panel, clear of it by the margin.
+        CHECK(r.y >= right.y + right.height + m - 0.01f);
+        CHECK(r.x + r.width <= right.x + right.width + 0.01f);
+      }
+    }
+  }
+  // A wide viewport is not docked; a narrow gap is, and is clear of the status panel.
+  const HudRect wide{0, 0, 1920, 1080};
+  CHECK_FALSE(coachRect(wide, {16, 16, 190, 70}, {1684, 16, 220, 60}, 100, 1).docked);
+  const HudRect narrow{0, 0, 800, 600};
+  const auto docked = coachRect(narrow, {16, 16, 190, 70}, {500, 16, 220, 60}, 100, 1);
+  CHECK(docked.docked);
+  CHECK(docked.rect.y >= 76 + 16);
+  // 1080p at 3x (M31.3 review 2): docked, it is a column of the right edge that leaves
+  // the screen's centre free, because the board is framed on the centre.
+  const auto big = coachRect(wide, {48, 48, 427, 141}, {1435, 48, 437, 171}, 500, 3);
+  CHECK(big.docked);
+  CHECK(big.rect.x > 960.0f + 100.0f);
+  CHECK(big.rect.x + big.rect.width <= 1920.0f);
+}
 #endif

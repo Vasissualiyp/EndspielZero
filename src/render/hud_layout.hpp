@@ -59,6 +59,18 @@ struct DockLayout {
                                     float available, float height, float gap,
                                     float groupGap);
 
+/// Where the tutor's coach panel goes (M30 section 2.6): top centre in the gap between
+/// the variant panel (`left`) and the status panel (`right`), `px(16)` clear of each and
+/// at most `px(560)` wide; when that gap is under `px(320)` it docks under the status
+/// panel instead, right-aligned (`docked`), and the ledger starts below it. `height` is
+/// the measured height.
+struct CoachPlacement {
+  HudRect rect;
+  bool docked{false};
+};
+[[nodiscard]] CoachPlacement coachRect(HudRect viewport, HudRect left, HudRect right,
+                                       float height, float scale) noexcept;
+
 struct CapturedGroup {
   Piece piece;
   int count{};

@@ -23,7 +23,7 @@ walk the command history. `help` (or `?`) prints the command list from
 | `load <variant>` | Start a variant from `variants/` |
 | `goto <screen>` | Switch to `menu`, `game`, `paused`, `settings`, `editor`, `newgame` or `welcome` |
 | `transition <from> <to>` | Preview a screen move (M23.11 section 6) as if arriving from `<from>`: `menu`, `newgame`, `watch`, `welcome`, `settings`, `quit`, `info`, `pieces`, `game` or `paused`. `menu`/`newgame`/`watch` to `game` traces the menu off, `game` to `paused` traces the pause panel on, `paused` to `game` traces it off, `game`/`paused` to `menu` powers the board down for 0.8 s then traces the menu on. With the lab on, menu-to-menu changes fly between their camera stations over 0.6–1.1 s, collapse/grow the projector subject, and transfer object salience. Any key or click skips it; at calm intensity it is one 0.3 s cross-fade |
-| `tutorial [start <n\|id>\|hint\|solve\|wrong\|skip\|next\|progress reset\|off]` | The tutorial's lessons (M30/M31.2). Bare: lesson, step, phase (`playing`, `wrong`, `solved`, `complete`), hint rung and failures. `start` begins lesson `n` (1-based) or `id` on the game screen; `hint` raises the rung at once; `solve` plays the first goal move by clicks, `wrong` the first non-goal legal move (the board locks until UNDO, or 4 s); `skip` records the lesson skipped and goes on; `next` goes to the next lesson (another variant stows to its card on the Welcome screen); `progress reset` forgets done/skipped/last; `off` ends the run, restores the view settings the lessons changed and opens the hub |
+| `tutorial [start <n\|id>\|card <n\|id>\|hint\|solve\|wrong\|press\|skip\|next\|progress reset\|off]` | The tutorial's lessons (M30/M31.2). Bare: lesson, step, phase (`playing`, `wrong`, `solved`, `complete`), hint rung and failures. `start` begins lesson `n` (1-based) or `id` on the game screen; `card` shows that lesson's card on the Welcome screen; `press` satisfies the running press step (ADJ, SHAPE, CAMERA, 2D/3D, AXES, INITIAL) through the state its control writes; `hint` raises the rung at once; `solve` plays the first goal move by clicks, `wrong` the first non-goal legal move (the board locks until UNDO, or 4 s); `skip` records the lesson skipped and goes on; `next` goes to the next lesson (another variant stows to its card on the Welcome screen); `progress reset` forgets done/skipped/last; `off` ends the run, restores the view settings the lessons changed and opens the hub |
 | `get [<setting>]` | Print all settings, or one |
 | `set <setting> <value>` | Change one setting. The value goes through the settings-file parser, so it accepts the same syntax as the file |
 | `post [on\|off]` | Turn post-processing (HDR scene, emissive bloom, tone map, grain/dither; ADR-0025) on or off; no argument toggles it. Default on; works without a loaded game. Also `get`/`set postProcess` or `post_process`, and `bloomScale` or `bloom_scale` (finite, clamped to 0..4, multiplies the theme's bloom; 0 skips the bloom passes) |
@@ -175,6 +175,11 @@ groups:
     (`render::lodProfileFor`), `status` (or bare `lod`) reports the device, the profile and
     its thresholds. `--lod <profile>` seeds the pin for a capture, and `--bench-frame`
     prints the device and profile it measured.
+  - `--tutorial <n|id>` starts that lesson on the game screen, settled (M31.3), with
+    `--tutorial-step <k>` (satisfy k press steps), `--tutorial-hint <rung 0..3>`,
+    `--tutorial-wrong`, `--tutorial-solved`; `--tutorial-card <n|id>` shows its card on the
+    Welcome screen; `--coach 0|1` hides or draws the coach panel (setting `tutorial_coach`,
+    default on; every one runs the console's own `tutorial` commands).
   - `--seam-hover <axis>` pins the seam-legend highlight by axis name for this run (e.g.
     `klein --seam-hover file`). An unknown or unglued axis exits with an error.
   - `--dev` forces developer presentation on for this run without saving it.

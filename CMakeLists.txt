@@ -69,6 +69,10 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/icons/
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/pieces/
         DESTINATION share/endspielzero/assets/pieces
         FILES_MATCHING PATTERN "*.toml")
+# The tutorial's lessons (M30/M31) are content the shell loads at start-up.
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/tutorial/
+        DESTINATION share/endspielzero/assets/tutorial
+        FILES_MATCHING PATTERN "*.toml")
 # The bundled showcase games for the "Watch a game" action (M12.8) are content too: the
 # menu reads them at startup, so an install that left them behind would ship a dead row.
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/games/

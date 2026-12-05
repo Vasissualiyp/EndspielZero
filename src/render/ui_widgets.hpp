@@ -208,6 +208,14 @@ struct ActionPairLayout {
 /// are on without spending the title's weight on it.
 void eyebrow(const char* text, const view::Theme& theme, ImFont* monoFont, float scale);
 
+/// The hub's caption under "Play the lessons": how many lessons loaded and about how long
+/// they take, from their `target_seconds` ("Two short lessons, about a minute").
+[[nodiscard]] std::string lessonsCaption(const std::vector<int>& targetSeconds);
+
+/// The size a title of natural `size` and width `wide` is set at in a pane `room` wide:
+/// it steps down to fit, to half at the least (M31.3 review, round 2).
+[[nodiscard]] float fitTitleSize(float size, float wide, float room) noexcept;
+
 /// The screen's name, set large. Drawn through the draw list rather than as ordinary
 /// text because ImGui has one size per font, and a title wants several times the body.
 void screenTitle(const char* text, const view::Theme& theme, ImFont* displayFont,
