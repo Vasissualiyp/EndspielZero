@@ -966,3 +966,19 @@ Deviations: `restartFromVariantStart` is an added Session member for `start = "v
 lessons restarting in place; lesson 12 does not exist yet, so `tutorialSuppressesResult()` being
 false for a `play` lesson is covered by the code path, not by a loaded file (M31.6). No sheets
 (headless).
+
+**M31.2 review fixes 2026-12-04 (round 1, Claude Sonnet 5.5).** All six points were right and
+are fixed. (1) `main.cpp` calls `shell->advanceTutorial(dt)` each frame beside `advanceEngine`,
+not while attracting. (2) New `Shell::endTutorialRun()` (tutor end, session clean-up, settings
+snapshot restored; no screen change) runs from `startGame`, `loadGame`, `requestQuit`,
+`dismissWelcome`, a card abandoned with `back()`, and from `go()` for every target but the
+pause/settings overlays and the next lesson's card; `leaveTutorial` is that plus `go(Welcome)`.
+(3) `applySettings` saves a copy with the snapshot's fields put back while a run is active, so
+the lesson's view never reaches the file (quit, card and variant-change paths included).
+(4) Tests added: the copy-highlight filter under a focus, a `play` lesson (opponent, completion
+after its plies, progress, result not suppressed), a move during a press step is `Wrong`.
+(5) `advanceTutorial` restarts the lesson when the session's `presentationEpoch` is not the one
+the tutor settled at (a session Reset). (6) `startLevel` validates against the loaded variant
+before replacing the session and takes the snapshot only on success. Also the unused `fen`
+nit. Tests: `[tutorial]` 30 cases / 457 assertions (was 14 cases); `[render],[app],[view]`
+and `ctest -L gui` pass; precommit OK. Deviation: none. No sheets (headless).

@@ -212,7 +212,10 @@ class Shell {
     return transitionSerial_;
   }
   void back();
-  void requestQuit() { quit_ = true; }
+  void requestQuit() {
+    endTutorialRun();  // the player's own settings, not a lesson's, are what stays on disk
+    quit_ = true;
+  }
 
   /// Start a game. The loader is injected so the shell stays testable without files.
   using VariantLoader = std::function<Result<VariantSpec>(const std::string&)>;
@@ -560,11 +563,17 @@ class Shell {
     bool geometryInvert, shapePieceCylinders, followUpright, vsComputer, computerPlaysWhite;
     int computerLevel;
     std::string cameraMode;
+    /// Put the player's values back into `st` (the lesson's own view is never theirs).
+    void applyTo(Settings& st) const;
   };
+  /// End the course run wherever the player left it: the tutor stops, the session is
+  /// cleaned and the player's settings come back. Does not change the screen.
+  void endTutorialRun();
   Tutorial tutorial_;
   std::optional<TutorSnapshot> tutorSnapshot_;
   std::optional<std::size_t> cardLevel_;
   TutorPhase tutorSeenPhase_{TutorPhase::Off};
+  std::uint64_t tutorEpoch_{0};  ///< the session's presentationEpoch the lesson settled at
 
   /// Start beat `index`: switch to its variant and load its short game into the watch
   /// runner, landing on the game screen. Fails when the variant will not load.

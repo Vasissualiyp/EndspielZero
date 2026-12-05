@@ -141,7 +141,6 @@ TEST_CASE("restart returns to the lesson's own position with the ladder at rest"
           "[app][tutorial]") {
   auto shell = makeShell(tempSettings("tutor-restart.conf"));
   REQUIRE(shell->startLevel(0).has_value());
-  const std::string fen = "4k3/8/8/8/3n4/8/8/3RK3 w - - 0 1";
   play(*shell, "d1", "d3");
   act(*shell, ActionKind::Undo);
   REQUIRE(shell->tutorial().rung() == 2);
@@ -157,7 +156,6 @@ TEST_CASE("restart returns to the lesson's own position with the ladder at rest"
   play(*shell, "d1", "d3");
   act(*shell, ActionKind::Reset);
   CHECK(shell->session()->game().position().at(cellOf(*shell, "d1")).empty() == false);
-  (void)fen;
 }
 
 TEST_CASE("hints rise on their clock and on request", "[app][tutorial]") {
@@ -340,6 +338,13 @@ TEST_CASE("a press step is satisfied by its predicate and a move during it is wr
   CHECK(shell->tutorial().step() == 0);
   shell->advanceTutorial(0.016f);
   CHECK(shell->tutorial().step() == 0);
+  // A move made while a press is asked for is a wrong move, whatever it is.
+  play(*shell, "a1", "a2");
+  CHECK(shell->tutorial().phase() == TutorPhase::Wrong);
+  CHECK(shell->session()->boardLocked());
+  act(*shell, ActionKind::Undo);
+  CHECK(shell->tutorial().phase() == TutorPhase::Playing);
+  CHECK(shell->tutorial().step() == 0);
   shell->settings().showAdjacent = true;
   shell->advanceTutorial(0.016f);
   CHECK(shell->tutorial().step() == 1);
@@ -398,4 +403,191 @@ TEST_CASE("the session can restart from the variant's own start", "[app][tutoria
   a.kind = ActionKind::Reset;
   REQUIRE(s.apply(a).has_value());
   CHECK(s.game().position().at(cellOf(*shell, "a2")).empty() == false);
+}
+
+TEST_CASE("a play lesson sets the opponent, completes after its plies and lets the game go on",
+          "[app][tutorial]") {
+  const auto path = tempSettings("tutor-play.conf");
+  auto shell = makeShell(path);
+  auto levels = shell->tutorial().levels();
+  io::LoadedLevel lv = levels[0];
+  lv.doc->id = "game";
+  lv.doc->start = "variant";
+  io::TutorialStep step;
+  step.text = "Play.";
+  step.goal = io::TutorGoal::Play;
+  step.plies = 2;
+  step.opponent = "engine:3";
+  lv.doc->steps = {step};
+  levels.push_back(lv);
+  shell->tutorial().setLevels(levels);
+  REQUIRE(shell->startLevel(levels.size() - 1).has_value());
+  CHECK(shell->settings().vsComputer);
+  CHECK(shell->settings().computerLevel == 3);
+  REQUIRE(shell->session()->engineSide().has_value());
+  CHECK(*shell->session()->engineSide() == Color::Black);
+  CHECK_FALSE(shell->tutorialSuppressesResult());
+  play(*shell, "e2", "e4");
+  CHECK(shell->tutorial().phase() == TutorPhase::Playing);
+  shell->session()->finishEngineMove();
+  while (shell->session()->advanceAnimation(1.0f)) {
+  }
+  CHECK(shell->session()->game().plyCount() == 2);
+  shell->advanceTutorial(0.016f);
+  CHECK(shell->tutorial().phase() == TutorPhase::Complete);
+  CHECK(shell->session()->game().result() == GameResult::InProgress);
+  CHECK(has(shell->settings().tutorialDone, "game"));
+  CHECK_FALSE(shell->tutorialSuppressesResult());
+}
+
+TEST_CASE("leaving a lesson by any other route ends the tutor", "[app][tutorial]") {
+  SECTION("a new game") {
+    auto shell = makeShell(tempSettings("tutor-exit-new.conf"));
+    shell->settings().vsComputer = true;
+    shell->settings().cameraMode = "route";
+    REQUIRE(shell->startLevel(0).has_value());
+    REQUIRE(shell->startGame("standard").has_value());
+    CHECK_FALSE(shell->tutorialActive());
+    CHECK_FALSE(shell->tutorialSuppressesResult());
+    CHECK(shell->settings().vsComputer);
+    CHECK(shell->settings().cameraMode == "route");
+    // e2e4 is not lesson 1's goal, and nothing judges it or takes it back.
+    shell->settings().vsComputer = false;
+    shell->applySettings();
+    play(*shell, "e2", "e4");
+    shell->advanceTutorial(5.0f);
+    CHECK_FALSE(shell->session()->boardLocked());
+    CHECK(shell->session()->game().plyCount() == 1);
+  }
+  SECTION("the pause menu's Main menu") {
+    auto shell = makeShell(tempSettings("tutor-exit-menu.conf"));
+    shell->settings().showAdjacent = true;
+    REQUIRE(shell->startLevel(0).has_value());
+    shell->back();  // Paused
+    CHECK(shell->screen() == Screen::Paused);
+    CHECK(shell->tutorialActive());
+    shell->go(Screen::MainMenu);
+    CHECK_FALSE(shell->tutorialActive());
+    CHECK(shell->settings().showAdjacent);
+  }
+  SECTION("a saved game loaded on the same variant") {
+    auto shell = makeShell(tempSettings("tutor-exit-load.conf"));
+    REQUIRE(shell->startGame("standard").has_value());
+    REQUIRE(shell->saveGame("exit-load").has_value());
+    REQUIRE(shell->startLevel(0).has_value());
+    REQUIRE(shell->loadGame("exit-load").has_value());
+    CHECK_FALSE(shell->tutorialActive());
+    CHECK_FALSE(shell->session()->boardLocked());
+    std::filesystem::remove(shell->gamesDir() / "exit-load.cbgame");  // the dir is shared
+  }
+}
+
+TEST_CASE("a lesson's view is never saved, on any exit", "[app][tutorial]") {
+  const auto path = tempSettings("tutor-unsaved.conf");
+  auto shell = makeShell(path);
+  auto levels = shell->tutorial().levels();
+  io::LoadedLevel third = levels[0];
+  third.doc->id = "door";
+  third.doc->variant = "cylinder";
+  third.doc->start = "4k3/8/8/8/RP5n/8/8/4K3 w - - 0 1";
+  third.doc->steps[0].cell = "h4";
+  levels.push_back(third);
+  shell->tutorial().setLevels(levels);
+  shell->settings().vsComputer = true;
+  shell->settings().cameraMode = "route";
+  REQUIRE(shell->startLevel(1).has_value());
+  CHECK_FALSE(shell->settings().vsComputer);  // the lesson's own view is live...
+  {
+    const Settings disk = Settings::load(path);  // ...and the file keeps the player's
+    CHECK(disk.vsComputer);
+    CHECK(disk.cameraMode == "route");
+  }
+  shell->nextLevel();  // a variant change: the card
+  REQUIRE(shell->cardLevel().has_value());
+  {
+    const Settings disk = Settings::load(path);
+    CHECK(disk.vsComputer);
+    CHECK(disk.cameraMode == "route");
+  }
+  shell->back();  // the card abandoned
+  CHECK(shell->screen() == Screen::MainMenu);
+  CHECK(shell->settings().vsComputer);
+  CHECK(shell->settings().cameraMode == "route");
+  const Settings disk = Settings::load(path);
+  CHECK(disk.vsComputer);
+  CHECK(disk.cameraMode == "route");
+  // Quitting from a lesson keeps them too.
+  REQUIRE(shell->startLevel(0).has_value());
+  shell->requestQuit();
+  CHECK(shell->settings().vsComputer);
+  CHECK(Settings::load(path).cameraMode == "route");
+}
+
+TEST_CASE("the session's Reset restarts the lesson instead of desynchronising the tutor",
+          "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-reset.conf"));
+  REQUIRE(shell->startLevel(0).has_value());
+  play(*shell, "d1", "d4");
+  REQUIRE(shell->tutorial().phase() == TutorPhase::Solved);
+  act(*shell, ActionKind::Reset);
+  CHECK(shell->tutorial().phase() == TutorPhase::Playing);
+  CHECK(shell->tutorial().rung() == 0);
+  CHECK_FALSE(shell->session()->boardLocked());
+  CHECK(shell->session()->game().plyCount() == 0);
+  // At rung 3 the focus survives a Reset: the tutor puts it back.
+  shell->tutorial().requestHint(*shell->session());
+  shell->tutorial().requestHint(*shell->session());
+  shell->tutorial().requestHint(*shell->session());
+  REQUIRE(shell->tutorial().rung() == 3);
+  REQUIRE(shell->session()->tutorFocus().has_value());
+  act(*shell, ActionKind::Reset);
+  CHECK(shell->tutorial().phase() == TutorPhase::Playing);
+  CHECK(shell->tutorial().rung() == 0);
+  CHECK_FALSE(shell->session()->tutorFocus().has_value());
+}
+
+TEST_CASE("a lesson that cannot be played changes nothing", "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-badlesson.conf"));
+  REQUIRE(shell->startGame("standard").has_value());
+  REQUIRE(shell->session()->startFrom("4k3/8/8/8/8/8/8/4K3 w - - 0 1").has_value());
+  auto levels = shell->tutorial().levels();
+  io::LoadedLevel bad = levels[0];
+  bad.doc->id = "bad";
+  bad.doc->variant = "cylinder";
+  bad.doc->start = "4k3/8/8/8/8/8/8/8 w - - 0 1";  // no white king
+  levels.push_back(bad);
+  shell->tutorial().setLevels(levels);
+  shell->settings().vsComputer = true;
+  const auto epoch = shell->session()->presentationEpoch();
+  CHECK_FALSE(shell->startLevel(levels.size() - 1).has_value());
+  CHECK(shell->currentVariant() == "standard");
+  CHECK(shell->session()->presentationEpoch() == epoch);
+  CHECK_FALSE(shell->tutorialActive());
+  CHECK(shell->settings().vsComputer);
+  // ...and a later good lesson still snapshots the player's own values.
+  REQUIRE(shell->startLevel(0).has_value());
+  shell->leaveTutorial();
+  CHECK(shell->settings().vsComputer);
+}
+
+TEST_CASE("a focus filters the copies' marks too, and clearing it brings them back",
+          "[app][tutorial]") {
+  auto shell = makeShell(tempSettings("tutor-copies.conf"));
+  REQUIRE(shell->startGame("cylinder").has_value());
+  Session& s = *shell->session();
+  REQUIRE(s.loadFen("8/8/8/8/8/8/8/6PR w - - 0 1").has_value());
+  Session::AdjacentView on;
+  on.on = true;
+  s.setAdjacent(on);
+  click(*shell, "h1");
+  const std::size_t all = s.copyHighlights().size();
+  REQUIRE(all > 1);
+  TutorFocus f;
+  f.from = cellOf(*shell, "h1");
+  f.targets = {cellOf(*shell, "a1")};
+  s.setTutorFocus(f);
+  REQUIRE(s.copyHighlights().size() == 1);
+  CHECK(s.copyHighlights()[0].source == cellOf(*shell, "a1"));
+  s.setTutorFocus(std::nullopt);
+  CHECK(s.copyHighlights().size() == all);
 }

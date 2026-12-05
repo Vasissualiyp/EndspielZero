@@ -4802,6 +4802,8 @@ int main(int argc, char** argv) {
     if (!shell->attracting() && !fxTimeline.booting(visualSeconds)) {
       (void)shell->advanceEngine(dt);
     }
+    // The lesson's judge (M30 2.4): a move just made, the tutor-undo, the hint clock.
+    if (!shell->attracting()) shell->advanceTutorial(dt);
 
     // The attract sequence (M13.9): started from the "Watch trailer" button, never by
     // merely sitting on the menu. It plays on the ordinary game screen like a watched
