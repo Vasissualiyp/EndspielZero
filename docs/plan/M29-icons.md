@@ -276,3 +276,20 @@ cases, 624,528 assertions, all passed. `ctest -L gui` (serial): 65 of 65 passed.
 Sheets looked at: `out/m29/v6-shape-candidates-a.png` and every `out/m29/v6/sheet-*.png`;
 measured against the v5 capture, the v6 lab tiled view differs only inside the dock's
 rectangle (x 482-797, y 626-699 at 1280 x 720), nothing outside it.
+
+### 2026-12-04 - merge of main into m29-icons
+
+Main (M26-M28b, M33, M31 sections 1-2) merged in; five single-hunk conflicts, every one
+resolved by keeping both sides: `CMakeLists.txt` (installs `assets/icons` and
+`assets/pieces`), `src/io/CMakeLists.txt` (`tutorial_doc.cpp`, `figurines.cpp` and
+`icon_set.cpp`), `tests/CMakeLists.txt` (`gui-control-icons` beside main's `gui-m27-*` and
+`gui-figurines`), `src/gui/main.cpp` (main's `--board-eye/--board-aim/--figurines/--lod`
+parsing) and `src/render/ui.cpp` (the INITIAL button now sits outside the 3-D+ block as on
+main (M27 item 1), drawn with the icon `dockButton` signature, and it still writes
+`flatView` back to the settings). One test follows main's moved torus start:
+"neural dock backing" plays `e5e7`, not `e2e4`. Main's files that were not clang-formatted
+were formatted so `tools/precommit.sh` (which checks every staged file) passes.
+
+Gates: `precommit: OK`; `[render]` 458 cases, `[app]` 264, `[view]` 231, `[figurines]` 31,
+`[icons]` 12, all passed; `ctest -L gui` serial 75 of 75. Sheets looked at:
+`out/m29merge/{dock,hover,dock-manifold,pause,pause-manifold,torus}.png`.

@@ -30,9 +30,10 @@ view::Vec3 upright(const OvVec3& p) {
 
 view::Vec3 sample(app::SurfaceKind kind, SurfacePose pose, float u, float v) {
   if (pose.rankRing) {
-    // The ribbon's ring is the rank axis: ring parameter = v, width parameter = 1 - u (the
-    // flip in `1 - u` is the file reversal the rank seam closes with). Turning the result a
-    // quarter about the vertical puts files along +x and ranks along -y, like the flat board.
+    // The ribbon's ring is the rank axis: ring parameter = v, width parameter = 1 - u
+    // (the flip in `1 - u` is the file reversal the rank seam closes with). Turning the
+    // result a quarter about the vertical puts files along +x and ranks along -y, like
+    // the flat board.
     const view::Vec3 p = upright(derivedSurfaceAt(kind, v, 1.0f - u, pose));
     return {p.y, -p.x, p.z};
   }
@@ -415,9 +416,9 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   s.nz_ = nz;
   const float fnx = static_cast<float>(nx);
   const float fnz = static_cast<float>(nz);
-  // Monteiro's Moebius board glues the ranks, not the files (M26.7a): the ribbon's loop runs
-  // along the ranks. The ring is as long as it has cells, so its length follows the rank
-  // count against the file count and a flat board's cells stay square.
+  // Monteiro's Moebius board glues the ranks, not the files (M26.7a): the ribbon's loop
+  // runs along the ranks. The ring is as long as it has cells, so its length follows the
+  // rank count against the file count and a flat board's cells stay square.
   const bool rankBand = kind == app::SurfaceKind::Band && app::bandRingAxis(v) == 1;
   pose.rankRing = rankBand;
   if (rankBand) pose.openness *= fnz / fnx;
@@ -426,7 +427,12 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   // the pose and folded into every sample, so nothing below this line knows about it.
   // Two laps is `2 * nx` cells along the files and `2 * nz` along the ranks, so a full
   // drag carries a1 all the way round and home rather than snapping after two squares.
-  float su = rankBand ? 0.0f : wrapSlide(pose.slideU, 2.0f * fnx) / fnx;
+  // A Klein bottle's rank seam glues u to 1 - u, so a constant shift of u opens it by
+  // twice the shift (3.1 world units measured, M33): it takes no file slide, however the
+  // pose got one (a saved setting, `--slide`, a keyframe).
+  float su = rankBand || kind == app::SurfaceKind::Klein
+                 ? 0.0f
+                 : wrapSlide(pose.slideU, 2.0f * fnx) / fnx;
   // The rank window is two laps for every warp whose rank seam only reverses a
   // coordinate (its twist closes after one or two) - including Klein with a nonzero
   // square shift, once the compensation just below cancels the shift's own
@@ -436,7 +442,8 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   // compensation below makes the *rendered* pattern never depend on the slide amount in
   // the first place, so there is no longer a longer period to protect against. Reverted
   // to the plain two laps every other warp already uses.
-  float sv = slidesAlongRanks(v) || rankBand ? wrapSlide(pose.slideV, 2.0f * fnz) / fnz : 0.0f;
+  float sv =
+      slidesAlongRanks(v) || rankBand ? wrapSlide(pose.slideV, 2.0f * fnz) / fnz : 0.0f;
   // A rank slide moves the board along the tube - which is open, and so has nowhere to go
   // - until the bend closes it into a ring. It comes in with the bend, or the first bent
   // frame would carry the whole board away from where the open tube left it.
@@ -489,8 +496,10 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   // Which axes close, and which seam reverses the other coordinate: the lattice the
   // skin's pass-through test measures distance on (M24.5b).
   s.wrapU_ = kind == app::SurfaceKind::Tube || kind == app::SurfaceKind::Torus ||
-             kind == app::SurfaceKind::Klein || (kind == app::SurfaceKind::Band && !rankBand);
-  s.wrapV_ = kind == app::SurfaceKind::Torus || kind == app::SurfaceKind::Klein || rankBand;
+             kind == app::SurfaceKind::Klein ||
+             (kind == app::SurfaceKind::Band && !rankBand);
+  s.wrapV_ =
+      kind == app::SurfaceKind::Torus || kind == app::SurfaceKind::Klein || rankBand;
   s.flipU_ = kind == app::SurfaceKind::Band && !rankBand;
   s.flipV_ = kind == app::SurfaceKind::Klein || rankBand;
   const auto at = [&](float u, float vv) { return s.sampleAt(u, vv); };
@@ -1040,9 +1049,9 @@ view::OrbitCamera surfaceChaseCamera(const SurfaceMoveSample& piece,
   cam.target = piece.position;
   cam.distance = std::max(0.5f, distance);
   // Monteiro's ribbon turns some cells' chase eye almost straight up (M26.7a). The old
-  // 0.99 clamp stopped the camera ~4 degrees short of the requested direction there, which
-  // showed as the piece leaning sideways; `upHint` already takes over the degenerate
-  // straight-down case, so the clamp only has to stay clear of it.
+  // 0.99 clamp stopped the camera ~4 degrees short of the requested direction there,
+  // which showed as the piece leaning sideways; `upHint` already takes over the
+  // degenerate straight-down case, so the clamp only has to stay clear of it.
   cam.pitch = std::asin(std::clamp(c.z, -0.9999f, 0.9999f));
   cam.yaw = std::atan2(c.x, -c.y);
   if (!upright) return cam;  // the tilt mode: no roll, so the piece rides the shape

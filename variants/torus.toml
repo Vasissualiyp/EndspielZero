@@ -5,15 +5,17 @@
 # After Alberto Monteiro's Chess in a Toroidal Board (chessvariants.com), on his 8x14
 # board. Both axes are glued, so every cell has exactly eight neighbours and no piece can
 # ever be cornered: the ranks are a closed loop of fourteen, the files a loop of eight.
+# On a torus no rank is special, so the array is shifted three ranks from Monteiro's (M26.7c)
+# to be symmetric: each army has the same two empty ranks behind it.
 #
 # Why this board and not 8x8: on an 8x8 torus the two back ranks are adjacent (rank 1
 # touches rank 8), so the usual array starts in contact, and the published 8x8 array
 # (M26.6) still leaves the a/h files open across the rank seam. Monteiro's fix is to give
 # each army two pawn rows, one on each side of its back rank, and to put four empty ranks
-# between the armies on both sides. White's pieces are on his 1st rank, his pawns on the
-# 2nd (they march up) and on the 14th (the backward pawn, which marches down, "backwards",
-# toward rank 13); Black's pieces are on the 8th, his pawns on the 7th (down) and on the
-# 9th (backward pawns, up). At the start no file and no diagonal is open across a seam,
+# between the armies on both sides. White's pieces are on rank 4, his pawns on rank 5 (they
+# march up) and on rank 3 (the backward pawn, which marches down, "backwards", toward rank
+# 2); Black's pieces are on rank 11, his pawns on rank 10 (down) and on rank 12 (backward
+# pawns, up). Ranks 1-2 and 13-14 are empty behind the armies, 6-9 between them. At the start no file and no diagonal is open across a seam,
 # and no non-pawn piece is attacked (tests/golden/test_start_positions.cpp).
 #
 # Policies chosen here (docs/plan/M26.7-adjacent-v3.md, M26.7a):
@@ -94,7 +96,7 @@ resets_draw_clock = true
   needs_mark = "ep"
 
 # The backward pawn (Alberto Monteiro's 8x14 boards): the pawn that walks against its colour's
-# usual direction - White's on his 14th rank, Black's on his 9th. Declared exactly as the pawn
+# usual direction - White's on rank 3, Black's on rank 12. Declared exactly as the pawn
 # is, with `backward = true`: its "forward" is the other colour's, so the single step, the
 # double step from its start row, the diagonal capture and en passant are all the pawn's,
 # mirrored along the rank axis. The draw clock resets on its moves, as on the pawn's.
@@ -177,10 +179,10 @@ symbol = "K"
 royal = true
 moves = "king"
 
-# The opening setup, in Monteiro's coordinates (ranks 1..14, listed here from the 14th down):
-# W/w is the backward pawn. Rank 14 and rank 1 are adjacent through the seam, so White's
-# backward pawns stand directly beside his back rank, and the four empty ranks on either side
-# of the armies (3-6 and 10-13) keep every file closed.
+# The opening setup (ranks 1..14, listed here from the 14th down): W/w is the backward pawn.
+# Monteiro's array shifted by three ranks (the same one the Moebius and Klein boards use), so
+# the armies are symmetric about the ring: two empty ranks behind each (1-2 and 13-14) and
+# four between them (6-9), which keep every file closed.
 
 [start]
-board = "WWWWWWWW/8/8/8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
+board = "8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8"

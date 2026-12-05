@@ -8,9 +8,9 @@ namespace cb::view {
 /// seams. All pure in an event age.
 inline constexpr float kRippleCellsPerSecond = 14.0f;
 inline constexpr float kRippleSeconds = 0.9f;
-inline constexpr float kRippleSigma = 0.06f;       ///< width of the wavefront in time
-inline constexpr float kRippleFalloff = 0.35f;     ///< amplitude is 1 / (1 + falloff * dist)
-inline constexpr float kRippleTintMax = 0.35f;     ///< tint at the king's own cell
+inline constexpr float kRippleSigma = 0.06f;    ///< width of the wavefront in time
+inline constexpr float kRippleFalloff = 0.35f;  ///< amplitude is 1 / (1 + falloff * dist)
+inline constexpr float kRippleTintMax = 0.35f;  ///< tint at the king's own cell
 
 /// What the wave does to one cell. `amp` is 0..1 (the Gaussian envelope over distance
 /// falloff), `phase` the signed position within the wavefront, -1 before the peak to +1
@@ -23,9 +23,15 @@ struct RippleCell {
 };
 
 /// `dist` is the cell's king-step distance from the king (< 0 = unreachable), `age` the
-/// seconds since the check, `intensity` the shared presentation intensity. Calm (below one
-/// half) has no ripple: the check cue alone says "check". Zero before the front arrives
-/// and from `kRippleSeconds` on.
+/// seconds since the check, `intensity` the shared presentation intensity. Calm (below
+/// one half) has no ripple: the check cue alone says "check". Zero before the front
+/// arrives and from `kRippleSeconds` on.
 [[nodiscard]] RippleCell checkRipple(int dist, float age, float intensity);
+
+/// M27 item 8: the king-step distance between two points of the drawn plane (one unit is
+/// one cell). A cell of a tiled copy takes its wave distance from the checked king this
+/// way, so the wave leaves the central board's border and arrives on the copy later,
+/// instead of repeating the main board's wave in step with it.
+[[nodiscard]] int planeSteps(float ax, float ay, float bx, float by);
 
 }  // namespace cb::view

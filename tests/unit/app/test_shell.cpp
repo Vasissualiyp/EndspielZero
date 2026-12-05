@@ -756,7 +756,7 @@ WatchGame watchGame(const char* name, const char* variant, const char* fen,
 constexpr const char* kStandardFen =
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 constexpr const char* kTorusFen =
-    "WWWWWWWW/8/8/8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1";
+    "8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8 w - - 0 1";
 
 }  // namespace
 
@@ -764,7 +764,7 @@ TEST_CASE("the bundled games are listed and one can be watched", "[unit][app][wa
   auto shell = makeShell(tempSettings("watch.conf"));
   shell->setBundledGames({
       watchGame("flat-demo", "standard", kStandardFen, {"e2e4", "e7e5"}),
-      watchGame("glued-demo", "torus", kTorusFen, {"a2a4"}),
+      watchGame("glued-demo", "torus", kTorusFen, {"a5a7"}),
   });
   REQUIRE(shell->bundledGames().size() == 2);
   CHECK(shell->bundledGames().front().name == "flat-demo");
@@ -789,7 +789,7 @@ TEST_CASE("the watch flips to the file's own variant", "[unit][app][watch]") {
   auto shell = makeShell(tempSettings("watch-switch.conf"));
   shell->setBundledGames({
       watchGame("flat-demo", "standard", kStandardFen, {"e2e4"}),
-      watchGame("glued-demo", "torus", kTorusFen, {"a2a4"}),
+      watchGame("glued-demo", "torus", kTorusFen, {"a5a7"}),
   });
   REQUIRE(shell->startWatching("glued-demo").has_value());
   REQUIRE(shell->watching());
@@ -825,7 +825,7 @@ TEST_CASE("a watched game arrives flat too and never saves the shape (M26.2b)",
   auto shell = makeShell(settingsPath);
   shell->setBundledGames({
       watchGame("flat-demo", "standard", kStandardFen, {"e2e4"}),
-      watchGame("glued-demo", "torus", kTorusFen, {"a2a4"}),
+      watchGame("glued-demo", "torus", kTorusFen, {"a5a7"}),
   });
   for (const char* name : {"flat-demo", "glued-demo"}) {
     CAPTURE(name);

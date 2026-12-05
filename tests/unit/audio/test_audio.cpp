@@ -7,8 +7,10 @@
 #include "audio/audio.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <vector>
 
@@ -158,4 +160,30 @@ TEST_CASE("playing a move, a capture and a check announces each sound", "[unit][
     REQUIRE(recorder.played ==
             std::vector<audio::Sound>{audio::Sound::Move, audio::Sound::Check});
   }
+}
+
+TEST_CASE("a hung audio start-up cannot block the game (M33)", "[unit][audio]") {
+  // A stuck PipeWire makes SDL's audio init block forever. The start-up is run on a
+  // worker that is waited for a bounded time; past it the game goes on without sound.
+  using namespace std::chrono_literals;
+  std::promise<void> release;
+  std::shared_future<void> gate = release.get_future().share();
+  const auto began = std::chrono::steady_clock::now();
+  audio::MixerStart start(200ms, [gate]() -> std::unique_ptr<audio::Mixer> {
+    gate.wait();  // never returns until the test lets it
+    return nullptr;
+  });
+  const auto took = std::chrono::steady_clock::now() - began;
+  CHECK(took < 3s);
+  CHECK(start.timedOut());
+  CHECK(start.status() == "audio unavailable");
+  CHECK(start.poll() == nullptr);
+  release.set_value();  // let the worker finish so the test leaves no thread behind
+}
+
+TEST_CASE("a quick audio start-up is not a timeout (M33)", "[unit][audio]") {
+  using namespace std::chrono_literals;
+  audio::MixerStart start(2s, []() -> std::unique_ptr<audio::Mixer> { return nullptr; });
+  CHECK_FALSE(start.timedOut());  // no device is a result, not a hang
+  CHECK(start.poll() == nullptr);
 }

@@ -47,7 +47,8 @@ assets::ModelPoint fromScreen(ImVec2 at, ImVec2 min, ImVec2 max, bool yUp,
   // precision nobody can see, and it keeps the stored numbers short.
   const auto snap = [](float t, float lo, float hi) {
     const float step = (hi - lo) / 20.0f;
-    const float x = lo + static_cast<float>(std::lround(std::clamp(t, 0.0f, 1.0f) * 20.0f)) * step;
+    const float x =
+        lo + static_cast<float>(std::lround(std::clamp(t, 0.0f, 1.0f) * 20.0f)) * step;
     return static_cast<std::int16_t>(std::lround(std::clamp(x, lo, hi)));
   };
   return assets::ModelPoint{snap(u, box.xMin, box.xMax), snap(v, box.yMin, box.yMax)};
@@ -113,9 +114,9 @@ struct Generator {
   Archetype archetype;
 };
 constexpr Generator kGenerators[] = {
-    {"pawn", "dome", Archetype::Dome},         {"knight", "wedge", Archetype::Wedge},
-    {"bishop", "spire", Archetype::Spire},     {"rook", "tower", Archetype::Tower},
-    {"queen", "crown", Archetype::Crown},      {"king", "monolith", Archetype::Monolith},
+    {"pawn", "dome", Archetype::Dome},     {"knight", "wedge", Archetype::Wedge},
+    {"bishop", "spire", Archetype::Spire}, {"rook", "tower", Archetype::Tower},
+    {"queen", "crown", Archetype::Crown},  {"king", "monolith", Archetype::Monolith},
     {"unicorn", "horn", Archetype::Horn},
 };
 
@@ -154,8 +155,8 @@ assets::PieceModel seedBody(const VariantSpec* spec, const std::string& piece) {
 
 /// A text box that keeps what is being typed while it is being typed and writes it back
 /// only when the author is done (focus leaves, or Enter): the document is edited once per
-/// edit, not once per keystroke, and a half-typed expression is never judged. Returns true
-/// on the frame the edit is committed.
+/// edit, not once per keystroke, and a half-typed expression is never judged. Returns
+/// true on the frame the edit is committed.
 bool editText(const char* id, std::string& value, float width) {
   static std::map<ImGuiID, std::string> typing;
   static std::map<ImGuiID, bool> active;  // was this box being edited last frame
@@ -202,10 +203,11 @@ void Ui::syncDesignAssets(app::Shell& shell) {
   const auto icon = editor->pieceIcon(piece);
   // An icon starts as the shipped one for the shape the piece's moves suggest, so the
   // designer opens on what the flat board is already drawing.
-  designIcon_ = icon.has_value() && icon->has_value()
-                    ? **icon
-                    : iconModelOf(seedArchetype(shell.preview(shell.editorVariant()), piece),
-                                  IconStyle::Faceted);
+  designIcon_ =
+      icon.has_value() && icon->has_value()
+          ? **icon
+          : iconModelOf(seedArchetype(shell.preview(shell.editorVariant()), piece),
+                        IconStyle::Faceted);
   loadedModel_ = designModel_;
   loadedIcon_ = designIcon_;
   if (!samePiece) {
@@ -217,7 +219,8 @@ void Ui::syncDesignAssets(app::Shell& shell) {
     selectedAtom_ = -1;
     moveNote_.clear();
   }
-  designElement_ = std::min(designElement_, static_cast<int>(designModel_.elements.size()) - 1);
+  designElement_ =
+      std::min(designElement_, static_cast<int>(designModel_.elements.size()) - 1);
 }
 
 void Ui::commitDesign(app::Shell& shell, const std::string& piece) {
@@ -254,10 +257,13 @@ bool Ui::outlineEditor(const char* id, ImVec2 min, ImVec2 max, assets::Outline& 
     if (o == nullptr || o == &outline || o->points.size() < 3) return;
     std::vector<ImVec2> pts;
     pts.reserve(o->points.size());
-    for (const assets::ModelPoint& p : o->points) pts.push_back(toScreen(p, min, max, yUp, box));
-    if (!cut) fillPolygon(dl, pts.data(), static_cast<int>(pts.size()), u32(t.bone, 0.16f));
+    for (const assets::ModelPoint& p : o->points)
+      pts.push_back(toScreen(p, min, max, yUp, box));
+    if (!cut)
+      fillPolygon(dl, pts.data(), static_cast<int>(pts.size()), u32(t.bone, 0.16f));
     dl->AddPolyline(pts.data(), static_cast<int>(pts.size()),
-                    u32(cut ? t.ember : t.bone, cut ? 0.45f : 0.30f), ImDrawFlags_Closed, 1.0f);
+                    u32(cut ? t.ember : t.bone, cut ? 0.45f : 0.30f), ImDrawFlags_Closed,
+                    1.0f);
   };
   for (const assets::Outline* o : outlineGhostFills_) ghost(o, false);
   for (const assets::Outline* o : outlineGhostCuts_) ghost(o, true);
@@ -289,7 +295,8 @@ bool Ui::outlineEditor(const char* id, ImVec2 min, ImVec2 max, assets::Outline& 
     const bool hovered = ImGui::IsItemHovered();
     if (ImGui::IsItemClicked()) selected = static_cast<int>(i);
     if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
-      const assets::ModelPoint want = fromScreen(ImGui::GetIO().MousePos, min, max, yUp, box);
+      const assets::ModelPoint want =
+          fromScreen(ImGui::GetIO().MousePos, min, max, yUp, box);
       if (!(want == outline.points[i])) {
         outline.points[i] = want;
         changed = true;
@@ -305,11 +312,13 @@ bool Ui::outlineEditor(const char* id, ImVec2 min, ImVec2 max, assets::Outline& 
   ImGui::PopID();
   ImGui::SetCursorScreenPos(cursorWas);
 
-  // Delete takes the selected point away - only while the pointer is over *this* editor, so
-  // two editors that each remember a selection do not both lose a point to one keypress.
+  // Delete takes the selected point away - only while the pointer is over *this* editor,
+  // so two editors that each remember a selection do not both lose a point to one
+  // keypress.
   if (selected >= 0 && selected < static_cast<int>(outline.points.size()) &&
       outline.points.size() > 3 && !ImGui::GetIO().WantTextInput &&
-      ImGui::IsMouseHoveringRect(min, max) && ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+      ImGui::IsMouseHoveringRect(min, max) &&
+      ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
     outline.points.erase(outline.points.begin() + selected);
     selected = -1;
     changed = true;
@@ -453,7 +462,8 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
     ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
     ImGui::TextWrapped(
         "[1,2]^1 is a knight, [1]^k a rook, exact [rank:+1] one step forward, "
-        "expanded [rank:+1]^5 up to five. U joins, \\ removes, names such as queen are in the "
+        "expanded [rank:+1]^5 up to five. U joins, \\ removes, names such as queen are "
+        "in the "
         "library. Editing the rows below turns this back into the moves it denotes.");
     ImGui::PopStyleColor();
     ImGui::PopFont();
@@ -505,8 +515,9 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
     ImGui::PushID(static_cast<int>(i));
     MoveAtom& a = list[i];
     const float rowTop = ImGui::GetCursorPosY();
-    // A row the engine would refuse - a repeating hopper, a zero step - is shown red, whole,
-    // not explained in a paragraph; the sentence is a tooltip for whoever wants it.
+    // A row the engine would refuse - a repeating hopper, a zero step - is shown red,
+    // whole, not explained in a paragraph; the sentence is a tooltip for whoever wants
+    // it.
     const auto verdict = MoveAtom::canonicalize(a);
     if (!verdict.has_value()) {
       const ImVec2 rowMin(ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMin().x,
@@ -540,13 +551,16 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
     }
 
     // A literal or pinned move is a vector the steppers cannot show as magnitudes; it is
-    // read out as text until the table learns its columns (M19), and everything else about
-    // the move - kind, capture, repeats - still edits.
+    // read out as text until the table learns its columns (M19), and everything else
+    // about the move - kind, capture, repeats - still edits.
     const bool literal = a.kind != MoveKind::Extrapolated || !a.pins.empty();
     if (literal) {
       at(colSteps, px(14.0f));
       ImGui::PushStyleColor(ImGuiCol_Text, col(t.bone));
-      ImGui::TextUnformatted(a.toString().substr(0, a.toString().find(' ', a.toString().find('}') + 1)).c_str());
+      ImGui::TextUnformatted(
+          a.toString()
+              .substr(0, a.toString().find(' ', a.toString().find('}') + 1))
+              .c_str());
       ImGui::PopStyleColor();
     }
     for (std::size_t k = 0; k < (literal ? 0 : a.mags.size()); ++k) {
@@ -621,17 +635,22 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
     }
     {
       // What the move amounts to on this board. An atom of more axes than the board has
-      // expands to nothing - the engine's deliberate behaviour, so it is said, not hidden.
+      // expands to nothing - the engine's deliberate behaviour, so it is said, not
+      // hidden.
       at(colReach, px(14.0f));
       const std::size_t boardAxes = editor->axes().size();
       const int orient = editor->orientationAxis();
-      ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
+      // The ordinary text colour, not the faint one: this column sits where the lab's
+      // lamp arm stands behind the panel, and a faint word is lost behind it (M27
+      // review).
+      ImGui::PushStyleColor(ImGuiCol_Text, col(t.bone));
       const std::size_t needed = a.mags.size() + a.pins.size();
       if (needed > boardAxes) {
         ImGui::Text("needs %zu axes", needed);
       } else {
         const std::size_t dirs =
-            expandAtomFor(a, static_cast<std::uint8_t>(boardAxes), orient, Color::White).size();
+            expandAtomFor(a, static_cast<std::uint8_t>(boardAxes), orient, Color::White)
+                .size();
         ImGui::Text("%zu dirs", dirs);
       }
       ImGui::PopStyleColor();
@@ -692,7 +711,8 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
     }
     // A double step is `min = max = 2` from the home rank, and it leaves a square behind
     // it that can be taken en passant: all three are properties of the one move.
-    if (ImGui::Checkbox("only while the piece has never moved", &a.unmoved)) changed = true;
+    if (ImGui::Checkbox("only while the piece has never moved", &a.unmoved))
+      changed = true;
     if (ImGui::Checkbox("leaves an en passant square behind", &a.leavesEnPassant)) {
       changed = true;
     }
@@ -706,8 +726,8 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
       std::vector<std::string> tagNames{"ep"};
       for (const auto& tag : editor->markTags()) tagNames.push_back(tag.name);
 
-      // Type: extrapolated (free magnitudes, every axis and sign), exact (one literal vector
-      // once), expanded (a literal vector times k, both senses or one).
+      // Type: extrapolated (free magnitudes, every axis and sign), exact (one literal
+      // vector once), expanded (a literal vector times k, both senses or one).
       const char* kindWord = a.kind == MoveKind::Exact      ? "exact"
                              : a.kind == MoveKind::Expanded ? "expanded"
                                                             : "extrapolated";
@@ -720,11 +740,13 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
         if (next == MoveKind::Extrapolated) {
           // Back to free magnitudes: the literal vector's sizes, axes forgotten.
           a.mags.clear();
-          for (const Pin& p : a.pins) a.mags.push(static_cast<std::int16_t>(std::abs(p.value)));
+          for (const Pin& p : a.pins)
+            a.mags.push(static_cast<std::int16_t>(std::abs(p.value)));
           a.pins.clear();
           a.flip = false;
         } else if (a.kind == MoveKind::Extrapolated) {
-          // To a literal vector: the first magnitudes on the first axes, forward-positive.
+          // To a literal vector: the first magnitudes on the first axes,
+          // forward-positive.
           a.pins.clear();
           for (std::size_t m = 0; m < a.mags.size() && m < axesN; ++m) {
             a.pins.push(Pin{static_cast<std::uint8_t>(m), a.mags[m]});
@@ -751,8 +773,8 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
         }
       }
 
-      // The literal vector, one signed number per axis (exact and expanded, and the pinned
-      // components of an extrapolated move).
+      // The literal vector, one signed number per axis (exact and expanded, and the
+      // pinned components of an extrapolated move).
       if (a.kind != MoveKind::Extrapolated || !a.pins.empty() || true) {
         ImGui::TextUnformatted(a.kind == MoveKind::Extrapolated ? "pinned" : "vector");
         for (std::size_t ax = 0; ax < axesN; ++ax) {
@@ -768,7 +790,9 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
             for (const Pin& p : a.pins) {
               if (p.axis != ax) kept.push(p);
             }
-            if (value != 0) kept.push(Pin{static_cast<std::uint8_t>(ax), static_cast<std::int16_t>(value)});
+            if (value != 0)
+              kept.push(
+                  Pin{static_cast<std::uint8_t>(ax), static_cast<std::int16_t>(value)});
             a.pins = kept;
             changed = true;
           }
@@ -779,7 +803,8 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
         }
       }
       if (orientAxis >= 0) {
-        if (ImGui::Checkbox("flip along the orientation axis for the other side", &a.flip)) {
+        if (ImGui::Checkbox("flip along the orientation axis for the other side",
+                            &a.flip)) {
           changed = true;
         }
       }
@@ -799,9 +824,12 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
           for (const Pin& p : a.captureAt) {
             if (p.axis != ax) kept.push(p);
           }
-          if (value != 0) kept.push(Pin{static_cast<std::uint8_t>(ax), static_cast<std::int16_t>(value)});
+          if (value != 0)
+            kept.push(
+                Pin{static_cast<std::uint8_t>(ax), static_cast<std::int16_t>(value)});
           a.captureAt = kept;
-          // Taking a piece beside the landing cell is a capture-only move onto an empty one.
+          // Taking a piece beside the landing cell is a capture-only move onto an empty
+          // one.
           if (!a.captureAt.empty()) a.capture = CapturePolicy::Must;
           changed = true;
         }
@@ -813,11 +841,14 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
       if (!a.captureAt.empty()) {
         ImGui::TextUnformatted("only onto");
         ImGui::SameLine(px(70.0f));
-        const std::string needs = a.needsMark < 0 ? std::string("any empty cell")
-                                                  : "a cell marked " + tagNames[static_cast<std::size_t>(a.needsMark)];
+        const std::string needs =
+            a.needsMark < 0
+                ? std::string("any empty cell")
+                : "a cell marked " + tagNames[static_cast<std::size_t>(a.needsMark)];
         if (ImGui::Button(needs.c_str())) {
           const int next = a.needsMark + 1;
-          a.needsMark = static_cast<std::int16_t>(next >= static_cast<int>(tagNames.size()) ? -1 : next);
+          a.needsMark = static_cast<std::int16_t>(
+              next >= static_cast<int>(tagNames.size()) ? -1 : next);
           changed = true;
         }
       }
@@ -829,12 +860,13 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
         MarkSpec& mk = a.marks[m];
         ImGui::PushID(static_cast<int>(m));
         ImGui::SameLine(m == 0 ? px(70.0f) : 0.0f);
-        if (ImGui::Button(tagNames[std::min<std::size_t>(mk.tag, tagNames.size() - 1)].c_str())) {
+        if (ImGui::Button(
+                tagNames[std::min<std::size_t>(mk.tag, tagNames.size() - 1)].c_str())) {
           mk.tag = static_cast<std::uint16_t>((mk.tag + 1) % tagNames.size());
           changed = true;
         }
         ImGui::SameLine();
-        const char* where = mk.where == MarkWhere::Passed ? "on the cell passed"
+        const char* where = mk.where == MarkWhere::Passed   ? "on the cell passed"
                             : mk.where == MarkWhere::Landed ? "on the landing cell"
                                                             : "around the landing";
         if (ImGui::Button(where)) {
@@ -879,8 +911,9 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
       }
       ImGui::SameLine();
       if (ImGui::SmallButton("+ mark")) {
-        a.marks.push_back(MarkSpec{static_cast<std::uint16_t>(tagNames.size() > 1 ? 1 : 0),
-                                   MarkWhere::Landed, 1, 0});
+        a.marks.push_back(
+            MarkSpec{static_cast<std::uint16_t>(tagNames.size() > 1 ? 1 : 0),
+                     MarkWhere::Landed, 1, 0});
         changed = true;
       }
     }
@@ -903,7 +936,8 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
   const std::size_t boardAxes = editor->axes().size();
   const int orientAxis = editor->orientationAxis();
   const auto addBundle = [&](const char* name) {
-    for (const MoveAtom& a : app::Editor::bundleAtoms(name, boardAxes, orientAxis)) addOne(a);
+    for (const MoveAtom& a : app::Editor::bundleAtoms(name, boardAxes, orientAxis))
+      addOne(a);
   };
   ImGui::PushFont(small);
   ImGui::PushID("add-a-move");
@@ -931,19 +965,21 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
   // Bundles, not colours. Dropping one in unions its atoms, which is how rook + bishop
   // becomes a queen in two dimensions and something else entirely above them.
   const bool oriented = orientAxis >= 0;
-  for (const char* name :
-       {"rook", "bishop", "knight", "queen", "king", "unicorn", "step", "forward step",
-        "forward capture", "pawn"}) {
+  for (const char* name : {"rook", "bishop", "knight", "queen", "king", "unicorn", "step",
+                           "forward step", "forward capture", "pawn"}) {
     const std::string n = name;
-    const bool needsForward = n == "forward step" || n == "forward capture" || n == "pawn";
-    if (add(name, px(8.0f * static_cast<float>(n.size()) + 24.0f), !needsForward || oriented)) {
+    const bool needsForward =
+        n == "forward step" || n == "forward capture" || n == "pawn";
+    if (add(name, px(8.0f * static_cast<float>(n.size()) + 24.0f),
+            !needsForward || oriented)) {
       addBundle(name);
     }
   }
   ImGui::PopID();
   if (!oriented) {
     ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
-    ImGui::TextUnformatted("forward moves need the variant to declare an orientation axis");
+    ImGui::TextUnformatted(
+        "forward moves need the variant to declare an orientation axis");
     ImGui::PopStyleColor();
   }
   // Or take another piece's moves wholesale.
@@ -1013,7 +1049,8 @@ void Ui::drawMovesTab(app::Shell& shell, const std::string& piece) {
   ImGui::PushFont(small);
   ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
   ImGui::TextWrapped(
-      "Left-click a cell to place the chosen piece, again to take it off. Right or middle "
+      "Left-click a cell to place the chosen piece, again to take it off. Right or "
+      "middle "
       "drag turns the board.");
   ImGui::PopStyleColor();
   ImGui::PopFont();
@@ -1029,8 +1066,8 @@ void Ui::drawBodyTab(app::Shell& shell) {
       editor != nullptr ? editor->pieceNames() : std::vector<std::string>{};
   const std::string piece =
       names.empty() ? std::string{}
-                    : names[static_cast<std::size_t>(
-                          std::clamp(editorPiece_, 0, static_cast<int>(names.size()) - 1))];
+                    : names[static_cast<std::size_t>(std::clamp(
+                          editorPiece_, 0, static_cast<int>(names.size()) - 1))];
 
   ImGui::PushFont(small);
   ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
@@ -1118,16 +1155,15 @@ void Ui::drawBodyTab(app::Shell& shell) {
       ImGui::PopID();
       const bool sel = designElement_ == static_cast<int>(i);
       const float r = sel ? px(7.0f) : px(5.5f);
-      const ImVec2 q[4]{{at.x, at.y - r}, {at.x + r, at.y}, {at.x, at.y + r},
-                        {at.x - r, at.y}};
+      const ImVec2 q[4]{
+          {at.x, at.y - r}, {at.x + r, at.y}, {at.x, at.y + r}, {at.x - r, at.y}};
       dl->AddConvexPolyFilled(q, 4, u32(sel ? t.ember : t.rift, 0.95f));
       dl->AddPolyline(q, 4, u32(t.ink), ImDrawFlags_Closed, 1.0f);
     }
     ImGui::PopID();
     ImGui::SetCursorScreenPos(cursorWas);
   }
-  drawRevolvePreview(ImGui::GetWindowDrawList(),
-                     ImVec2(gridMax.x + px(16.0f), gridMin.y),
+  drawRevolvePreview(ImGui::GetWindowDrawList(), ImVec2(gridMax.x + px(16.0f), gridMin.y),
                      ImVec2(gridMax.x + px(16.0f) + side, gridMax.y), designModel_,
                      clock_ * 0.6f);
 
@@ -1181,6 +1217,16 @@ void Ui::drawBodyTab(app::Shell& shell) {
   ImGui::TextUnformatted("segments");
   ImGui::PopStyleColor();
   ImGui::PopFont();
+  // M28: smooth shading across the sweep's curves, and the box's size in thousandths of
+  // a cell, so a king can stand taller than its 1000 box.
+  ImGui::Checkbox("smooth shading (creases stay crisp)", &designModel_.smooth);
+  int boxScale = designModel_.scale;
+  ImGui::PushItemWidth(px(190.0f));
+  if (ImGui::SliderInt("box height, thousandths of a cell", &boxScale,
+                       assets::kMinModelScale, assets::kMaxModelScale)) {
+    designModel_.scale = static_cast<std::int16_t>(boxScale);
+  }
+  ImGui::PopItemWidth();
 
   const assets::SymmetryKind kind = designModel_.symmetry.kind;
   const char* kindName = kind == assets::SymmetryKind::Full     ? "full"
@@ -1295,8 +1341,10 @@ void Ui::drawBodyTab(app::Shell& shell) {
       ImGui::PopFont();
     }
 
-    if (designElement_ >= 0 && designElement_ < static_cast<int>(designModel_.elements.size())) {
-      assets::Element& e = designModel_.elements[static_cast<std::size_t>(designElement_)];
+    if (designElement_ >= 0 &&
+        designElement_ < static_cast<int>(designModel_.elements.size())) {
+      assets::Element& e =
+          designModel_.elements[static_cast<std::size_t>(designElement_)];
       // The element's own window: about its origin, so a part reaching to both sides of
       // the axis can be drawn.
       DesignBox box;
@@ -1327,18 +1375,24 @@ void Ui::drawBodyTab(app::Shell& shell) {
       if (ImGui::SliderInt("thickness", &thick, 20, 600)) {
         e.thickness = static_cast<std::int16_t>(thick);
       }
+      // M28: how far the part rounds off toward its faces - 0 a slab, 1000 a ball.
+      int rounding = e.round;
+      if (ImGui::SliderInt("rounded", &rounding, 0, 1000)) {
+        e.round = static_cast<std::int16_t>(rounding);
+      }
       ImGui::PopItemWidth();
       ImGui::Checkbox("broad round the rim (not outward)", &e.tangent);
       ImGui::EndGroup();
-      ImGui::SetCursorScreenPos(ImVec2(eMin.x, std::max(ImGui::GetItemRectMax().y, eMax.y) + px(6.0f)));
+      ImGui::SetCursorScreenPos(
+          ImVec2(eMin.x, std::max(ImGui::GetItemRectMax().y, eMax.y) + px(6.0f)));
       ImGui::PushID("element-buttons");
       if (button("+ POINT", t, px(92), false, true, true, display)) {
         auto& pts = e.outline.points;
         if (!pts.empty()) {
-          const std::size_t i =
-              designElementPoint_ >= 0 && designElementPoint_ < static_cast<int>(pts.size())
-                  ? static_cast<std::size_t>(designElementPoint_)
-                  : pts.size() - 1;
+          const std::size_t i = designElementPoint_ >= 0 &&
+                                        designElementPoint_ < static_cast<int>(pts.size())
+                                    ? static_cast<std::size_t>(designElementPoint_)
+                                    : pts.size() - 1;
           const assets::ModelPoint& a = pts[i];
           const assets::ModelPoint& b = pts[(i + 1) % pts.size()];
           pts.insert(pts.begin() + static_cast<std::ptrdiff_t>(i) + 1,
@@ -1380,8 +1434,8 @@ void Ui::drawIconTab(app::Shell& shell) {
       editor != nullptr ? editor->pieceNames() : std::vector<std::string>{};
   const std::string piece =
       names.empty() ? std::string{}
-                    : names[static_cast<std::size_t>(
-                          std::clamp(editorPiece_, 0, static_cast<int>(names.size()) - 1))];
+                    : names[static_cast<std::size_t>(std::clamp(
+                          editorPiece_, 0, static_cast<int>(names.size()) - 1))];
   if (designIcon_.fills.empty()) designIcon_ = assets::iconFromProfile(designModel_);
   const std::size_t total = designIcon_.fills.size() + designIcon_.cuts.size();
   designIconPoly_ = std::min(designIconPoly_, total - 1);
@@ -1485,9 +1539,9 @@ void Ui::drawIconTab(app::Shell& shell) {
                                 static_cast<std::ptrdiff_t>(designIconPoly_));
       }
     } else {
-      designIcon_.cuts.erase(designIcon_.cuts.begin() +
-                             static_cast<std::ptrdiff_t>(designIconPoly_ -
-                                                         designIcon_.fills.size()));
+      designIcon_.cuts.erase(
+          designIcon_.cuts.begin() +
+          static_cast<std::ptrdiff_t>(designIconPoly_ - designIcon_.fills.size()));
     }
     designIconPoly_ = 0;
     designIconPoint_ = -1;
@@ -1499,8 +1553,8 @@ void Ui::drawIconTab(app::Shell& shell) {
   const ImVec2 gridMin = ImGui::GetCursorScreenPos();
   const ImVec2 gridMax(gridMin.x + side, gridMin.y + side);
   ImGui::Dummy(ImVec2(side, side));
-  const std::size_t shown = std::min(designIconPoly_, designIcon_.fills.size() +
-                                                          designIcon_.cuts.size() - 1);
+  const std::size_t shown =
+      std::min(designIconPoly_, designIcon_.fills.size() + designIcon_.cuts.size() - 1);
   assets::Outline& poly = shown < designIcon_.fills.size()
                               ? designIcon_.fills[shown]
                               : designIcon_.cuts[shown - designIcon_.fills.size()];
@@ -1508,7 +1562,8 @@ void Ui::drawIconTab(app::Shell& shell) {
   outlineGhostCuts_.clear();
   for (const assets::Outline& o : designIcon_.fills) outlineGhostFills_.push_back(&o);
   for (const assets::Outline& o : designIcon_.cuts) outlineGhostCuts_.push_back(&o);
-  const bool iconEdited = outlineEditor("icon", gridMin, gridMax, poly, designIconPoint_, false, "x", "y");
+  const bool iconEdited =
+      outlineEditor("icon", gridMin, gridMax, poly, designIconPoint_, false, "x", "y");
   outlineGhostFills_.clear();
   outlineGhostCuts_.clear();
   if (iconEdited && designIconMirror_) {
@@ -1675,7 +1730,8 @@ void Ui::drawIdentityTab(app::Shell& shell, const std::string& piece) {
       }
       ImGui::PopItemWidth();
     }
-    static const char* kShapes[]{"", "dome", "tower", "wedge", "spire", "crown", "monolith", "horn"};
+    static const char* kShapes[]{"",      "dome",  "tower",    "wedge",
+                                 "spire", "crown", "monolith", "horn"};
     std::size_t at = 0;
     for (std::size_t i = 0; i < std::size(kShapes); ++i) {
       if (edited.shape == kShapes[i]) at = i;
@@ -1780,8 +1836,10 @@ void Ui::drawFieldsTab(app::Shell& shell) {
   ImGui::PushFont(small);
   ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
   ImGui::TextWrapped(
-      "A field is a named number every piece (or every cell) carries. It travels with the "
-      "piece, is part of the position's hash, and is put back exactly by undo. Rules read "
+      "A field is a named number every piece (or every cell) carries. It travels with "
+      "the "
+      "piece, is part of the position's hash, and is put back exactly by undo. Rules "
+      "read "
       "and write it - see the RULES tab.");
   ImGui::TextWrapped(
       "Two ways to say \"has this piece moved?\": a move's 'only from the home rank' "
@@ -1805,7 +1863,8 @@ void Ui::drawFieldsTab(app::Shell& shell) {
       ImGui::SameLine();
       ImGui::TextUnformatted("start");
       ImGui::SameLine();
-      if (stepper("default", f.defaultValue, -999, 999, t, scale_, px(40.0f))) changed = true;
+      if (stepper("default", f.defaultValue, -999, 999, t, scale_, px(40.0f)))
+        changed = true;
       ImGui::SameLine();
       ImGui::TextUnformatted("from");
       ImGui::SameLine();
@@ -1830,7 +1889,7 @@ void Ui::drawFieldsTab(app::Shell& shell) {
       app::Editor::FieldInfo f;
       f.name = pieceFields ? "charge" : "heat";
       for (int n = 2; std::any_of(list.begin(), list.end(),
-                                   [&](const auto& o) { return o.name == f.name; });
+                                  [&](const auto& o) { return o.name == f.name; });
            ++n) {
         f.name = (pieceFields ? "charge" : "heat") + std::to_string(n);
       }
@@ -1862,8 +1921,10 @@ void Ui::drawRulesTab(app::Shell& shell) {
   ImGui::PushFont(small);
   ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
   ImGui::TextWrapped(
-      "Rules run in the order listed, and the order is meaning: a rule that adds one to a "
-      "counter must come before the rule that tests the counter. Each has a moment it runs "
+      "Rules run in the order listed, and the order is meaning: a rule that adds one to "
+      "a "
+      "counter must come before the rule that tests the counter. Each has a moment it "
+      "runs "
       "at, an optional condition, and effects that run in order. Conditions and values "
       "are expressions such as (gt (piece_field charge move.to) 2) or (is_capture); "
       "move.from and move.to name the cells of the move.");
@@ -1951,9 +2012,15 @@ void Ui::drawRulesTab(app::Shell& shell) {
       changed = true;
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("up") && r > 0) { moveRule = -1; moveRuleAt = r; }
+    if (ImGui::SmallButton("up") && r > 0) {
+      moveRule = -1;
+      moveRuleAt = r;
+    }
     ImGui::SameLine();
-    if (ImGui::SmallButton("down") && r + 1 < list.size()) { moveRule = 1; moveRuleAt = r; }
+    if (ImGui::SmallButton("down") && r + 1 < list.size()) {
+      moveRule = 1;
+      moveRuleAt = r;
+    }
     ImGui::SameLine();
     if (ImGui::SmallButton("remove rule")) removeRule = r;
 
@@ -1989,26 +2056,37 @@ void Ui::drawRulesTab(app::Shell& shell) {
         ImGui::PopStyleColor();
         ImGui::SameLine();
         ImGui::PushID(arg);
-        if (editText("##a", argText(eff, arg), std::string(arg) == "value" || std::string(arg) == "affects" ? px(200.0f) : px(110.0f))) {
+        if (editText("##a", argText(eff, arg),
+                     std::string(arg) == "value" || std::string(arg) == "affects"
+                         ? px(200.0f)
+                         : px(110.0f))) {
           changed = true;
         }
         ImGui::PopID();
       }
       ImGui::SameLine();
-      if (ImGui::SmallButton("up") && e > 0) { moveEffect = -1; moveEffectAt = e; }
+      if (ImGui::SmallButton("up") && e > 0) {
+        moveEffect = -1;
+        moveEffectAt = e;
+      }
       ImGui::SameLine();
-      if (ImGui::SmallButton("down") && e + 1 < rule.effects.size()) { moveEffect = 1; moveEffectAt = e; }
+      if (ImGui::SmallButton("down") && e + 1 < rule.effects.size()) {
+        moveEffect = 1;
+        moveEffectAt = e;
+      }
       ImGui::SameLine();
       if (ImGui::SmallButton("x")) removeEffect = e;
       ImGui::PopID();
     }
     if (removeEffect < rule.effects.size()) {
-      rule.effects.erase(rule.effects.begin() + static_cast<std::ptrdiff_t>(removeEffect));
+      rule.effects.erase(rule.effects.begin() +
+                         static_cast<std::ptrdiff_t>(removeEffect));
       changed = true;
     }
     if (moveEffect != 0) {
       std::swap(rule.effects[moveEffectAt],
-                rule.effects[static_cast<std::size_t>(static_cast<int>(moveEffectAt) + moveEffect)]);
+                rule.effects[static_cast<std::size_t>(static_cast<int>(moveEffectAt) +
+                                                      moveEffect)]);
       changed = true;
     }
     ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
@@ -2076,10 +2154,13 @@ void Ui::drawMarksTab(app::Shell& shell) {
   ImGui::PushFont(small);
   ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
   ImGui::TextWrapped(
-      "A mark is a named tag a move leaves on cells - the cell it passed over, the cell it "
-      "landed on, or the cells around where it landed - for a number of plies or forever. "
+      "A mark is a named tag a move leaves on cells - the cell it passed over, the cell "
+      "it "
+      "landed on, or the cells around where it landed - for a number of plies or "
+      "forever. "
       "En passant is the built-in tag \"ep\" on the passed cell for one ply. A tag that "
-      "blocks makes the cells it marks impassable: \"destroyed\" squares. Moves leave marks "
+      "blocks makes the cells it marks impassable: \"destroyed\" squares. Moves leave "
+      "marks "
       "(the MOVES tab, a move's detail), and rules can ask (marked tag cell).");
   ImGui::PopStyleColor();
   ImGui::PopFont();
@@ -2110,7 +2191,7 @@ void Ui::drawMarksTab(app::Shell& shell) {
     app::Editor::MarkTagInfo tag;
     tag.name = "destroyed";
     for (int n = 2; std::any_of(list.begin(), list.end(),
-                                 [&](const auto& o) { return o.name == tag.name; });
+                                [&](const auto& o) { return o.name == tag.name; });
          ++n) {
       tag.name = "destroyed" + std::to_string(n);
     }
@@ -2139,10 +2220,13 @@ void Ui::drawCompoundTab(app::Shell& shell) {
   ImGui::PushFont(small);
   ImGui::PushStyleColor(ImGuiCol_Text, col(t.boneFaint));
   ImGui::TextWrapped(
-      "A move of two pieces: castling, and anything like it. The mover makes an exact step "
-      "(the king's two cells). The partner is found, never named - the first piece of its kind "
+      "A move of two pieces: castling, and anything like it. The mover makes an exact "
+      "step "
+      "(the king's two cells). The partner is found, never named - the first piece of "
+      "its kind "
       "along that line, beyond where the mover lands - and carried to the cell the mover "
-      "crossed. The cells chosen must not be attacked. No coordinate is written anywhere, so "
+      "crossed. The cells chosen must not be attacked. No coordinate is written "
+      "anywhere, so "
       "the same definition castles on any board, along any axis, in any dimension.");
   ImGui::PopStyleColor();
   ImGui::PopFont();
@@ -2176,9 +2260,13 @@ void Ui::drawCompoundTab(app::Shell& shell) {
     // The mover: a piece, and the exact step it takes, one signed number per axis.
     ImGui::TextUnformatted("mover");
     ImGui::SameLine();
-    if (ImGui::Button(c.piece.empty() ? "(choose)" : c.piece.c_str()) && !pieces.empty()) {
+    if (ImGui::Button(c.piece.empty() ? "(choose)" : c.piece.c_str()) &&
+        !pieces.empty()) {
       const auto at = std::find(pieces.begin(), pieces.end(), c.piece);
-      const std::size_t next = at == pieces.end() ? 0 : (static_cast<std::size_t>(at - pieces.begin()) + 1) % pieces.size();
+      const std::size_t next =
+          at == pieces.end()
+              ? 0
+              : (static_cast<std::size_t>(at - pieces.begin()) + 1) % pieces.size();
       c.piece = pieces[next];
       changed = true;
     }
@@ -2195,7 +2283,8 @@ void Ui::drawCompoundTab(app::Shell& shell) {
       ImGui::TextUnformatted(axisNames[a].c_str());
       ImGui::PopStyleColor();
     }
-    if (ImGui::Checkbox("the mover must never have moved", &c.moverUnmoved)) changed = true;
+    if (ImGui::Checkbox("the mover must never have moved", &c.moverUnmoved))
+      changed = true;
     if (editor->orientationAxis() >= 0 &&
         ImGui::Checkbox("flip along the orientation axis for the other side", &c.flip)) {
       changed = true;
@@ -2221,7 +2310,8 @@ void Ui::drawCompoundTab(app::Shell& shell) {
       ImGui::PopStyleColor(2);
     }
     ImGui::PopID();
-    if (ImGui::Checkbox("the partner must never have moved", &c.partnerUnmoved)) changed = true;
+    if (ImGui::Checkbox("the partner must never have moved", &c.partnerUnmoved))
+      changed = true;
 
     // The cells that must not be attacked.
     ImGui::TextUnformatted("none of these may be attacked:");

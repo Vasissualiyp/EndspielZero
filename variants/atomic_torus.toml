@@ -167,12 +167,12 @@ kind = "periodic"
 axis = "rank"
 kind = "periodic"
 
-# Monteiro's toroidal array, shared with the plain torus variant (W/w is the backward
-# pawn); the atomic rules are applied on top of it unchanged. Four empty ranks on each side
-# of the armies keep the kings away from any capture on move one, which the published 8x8
+# Monteiro's toroidal array shifted three ranks (M26.7c), shared with the plain torus variant
+# (W/w is the backward pawn); the atomic rules are applied on top of it unchanged. Four empty
+# ranks between the armies keep the kings away from any capture on move one, which the published 8x8
 # array did not (M26.6 recorded five first moves that decided it).
 [start]
-board = "WWWWWWWW/8/8/8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR"
+board = "8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8"
 
 # ---------------------------------------------------------------------------
 # The rules that make it atomic. Three effects in order: the captured piece goes,

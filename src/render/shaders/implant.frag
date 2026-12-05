@@ -145,6 +145,18 @@ vec4 shade() {
     c.rgb+=glow*local*glowFocus*outsideCore;
     c.a=max(c.a,(tight.a*tightGain+broad.a*.12*haloGain)*local*glowFocus*outsideCore);
   }
+  // The heartbeat reads in the panels themselves (M27 item 6): at each beat a halo of the
+  // neural hue rises around the text and strokes of a panel or window,
+  // by the beat's excess (up to kHeartbeatAmplitude); the opaque glyph cores stay put. Only where a panel is recorded, and
+  // never at the screen's edge - the outer 4% of the frame takes none of it (the vignette
+  // that was removed). Calm has no pulse (the shared intensity gate above).
+  if(!calm && p.timing.w>1 && chosen>=0) {
+    float pulse=(p.timing.w-1)*smoothstep(.04,.06,min(min(fragUv.x,1-fragUv.x),min(fragUv.y,1-fragUv.y)));
+    vec4 tightP=safeSample(uiSoft,uv), broadP=safeSample(uiHalo,uv);
+    float outside=1-smoothstep(.8,.9,sharp.a);
+    c.rgb+=p.deep.rgb*(tightP.a*.9+broadP.a*.6)*pulse*7.0*outside;
+    c.a=max(c.a,(tightP.a*.9+broadP.a*.6)*pulse*3.0*outside);
+  }
   if(handshake) {
     // The launch handshake (brief 3.6): the main menu locks in behind the front, slowly,
     // every pixel resolving over half a second. A pixel's unsync is max(panel's, 1-sync).

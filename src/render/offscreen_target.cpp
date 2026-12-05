@@ -98,9 +98,11 @@ Result<void> OffscreenTarget::allocate(const VulkanContext& ctx, bool allocateCo
   // Depth matches the colour sample count: every attachment in a render pass must.
   return makeImage(ctx, width_, height_, kDepthFormat,
                    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-                       (ctx.depthSampleable() ? static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_SAMPLED_BIT)
-                              : VkImageUsageFlags{0}),
-                   VK_IMAGE_ASPECT_DEPTH_BIT, kSampleCount, depth_, depthMem_, depthView_);
+                       (ctx.depthSampleable()
+                            ? static_cast<VkImageUsageFlags>(VK_IMAGE_USAGE_SAMPLED_BIT)
+                            : VkImageUsageFlags{0}),
+                   VK_IMAGE_ASPECT_DEPTH_BIT, kSampleCount, depth_, depthMem_,
+                   depthView_);
 }
 
 Result<OffscreenTarget> OffscreenTarget::create(const VulkanContext& ctx,
@@ -196,9 +198,15 @@ Result<std::vector<std::uint8_t>> OffscreenTarget::readPixels() const {
 
   VkMemoryRequirements req{};
   vkGetBufferMemoryRequirements(ctx_->device(), staging, &req);
-  const auto type =
-      ctx_->findMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                                   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+  // Host-cached when the device has it (M28b, review round 1): the CPU reads every byte
+  // of this buffer back, and a read of uncached, write-combined memory - the first
+  // host-visible type on NVIDIA - took 14-20 ms for 3.7 MB at 720p, swinging by 5 ms
+  // from one process to the next with where the driver placed the allocation. That
+  // swing was mistaken for a piece-set cost. A cached page is a memcpy.
+  const auto type = ctx_->findMemoryType(
+      req.memoryTypeBits,
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+      VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
   if (!type.has_value()) {
     vkDestroyBuffer(ctx_->device(), staging, nullptr);
     return fail(type.error().code, type.error().message);

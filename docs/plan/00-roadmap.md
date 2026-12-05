@@ -243,6 +243,7 @@ checked by `nix flake check`, which is the single source of truth. **[INVARIANT]
 | Campaign content rots when geometry or rules change | M15 | every scenario is validated against the live engine in CI; a rule change that breaks a scenario fails a test |
 | A Steam Next Fest deadline is missed (registration or demo build review) | M16 | build pipeline exists before the demo is due; target February 2027; submit demo and page ~3-5 weeks early; a title gets only one Next Fest |
 | AI-content disclosure omitted or misanswered on the store page | M16 | content survey completed honestly in M16.1 (pre-generated vs live-generated) before review |
+| The figurines' GPU level-of-detail profile (`kLodPixelsGpu`, the full model down to 24 px) was measured on one discrete card (RTX 3090); integrated and virtual GPUs get it unmeasured | M28b | the software profile stays one `--lod software` / console `lod` away and lavapipe keeps it by device type; measure on an integrated GPU before release (M16) and move integrated GPUs to the software profile if a frame shows it |
 
 ## Definition of "generalizable" used throughout
 

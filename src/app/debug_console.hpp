@@ -64,6 +64,15 @@ class DebugConsole {
   [[nodiscard]] std::optional<bool> vrPin() const noexcept { return vrPin_; }
   void clearVrPin() noexcept { vrPin_.reset(); }
   void setVrReport(std::function<std::string()> report) { vrReport_ = std::move(report); }
+  /// M28b: `lod software|gpu|full` pins the piece level-of-detail profile for the run
+  /// (empty is `auto`: the renderer's device decides); `lod` / `lod status` prints the
+  /// front end's report of the device and the thresholds in force. `--lod` sets the same
+  /// pin before the first frame.
+  [[nodiscard]] std::string_view lodPin() const noexcept { return lodPin_; }
+  void setLodPin(std::string pin) { lodPin_ = std::move(pin); }
+  void setLodReport(std::function<std::string()> report) {
+    lodReport_ = std::move(report);
+  }
   /// The GUI supplies the `stretch` report (min/max stretch, pass-through count).
   void setSkinReport(std::function<std::string()> report) {
     skinReport_ = std::move(report);
@@ -87,6 +96,8 @@ class DebugConsole {
   bool relayout_{false};
   std::optional<bool> vrPin_;
   std::function<std::string()> vrReport_;
+  std::string lodPin_;
+  std::function<std::string()> lodReport_;
   std::function<std::string()> rigReport_;
   std::function<std::string()> skinReport_;
   const io::LabDoc* labDoc_{nullptr};

@@ -4,7 +4,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
+#include <mutex>
+#include <thread>
 
 #include "base/rng.hpp"
 
@@ -261,6 +264,48 @@ void Mixer::play(Sound s) {
 #else
   (void)s;
 #endif
+}
+
+struct MixerStart::State {
+  std::mutex mutex;
+  std::condition_variable done;
+  bool finished{false};
+  std::unique_ptr<Mixer> mixer;
+};
+
+MixerStart::MixerStart(std::chrono::milliseconds timeout, Init init)
+    : state_(std::make_shared<State>()) {
+  // SDL3 documents SDL_InitSubSystem as main-thread only. The main thread blocks right
+  // here while the worker runs, so on a normal start nothing runs concurrently; the
+  // exposure is the timeout case (a stuck PipeWire), accepted for that broken setup only,
+  // where the alternative is a game that never opens.
+  std::thread([state = state_, init = std::move(init)] {
+    std::unique_ptr<Mixer> made = init();
+    const std::lock_guard lock(state->mutex);
+    state->mixer = std::move(made);
+    state->finished = true;
+    state->done.notify_all();
+  }).detach();
+  std::unique_lock lock(state_->mutex);
+  timedOut_ = !state_->done.wait_for(lock, timeout, [&] { return state_->finished; });
+  if (timedOut_) {
+    std::fprintf(
+        stderr,
+        "endspielzero: %s: start-up did not answer in %lld ms; continuing silent\n",
+        status().c_str(), static_cast<long long>(timeout.count()));
+  }
+}
+
+MixerStart::~MixerStart() = default;
+
+std::string MixerStart::status() const {
+  return timedOut_ ? "audio unavailable" : "";
+}
+
+std::unique_ptr<Mixer> MixerStart::poll() {
+  const std::unique_lock lock(state_->mutex, std::try_to_lock);
+  if (!lock.owns_lock() || !state_->finished) return nullptr;
+  return std::move(state_->mixer);
 }
 
 }  // namespace cb::audio

@@ -76,6 +76,8 @@ Settings Settings::load(const std::filesystem::path& path) {
       s.guiScale = asFloat(value, s.guiScale);
     else if (key == "lab_scene")
       s.labScene = asBool(value);
+    else if (key == "figurines")
+      s.figurines = asBool(value);
     else if (key == "living_vision")
       s.livingVision = asBool(value);
     else if (key == "wake_on_launch")
@@ -86,6 +88,8 @@ Settings Settings::load(const std::filesystem::path& path) {
       s.heartbeat = asBool(value);
     else if (key == "projector")
       s.projector = asBool(value);
+    else if (key == "lab_glass")
+      s.labGlass = asBool(value);
     else if (key == "hud_framing")
       s.hudFraming = asBool(value);
     else if (key == "gui_scale_auto")
@@ -222,6 +226,12 @@ Settings Settings::load(const std::filesystem::path& path) {
       s.watchDwell = asFloat(value, s.watchDwell);
     else if (key == "seen_welcome")
       s.seenWelcome = asBool(value);
+    else if (key == "tutorial_done")
+      s.tutorialDone = value;
+    else if (key == "tutorial_skipped")
+      s.tutorialSkipped = value;
+    else if (key == "tutorial_last")
+      s.tutorialLast = value;
     else if (key == "volume_master")
       s.volumeMaster = asFloat(value, s.volumeMaster);
     else if (key == "volume_music")
@@ -245,11 +255,13 @@ Result<void> Settings::save(const std::filesystem::path& path) const {
   out << "gui_scale = " << guiScale << '\n';
   out << "gui_scale_auto = " << boolText(guiScaleAuto) << '\n';
   out << "lab_scene = " << boolText(labScene) << '\n';
+  out << "figurines = " << boolText(figurines) << '\n';
   out << "living_vision = " << boolText(livingVision) << '\n';
   out << "wake_on_launch = " << boolText(wakeOnLaunch) << '\n';
   out << "implant_fx = " << boolText(implantFx) << '\n';
   out << "heartbeat = " << boolText(heartbeat) << '\n';
   out << "projector = " << boolText(projector) << '\n';
+  out << "lab_glass = " << boolText(labGlass) << '\n';
   out << "hud_framing = " << boolText(hudFraming) << '\n';
   out << "fullscreen = " << boolText(fullscreen) << '\n';
   out << "dev_overlay = " << boolText(devOverlay) << '\n';
@@ -316,6 +328,9 @@ Result<void> Settings::save(const std::filesystem::path& path) const {
   out << "trailer_move_speed = " << trailerMoveSpeed << '\n';
   out << "trailer_move_preview = " << trailerMovePreview << '\n';
   out << "seen_welcome = " << boolText(seenWelcome) << '\n';
+  out << "tutorial_done = " << tutorialDone << '\n';
+  out << "tutorial_skipped = " << tutorialSkipped << '\n';
+  out << "tutorial_last = " << tutorialLast << '\n';
   out << "volume_master = " << volumeMaster << '\n';
   out << "volume_music = " << volumeMusic << '\n';
   out << "volume_effects = " << volumeEffects << '\n';

@@ -1,0 +1,145 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# torus8_corner - TEST FIXTURE (M27 item 8): the 8x8 torus with a lone white king on a1 (a
+# corner of the drawn board) and a black rook checking it along the file, so a capture can
+# show the check wave leaving the central board. Not shipped. From torus8: the pre-M26.7 8x8 torus (M26.6 array), kept so the tests of the seam,
+# adjacent-copy and move machinery that were written against an 8x8 glued board keep a board
+# of that size. Not shipped. The shipped torus is Monteiro's 8x14 board (variants/torus.toml).
+#
+# torus - standard chess on a board with no edges at all.
+#
+# Both axes are glued, so every cell has exactly eight neighbours and no piece can
+# ever be cornered. A rook's rank is a closed loop of eight cells; a bishop's
+# diagonal closes after eight steps.
+#
+# Pawns survive, because a torus is orientable and "forward" therefore still has a
+# consistent global meaning. Promotion does not: there is no last rank to reach, so
+# no [promotion] block is declared and pawns simply never promote. Castling is also
+# gone - with the files glued, "between the king and the rook" is ambiguous. Both are
+# per-variant policy decisions, not engine behaviour (docs/plan/M3-geometry.md 3.4).
+
+name = "torus8_corner"
+description = "Every edge is joined to its opposite: no corners, no walls, and no promotion rank."
+difficulty = "medium"
+side_to_move = "white"
+en_passant = false
+stalemate = "draw"
+halfmove_draw_limit = 100
+orientation_axis = "rank"
+
+[[axis]]
+name = "file"
+extent = 8
+
+[[axis]]
+name = "rank"
+extent = 8
+
+[[geometry.identify]]
+axis = "file"
+kind = "periodic"
+
+[[geometry.identify]]
+axis = "rank"
+kind = "periodic"
+
+[[piece]]
+name = "pawn"
+symbol = "P"
+resets_draw_clock = true
+
+  [[piece.move]]
+  vector = [1]
+  max = 1
+  mode = "leap"
+  capture = "cannot"
+  forward = true
+
+  [[piece.move]]
+  vector = [1]
+  min = 2
+  max = 2
+  mode = "slide"
+  capture = "cannot"
+  forward = true
+  unmoved = true
+  marks = [{ tag = "ep", where = "passed", duration = 1 }]
+
+  [[piece.move]]
+  vector = [1, 1]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  forward = true
+
+  # En passant: capture-only, landing on the cell a double step passed over and taking the
+  # pawn that passed it - a capture at an offset, allowed only onto an "ep" mark.
+  [[piece.move]]
+  vector = [1]
+  pin = ["rank:+1"]
+  max = 1
+  mode = "leap"
+  capture = "must"
+  flip = true
+  captures_at = ["rank:-1"]
+  needs_mark = "ep"
+
+[[piece]]
+name = "knight"
+symbol = "N"
+
+  [[piece.move]]
+  vector = [1, 2]
+  max = 1
+  mode = "leap"
+
+[[piece]]
+name = "bishop"
+symbol = "B"
+
+  [[piece.move]]
+  vector = [1, 1]
+  max = "inf"
+  mode = "slide"
+
+[[piece]]
+name = "rook"
+symbol = "R"
+
+  [[piece.move]]
+  vector = [1]
+  max = "inf"
+  mode = "slide"
+
+[[piece]]
+name = "queen"
+symbol = "Q"
+moves = "queen"
+
+[[piece]]
+name = "king"
+symbol = "K"
+royal = true
+moves = "king"
+
+# The opening setup is the published one for toroidal chess, not our own: the array
+# given by Wikipedia ("Cylinder chess", Related variants -> Toroidal chess) and
+# Wikibooks ("Chess Variants/Cylinder Chess"), which is the position Karl Fischer's
+# *Torus Chess on a Standard Board* describes - the rooks protect each other while
+# being threatened by the opponent's rooks, and the knights support them from the
+# sides. On a torus the usual array is unplayable: rank 1 and rank 8 are *adjacent*,
+# so the two back rows start in mutual contact and White is already in an
+# inescapable check. The board having no edges changes what a sensible opening setup
+# is.
+#
+# Of the published rules we follow: the toroidal board (both axes glued), the
+# published array, and "a move must change the position" - our rays stop when they
+# return to the state they started in, so a bishop's full diagonal lap or a rook's
+# rank lap is not a null move (asserted in tests/golden/test_start_positions.cpp).
+# We do not follow the published promotion or castling rules: there is no last rank
+# to promote on, and with the files glued "between king and rook" is ambiguous. En
+# passant is declared off, as it was before this setup (the published cylinder games
+# allow it).
+
+[start]
+board = "8/8/8/7k/r7/8/8/K7"

@@ -12,7 +12,7 @@ claim to a test.
 
 As with the plain torus there is no promotion (no last rank) and no castling (the files
 wrap). The starting array is Monteiro's, shared with `torus`
-(`WWWWWWWW/8/8/8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR`, `W` the backward
+(`8/8/wwwwwwww/rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/WWWWWWWW/8/8`, `W` the backward
 pawn). Both pawn kinds are spared by the blast, as the pawn always is under the atomic
 rules. Four empty ranks on each side of the armies keep every king away from a capture on
 move one; the 8x8 published array did not (M26.6 measured five first moves that decided

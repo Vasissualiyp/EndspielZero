@@ -285,6 +285,25 @@ TEST_CASE("transition console previews a screen move from another screen",
   CHECK(has(DebugConsole::help(), "transition <from> <to>"));
 }
 
+TEST_CASE("the figurines setting and command work without a game",
+          "[unit][app][figurines]") {
+  auto shell = makeShell();
+  DebugConsole console;
+  // The generated bodies are the default look (M28); off is the A/B against the old
+  // primitives, for a capture or a frame-time comparison.
+  CHECK(app::Settings{}.figurines);
+  shell->settings().figurines = true;
+  CHECK(console.run(*shell, "figurines") == "figurines off");
+  CHECK_FALSE(shell->settings().figurines);
+  CHECK(console.run(*shell, "get figurines") == "figurines = false");
+  CHECK(console.run(*shell, "figurines on") == "figurines on");
+  CHECK(shell->settings().figurines);
+  CHECK(console.run(*shell, "figurines bad") == "usage: figurines [on|off]");
+  CHECK(console.run(*shell, "set figurines false") == "figurines is now false");
+  CHECK_FALSE(shell->settings().figurines);
+  CHECK(console.help().find("figurines [on|off]") != std::string::npos);
+}
+
 TEST_CASE("lab setting and command work without a game", "[unit][app][lab]") {
   auto shell = makeShell();
   DebugConsole console;
@@ -583,4 +602,36 @@ TEST_CASE("adjacent off sends arrived copies away, and nothing that was never on
   s.adjacentFormed = 0.0f;
   CHECK(console.run(*shell, "adjacent") == "adjacent off");
   CHECK_FALSE(s.adjacentLeaving);
+}
+
+TEST_CASE("the lod command pins the level-of-detail profile for the run (M28b)",
+          "[unit][app][figurines]") {
+  auto shell = makeShell();
+  DebugConsole console;
+  // Run-only, like `vr`: the renderer picks its thresholds from the device it runs on
+  // (lavapipe keeps M28's, a GPU draws the full model to a far smaller piece); the pin
+  // forces one profile for a capture or a frame-time comparison, `auto` releases it.
+  CHECK(console.lodPin().empty());
+  CHECK(console.run(*shell, "lod gpu") == "lod gpu");
+  CHECK(console.lodPin() == "gpu");
+  CHECK(console.run(*shell, "lod software") == "lod software");
+  CHECK(console.lodPin() == "software");
+  CHECK(console.run(*shell, "lod full") == "lod full");
+  CHECK(console.lodPin() == "full");
+  CHECK(console.run(*shell, "lod auto") == "lod auto");
+  CHECK(console.lodPin().empty());
+  CHECK(console.run(*shell, "lod bad") == "usage: lod [auto|software|gpu|full|status]");
+  CHECK(console.run(*shell, "lod gpu extra") ==
+        "usage: lod [auto|software|gpu|full|status]");
+  CHECK(console.lodPin().empty());
+  // `status` (or a bare `lod`) prints the front end's report: the device and the
+  // thresholds in force; with no renderer there is nothing to report.
+  CHECK(console.run(*shell, "lod") == "no renderer");
+  CHECK(console.run(*shell, "lod status") == "no renderer");
+  console.setLodReport([] { return std::string("lod gpu (device) on NVIDIA"); });
+  CHECK(console.run(*shell, "lod status") == "lod gpu (device) on NVIDIA");
+  // The CLI flag sets the same pin before the first frame.
+  console.setLodPin("full");
+  CHECK(console.lodPin() == "full");
+  CHECK(console.help().find("lod [auto|software|gpu|full|status]") != std::string::npos);
 }

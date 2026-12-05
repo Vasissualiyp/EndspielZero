@@ -59,9 +59,9 @@ endif()
 # both differ from no hover at all - in the plain view, flat, the lab and neural VR alike.
 function(hover_case tag)
   shot(${tag}-none ${ARGN} --adjacent)
-  shot(${tag}-centre ${ARGN} --adjacent --script "hover b2")
-  shot(${tag}-copy ${ARGN} --adjacent --script "hover b2 copy 1 0")
-  shot(${tag}-copy-b ${ARGN} --adjacent --script "hover b2 copy 1 0")
+  shot(${tag}-centre ${ARGN} --adjacent --script "hover b5")
+  shot(${tag}-copy ${ARGN} --adjacent --script "hover b5 copy 1 0")
+  shot(${tag}-copy-b ${ARGN} --adjacent --script "hover b5 copy 1 0")
   if(NOT hash_${tag}-copy STREQUAL hash_${tag}-centre)
     message(FATAL_ERROR "a copy hover is not mirrored like the board's own (${tag})")
   endif()
@@ -100,9 +100,12 @@ endforeach()
 # At amount 0 nothing is drawn to walk through, so the move is the plain portal one again -
 # byte for byte (the copy-mark sheet is out/m26.3/; the cell itself is pinned by the
 # instance tests).
-set(seam_move "click b1\nclick c13")
-shot(m3-select --cinema --adjacent --script "click b1")
-shot(m3-select-b --cinema --adjacent --script "click b1")
+# The symmetric torus start (M26.7c) leaves a knight no seam to cross on move one, so two
+# knights come out first (b4c2, b11c9) and the white one then jumps c2 -> d14 over the rank seam.
+set(opening "click b4\nclick c2\nclick b11\nclick c9\n")
+set(seam_move "${opening}click c2\nclick d14")
+shot(m3-select --cinema --adjacent --script "${opening}click c2")
+shot(m3-select-b --cinema --adjacent --script "${opening}click c2")
 if(NOT hash_m3-select STREQUAL hash_m3-select-b)
   message(FATAL_ERROR "a selection with targets on the copies is not reproducible")
 endif()

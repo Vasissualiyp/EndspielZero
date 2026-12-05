@@ -149,8 +149,8 @@ Instance LabScene::instanceOf(const io::LabPart& p,
     const view::Vec3 axis{q[0], q[1], q[2]}, local{0, 1, 0};
     const auto t = view::cross(axis, local) * 2;
     const auto out = local + t * q[3] + view::cross(axis, t);
-    const auto offset = out * (slabSlides[static_cast<std::size_t>(p.name[14] - '0')] *
-                               kCellsPerMetre);
+    const auto offset =
+        out * (slabSlides[static_cast<std::size_t>(p.name[14] - '0')] * kCellsPerMetre);
     i.center[0] += offset.x;
     i.center[1] += offset.y;
     i.center[2] += offset.z;
@@ -163,6 +163,7 @@ Instance LabScene::instanceOf(const io::LabPart& p,
       view::Material::Sky};
   i.material =
       shaderMaterial(materials[static_cast<std::size_t>(p.material)], Cut::Plank, 0);
+  if (p.material == io::LabMaterial::Glass) i.material = kLabGlassMaterial;
   // The ambient-occlusion term rides panelSignal[1] (M24.8). Only matte, metal and glass
   // read it in board.frag, and the board's own non-LED instances leave it at zero.
   i.panelSignal[1] = p.ao;

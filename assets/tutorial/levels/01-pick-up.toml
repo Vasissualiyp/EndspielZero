@@ -1,0 +1,15 @@
+# M30 lesson 1: pick up a piece; the lit cells are exactly where it can go.
+schema = 1
+id = "pick-up"
+title = "Pick up, put down"
+idea = "A piece is picked up by clicking it; the lit cells are exactly where it can go."
+variant = "standard"
+start = "4k3/8/8/8/3n4/8/8/3RK3 w - - 0 1"
+solved = "Lit squares show every legal move, on every board in this game."
+target_seconds = 30
+
+[[step]]
+text = "Click your rook to pick it up, then click the knight to take it."
+goal = "capture"
+cell = "d4"
+hint = "The lit squares are the moves your rook can make."

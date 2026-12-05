@@ -28,7 +28,8 @@ ScreenMove classifyMove(Screen from, Screen to) noexcept {
   if (isMenuLike(from) && to == Screen::Game) return ScreenMove::MenuToGame;
   if (from == Screen::Game && to == Screen::Paused) return ScreenMove::GameToPause;
   if (from == Screen::Paused && to == Screen::Game) return ScreenMove::PauseToGame;
-  if ((from == Screen::Game || from == Screen::Paused) && to == Screen::MainMenu)
+  if ((from == Screen::Game || from == Screen::Paused) &&
+      (to == Screen::MainMenu || to == Screen::Welcome))
     return ScreenMove::GameToMenu;
   return ScreenMove::Cut;
 }

@@ -29,6 +29,12 @@
 
 namespace cb::render {
 
+/// M28b: the piece level-of-detail profile a device gets. A discrete, integrated or
+/// virtual GPU draws the full model down to a small piece (`LodProfile::Gpu`); a CPU
+/// implementation such as lavapipe, or a type the driver does not name, keeps M28's
+/// software thresholds, the choice that cannot cost a frame.
+[[nodiscard]] LodProfile lodProfileFor(VkPhysicalDeviceType type) noexcept;
+
 /// The colour parity of a square: the sum of its coordinates on `drawnAxes` (even =
 /// dark). With `swapLayers`, every axis beyond the first two that is not already one of
 /// the drawn axes also counts, so the second, fourth ... layer of a 3-D board is the
@@ -48,6 +54,23 @@ namespace cb::render {
 }
 
 /// One instanced box or piece.
+/// The `Instance::material` of a lab part of glass (M27 item 2): glass (3) with the 0.5
+/// sub-flag, which `board.frag` turns into alpha and `BoardRenderer::draw` into the
+/// blended glass pass. Plain 3 is the board's own opaque glass, which is untouched.
+inline constexpr float kLabGlassMaterial = 3.5f;
+
+/// Where the panes drawn before a blended layer end (M27 review fix 4). `farToNear` holds
+/// the panes' squared eye distances, farthest first, and `first` is the next pane not yet
+/// drawn; a layer whose nearest instance is `limitSquared` away is drawn over every pane
+/// farther than that, so those panes (one past the last) go first, and a nearer pane
+/// waits for the layer.
+[[nodiscard]] inline std::size_t glassRunEnd(std::span<const float> farToNear,
+                                             std::size_t first,
+                                             float limitSquared) noexcept {
+  while (first < farToNear.size() && farToNear[first] > limitSquared) ++first;
+  return first;
+}
+
 struct Instance {
   float center[3]{};
   float scale[3]{};
@@ -106,6 +129,8 @@ inline constexpr float kBezelMargin = 0.28f;  ///< kPlinthOutset - the cell's ha
 inline constexpr float kVrLightOpacity = 0.85f;
 
 inline constexpr float kSeamHoverGain = 1.8f;  ///< hovered axis: colour multiplier
+/// The hovered axis's flat rails are this many times wider (M27 item 4).
+inline constexpr float kSeamHoverWidth = 2.2f;
 inline constexpr float kSeamHoverDim = 0.55f;  ///< other glued axes
 
 /// What the board shows. Driven by the player's settings; the renderer holds no
@@ -130,6 +155,10 @@ struct BoardOptions {
   /// ViewConfig::screenAxes) whose seams are brightened while the others dim; -1 for
   /// none. Colour only: no instance is added, removed or moved.
   int seamHighlightAxis{-1};
+  /// How a lab part of glass material is drawn (M27 item 2): 1 see-through (alpha blended
+  /// after the opaque lab, sorted back to front, tinted, with a fresnel rim), 0 opaque as
+  /// before M27, 2 not drawn (a debug state for A/B captures). The board never reads it.
+  int labGlass{1};
   /// Nothing closer to the camera than this many cells is drawn (`Settings::nearClip`).
   float nearClip{0.1f};
   /// 1 keeps the height a piece's value implies; 0 makes every piece the same height.
@@ -325,6 +354,19 @@ struct InstanceSet {
     std::uint8_t order{0};
   };
   std::vector<AdjacentMeta> adjacentCells;
+  /// M27 item 8: every drawn copy cell owns an effect record of its own, after the
+  /// board's (record `cellCount + 1 + slot * cellCount + source`, the copy's `slot` being
+  /// its index among the non-centre copies), so the check wave can reach it later than
+  /// the board's own cell. `applyBoardFx` fills each from its source cell and then
+  /// rewrites the ripple from the tiled-plane distance. `x`/`y` are the cell's settled
+  /// place in the tiled plane.
+  struct AdjacentFx {
+    std::uint32_t record{0};
+    CellId source{kInvalidCell};
+    float x{0};
+    float y{0};
+  };
+  std::vector<AdjacentFx> adjacentFx;
 
   [[nodiscard]] std::size_t size() const noexcept {
     return instances.size() + (standbyLed ? 1 : 0);
@@ -449,6 +491,21 @@ class BoardRenderer {
   /// `buildInstances`; pieces whose bodies are not synced are drawn from their
   /// archetype, so skipping it is safe, just plain.
   Result<void> syncBodies(const VariantSpec& v);
+  /// The shipped figurines (M28): the archetypes are rebuilt from them at once, and every
+  /// later `syncBodies` keeps them. `setFigurinesEnabled(false)` returns to the primitive
+  /// bodies (the A/B); both are cheap no-ops when nothing changes.
+  Result<void> setFigurines(Figurines figurines);
+  Result<void> setFigurinesEnabled(bool enabled);
+  [[nodiscard]] bool figurinesEnabled() const noexcept { return useFigurines_; }
+  /// M28b: the level-of-detail thresholds in force. By default the device's
+  /// (`lodProfileFor(ctx.deviceType())`: lavapipe keeps M28's, a GPU draws the full model
+  /// down to a far smaller piece); a pin (console `lod`, CLI `--lod`) overrides it for
+  /// the run and `nullopt` releases it. Takes effect at the next `record`.
+  void setLodProfile(std::optional<LodProfile> pin) noexcept { lodPin_ = pin; }
+  [[nodiscard]] std::optional<LodProfile> lodPin() const noexcept { return lodPin_; }
+  [[nodiscard]] LodProfile lodProfile() const noexcept {
+    return lodPin_.value_or(deviceLod_);
+  }
   std::vector<std::uint32_t> addLabMeshes(const std::vector<io::ObjMesh>& meshes);
   /// Royal cell to mark as under attack, or kInvalidCell.
   void setCheckCell(CellId c) noexcept { checkCell_ = c; }
@@ -538,6 +595,12 @@ class BoardRenderer {
   /// and the signature of the bodies that built them.
   std::vector<int> customSlot_;
   std::uint64_t bodiesSig_{0};
+  /// The loaded figurines and whether the archetypes are drawn from them (M28).
+  Figurines figurines_;
+  bool useFigurines_{true};
+  /// Rebuild the mesh library from the archetypes (figurines or primitives), the given
+  /// custom bodies and the lab meshes, and upload it.
+  Result<void> rebuildMeshes(const std::vector<CustomBody>& custom);
   CellId lastFrom_{kInvalidCell};
   CellId lastTo_{kInvalidCell};
   CellId checkCell_{kInvalidCell};
@@ -615,6 +678,15 @@ class BoardRenderer {
   std::array<VkBuffer, kFramesInFlight> instanceBuffer_{};
   std::array<VkDeviceMemory, kFramesInFlight> instanceMem_{};
   std::array<std::size_t, kFramesInFlight> instanceCapacity_{};
+  /// M28: each opaque and tiled-copy instance's level of detail for the frame being
+  /// recorded, one byte each, kept between frames for its capacity.
+  std::vector<std::uint8_t> lodKeys_;
+  /// M28b: the device's level-of-detail profile, decided at `create`, and the run's pin.
+  /// The default is a value `lodProfileFor` never returns, so a renderer that lost its
+  /// device's answer (review round 1: the move operator dropped it) is caught by the
+  /// device test on lavapipe too, where the right answer happens to be `Software`.
+  LodProfile deviceLod_{LodProfile::Full};
+  std::optional<LodProfile> lodPin_;
 
   /// And so is the geometry view's board mesh, for the same reason: it is rebuilt every
   /// frame, because the shape can be slid or turned every frame.

@@ -28,6 +28,13 @@
 
 namespace cb::app {
 
+/// A lesson's third hint (M30 section 2.2): the piece the tutor picks up and the only
+/// cells it lights.
+struct TutorFocus {
+  CellId from{kInvalidCell};
+  std::vector<CellId> targets;
+};
+
 enum class ActionKind : std::uint8_t {
   None,
   ClickCell,  ///< the user clicked a cell (already resolved from a pixel)
@@ -269,7 +276,18 @@ class Session {
   /// (M12.8). One gate for picking, so a watched board and a shot-followed board cannot
   /// disagree about whether a click counts.
   [[nodiscard]] bool boardLocked() const noexcept {
-    return shotInFlight() || watching_ || engineToMove() || reviewPly_.has_value();
+    return shotInFlight() || watching_ || engineToMove() || reviewPly_.has_value() ||
+           tutorLock_;
+  }
+  /// The tutor holds the board (a wrong move waiting for UNDO, a solved lesson): clicks
+  /// do nothing, and neither does picking.
+  void setTutorLock(bool locked) noexcept { tutorLock_ = locked; }
+  /// While set, the focused piece is selected, only `targets` are lit (on the board and
+  /// on the copies) and a click on an unlit cell deselects instead of moving. `nullopt`
+  /// restores ordinary play.
+  void setTutorFocus(std::optional<TutorFocus> focus);
+  [[nodiscard]] const std::optional<TutorFocus>& tutorFocus() const noexcept {
+    return tutorFocus_;
   }
 
   // ---- review (M23.11 section 3b) -------------------------------------------------
@@ -334,6 +352,11 @@ class Session {
   /// Centred HUD clearance as fractions of the full viewport. Reports a change so the
   /// front end can reframe the actual shape, without changing the render/pick viewport.
   bool setFramingArea(float widthFraction, float heightFraction);
+  /// The fractions `setFramingArea` last took: the part of the window a board is framed
+  /// on.
+  [[nodiscard]] std::array<float, 2> framingArea() const noexcept {
+    return {stageWidth_, stageHeight_};
+  }
 
   /// Frame the camera on a box of world space, keeping the angle the player is looking
   /// from. The geometry view needs this: the shape is a different size from the flat
@@ -357,6 +380,9 @@ class Session {
   /// the scene in three dimensions - and for a player who simply prefers a diagram.
   void setFlatView(bool flat);
   [[nodiscard]] bool flatView() const noexcept { return flat_; }
+  /// The 2D/3D choice the game started with, so INITIAL (`axes initial`) can return to it
+  /// along with the axes and the camera (M27 item 1). The shell records it at game start.
+  void markInitialFlatView(bool flat) noexcept { initialFlat_ = flat; }
 
   /// Two players, one keyboard. When on, the front end routes key presses through
   /// feedHotSeat so each half enters its own moves.
@@ -412,8 +438,8 @@ class Session {
   bool cancelSelection();
   void setHintOptions(const HintOptions& o);
   /// The pointer is over `cell` (kInvalidCell: off the board). Cheap when unchanged.
-  /// `copyU`/`copyV` name the tiled view's copy it is over (0, 0: the board itself); `cell`
-  /// is always the central board's cell (M22.5).
+  /// `copyU`/`copyV` name the tiled view's copy it is over (0, 0: the board itself);
+  /// `cell` is always the central board's cell (M22.5).
   void setHover(CellId cell, bool ctrl, std::int8_t copyU = 0, std::int8_t copyV = 0);
   [[nodiscard]] CellId hoverCell() const noexcept { return hoverCell_; }
   [[nodiscard]] std::int8_t hoverCopyU() const noexcept { return hoverCopyU_; }
@@ -446,6 +472,17 @@ class Session {
   /// Replace the current position from FEN-N, discarding history. Used for setting up a
   /// study or a test position, and by the front end's position entry.
   Result<void> loadFen(std::string_view fen);
+
+  /// Like `loadFen`, but the position becomes the game's *start* (M31.1): Reset returns
+  /// to it, review works and a saved game replays from it. A lesson begins this way.
+  Result<void> startFrom(std::string_view fen);
+  /// The variant's own opening array again (a lesson that plays a whole game).
+  void restartFromVariantStart();
+
+  /// `Undo` does nothing at or below this ply (a lesson's prelude is not the player's to
+  /// take back). 0 by default; a new position clears it.
+  void setUndoFloor(std::size_t ply) noexcept { undoFloor_ = ply; }
+  [[nodiscard]] std::size_t undoFloor() const noexcept { return undoFloor_; }
 
   /// Write this game (variant, start position, move history) to a game file (M12.7).
   Result<void> saveGame(const std::filesystem::path& path) const;
@@ -528,6 +565,10 @@ class Session {
   std::uint64_t presentationEpoch_{0};
   std::uint64_t id_{0};
   std::uint64_t bootSerial_{1};
+  std::size_t undoFloor_{0};
+  bool tutorLock_{false};
+  std::optional<TutorFocus> tutorFocus_;
+  void positionReplaced(const char* message);
   std::uint64_t captureSerial_{0};
   std::optional<std::size_t> capturePly_;
   mutable std::vector<float> bootOrder_;
@@ -554,6 +595,7 @@ class Session {
   /// `chosenCfg_` as the session started (`ViewConfig::forBoard`); "axes initial" returns
   /// to it exactly.
   view::ViewConfig initialCfg_;
+  bool initialFlat_{false};
   view::ViewConfig viewCfg_;
   view::OrbitCamera camera_;
   std::vector<view::Placement> placements_;
@@ -580,6 +622,7 @@ class Session {
   view::CopyHighlight tiledLanding_{};
   /// Rebuild `copyHighlights_` from the selection and the legal moves.
   void refreshCopyHighlights();
+  [[nodiscard]] bool tutorAllows(CellId from, CellId to) const;
   /// Start drawing `path`, through the tiled plane when the copies are on and arrived
   /// (M26.3). `playChecked` and the review's step forward both use this one entry point.
   void beginAnimation(const view::MovePath& path);

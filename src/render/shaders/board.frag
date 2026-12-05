@@ -268,6 +268,7 @@ HologramShade copyHologramLight(vec3 colour, vec3 n, float height, float jitter,
 
 void main() {
     int matId = int(fragMaterial);
+    float glassAlpha = -1.0;  // >= 0 only for a lab part of see-through glass (M27 item 2)
     uint fxIndex = uint(fragFx.x);
     if (fxIndex >= uint(fxBuf.g1.w)) fxIndex = 0u;  // g1.w = records written
     const CellFx fx = fxBuf.cells[fxIndex];
@@ -349,6 +350,9 @@ void main() {
         float edge = max(abs(fragLocal.x), abs(fragLocal.y));
         float grid = smoothstep(0.445, 0.46, edge);
         rgb += push.material.rgb * grid * 0.08;
+        // A lab part of glass (the sub-flag): mostly clear, a faint tint, and the rim and
+        // the bevel catch the light - what is behind it stays visible through it.
+        if (matVar > 0.25) glassAlpha = clamp(0.16 + 0.5 * fresnel + 0.2 * grid, 0.0, 0.85);
     }
 
     if (matId == 4) {
@@ -635,7 +639,9 @@ void main() {
             rgb.b *= 1.0 + 0.035 * (1.0 - holo.lines);
             // The same check colour event as the source cell, without the LED hardware's
             // emitter-grid animation.
-            if (fx.b.z > 0.0) rgb = mix(rgb, fxBuf.g1.rgb, fx.b.z);
+            // The light the copy emits is already scaled by its own strength (the alpha), so
+            // the check colour it leans toward is too: the wave fades with the projector.
+            if (fx.b.z > 0.0) rgb = mix(rgb, fxBuf.g1.rgb * fragColor.a, fx.b.z);
         } else {
             rgb *= fx.c.z;
         }
@@ -719,5 +725,5 @@ void main() {
         rgb += push.material.rgb * clamp(fragPanelSignal.w, 0.0, 1.0) * serpentine *
                fx.a.x * fx.a.y;
     }
-    outColor = vec4(rgb, fragColor.a);
+    outColor = vec4(rgb, glassAlpha >= 0.0 ? glassAlpha * fragColor.a : fragColor.a);
 }

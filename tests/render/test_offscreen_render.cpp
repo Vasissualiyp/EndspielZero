@@ -161,6 +161,76 @@ ImVec2 standardDockButtonCentre(std::size_t index) {
 
 }  // namespace
 
+TEST_CASE("a readback staging buffer prefers host-cached memory (M28b)", "[render]") {
+  // Review round 1 of M28b: the capture's readback read 3.7 MB out of the first
+  // host-visible type, which on NVIDIA is write-combined and uncached, at 14-20 ms a
+  // frame - a swing that was taken for a piece-set cost. The chooser takes the first type
+  // that has the required bits and the preferred ones, else the first with the required.
+  // The layout below is the RTX 3090's: two device-local types, an uncached host type
+  // (3) before the cached one (4), and the 246 MB host-visible device-local window (5).
+  VkPhysicalDeviceMemoryProperties mem{};
+  mem.memoryTypeCount = 6;
+  mem.memoryTypes[0].propertyFlags = 0;
+  mem.memoryTypes[1].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+  mem.memoryTypes[2].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+  mem.memoryTypes[3].propertyFlags =
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+  mem.memoryTypes[4].propertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                                     VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+  mem.memoryTypes[5].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+                                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+  const VkMemoryPropertyFlags host =
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+  const std::uint32_t all = 0x3Fu;
+  // The readback's request: host-visible and coherent, cached if it can be.
+  CHECK(render::chooseMemoryType(mem, all, host, VK_MEMORY_PROPERTY_HOST_CACHED_BIT) ==
+        4u);
+  // With no preference the first fit stands, as every other allocation had it.
+  CHECK(render::chooseMemoryType(mem, all, host) == 3u);
+  // A buffer the device will not put in type 4 still gets a host type.
+  CHECK(render::chooseMemoryType(mem, all & ~(1u << 4), host,
+                                 VK_MEMORY_PROPERTY_HOST_CACHED_BIT) == 3u);
+  // The preference never overrides a requirement: a device-local host-visible buffer is
+  // type 5 whether or not a cached type exists.
+  CHECK(render::chooseMemoryType(mem, all, host | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                 VK_MEMORY_PROPERTY_HOST_CACHED_BIT) == 5u);
+  // Nothing fits: no answer, not a wrong one.
+  CHECK_FALSE(render::chooseMemoryType(mem, all, VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT)
+                  .has_value());
+  CHECK_FALSE(render::chooseMemoryType(mem, 0u, host).has_value());
+  // A device with one host type (lavapipe's shape) keeps it under either call.
+  VkPhysicalDeviceMemoryProperties one{};
+  one.memoryTypeCount = 1;
+  one.memoryTypes[0].propertyFlags = host | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+  CHECK(render::chooseMemoryType(one, 1u, host, VK_MEMORY_PROPERTY_HOST_CACHED_BIT) ==
+        0u);
+  CHECK(render::chooseMemoryType(one, 1u, host) == 0u);
+}
+
+TEST_CASE("the device's readback memory is host-cached when it offers such a type",
+          "[render][gpu]") {
+  auto ctx = render::VulkanContext::create();
+  REQUIRE(ctx.has_value());
+  VkPhysicalDeviceMemoryProperties mem{};
+  vkGetPhysicalDeviceMemoryProperties(ctx->physicalDevice(), &mem);
+  const VkMemoryPropertyFlags host =
+      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+  bool anyCached = false;
+  for (std::uint32_t i = 0; i < mem.memoryTypeCount; ++i) {
+    const auto f = mem.memoryTypes[i].propertyFlags;
+    anyCached = anyCached || ((f & (host | VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) ==
+                              (host | VK_MEMORY_PROPERTY_HOST_CACHED_BIT));
+  }
+  const std::uint32_t all = (1u << mem.memoryTypeCount) - 1u;
+  const auto chosen = ctx->findMemoryType(all, host, VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+  REQUIRE(chosen.has_value());
+  const auto flags = mem.memoryTypes[*chosen].propertyFlags;
+  CHECK((flags & host) == host);
+  CHECK(((flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != 0) == anyCached);
+}
+
 TEST_CASE("a Vulkan device is available and validation is on", "[render][gpu]") {
   if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
   REQUIRE_FALSE(gpu().ctx.deviceName().empty());
@@ -686,7 +756,7 @@ TEST_CASE("adjacent copy pixels have real falloff, scanlines, rims and drift (M2
       diagonalFar += light;
       ++diagonalCount;
     }
-    if (side && co.c[cfg.screenAxes[1]] == 4) {
+    if (side && co.c[cfg.screenAxes[1]] == 6) {
       const int file = co.c[cfg.screenAxes[0]];
       if (file % 2 == 1) row[file] = light;
     }
@@ -904,10 +974,10 @@ TEST_CASE("every cue of the main board shows its colour on all eight copies (M26
     REQUIRE(pixels.has_value());
     return Image{1200, 800, std::move(*pixels)};
   };
-  // Empty cells only (ranks 3-6 and 10-13 of Monteiro's array): the pixel is the square.
-  const CellId selected = v.dims.toCell(Coord::of({1, 3}));
-  const CellId legal = v.dims.toCell(Coord::of({4, 3}));
-  const CellId peek = v.dims.toCell(Coord::of({6, 11}));
+  // Empty cells only (ranks 6-9 of the symmetric array): the pixel is the square.
+  const CellId selected = v.dims.toCell(Coord::of({1, 7}));
+  const CellId legal = v.dims.toCell(Coord::of({4, 7}));
+  const CellId peek = v.dims.toCell(Coord::of({6, 5}));
   view::PositionView plain = view::PositionView::capture(position);
   view::PositionView cued = plain;
   cued.setSelected(selected);
@@ -1099,9 +1169,9 @@ TEST_CASE("the checked king and a last move read on the copies' pixels (M26.7b)"
     REQUIRE(pixels.has_value());
     return Image{1200, 800, std::move(*pixels)};
   };
-  const CellId king = v.dims.toCell(Coord::of({4, 0}));
-  const CellId empty = v.dims.toCell(Coord::of({2, 3}));
-  const CellId empty2 = v.dims.toCell(Coord::of({2, 4}));
+  const CellId king = v.dims.toCell(Coord::of({4, 3}));
+  const CellId empty = v.dims.toCell(Coord::of({2, 7}));
+  const CellId empty2 = v.dims.toCell(Coord::of({2, 6}));
   const Image plain = shot(kInvalidCell, kInvalidCell, kInvalidCell);
   const Image checked = shot(king, kInvalidCell, kInvalidCell);
   const Image moved = shot(kInvalidCell, empty, empty2);
@@ -2118,7 +2188,7 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
   }
 
   SECTION("a selected piece is mirrored with its cue floor on every copy (M26.7b)") {
-    const CellId selected = t.v.dims.toCell(Coord::of({4, 1}));
+    const CellId selected = t.v.dims.toCell(Coord::of({4, 4}));
     view::PositionView lit = snap;
     lit.setSelected(selected);
     renderer.setOptions(on);
@@ -2146,7 +2216,7 @@ TEST_CASE("the tiled view draws a board's neighbours, and nothing with the switc
   }
 
   SECTION("hover is mirrored on the centre and every copy (M26.7b)") {
-    const CellId hovered = t.v.dims.toCell(Coord::of({3, 3}));
+    const CellId hovered = t.v.dims.toCell(Coord::of({3, 7}));
     renderer.setOptions(on);
     const InstanceSet plain = renderer.buildInstances(snap, t.cfg, &t.seams);
     const view::BoardEdge edge = view::boardEdge(view::layout(t.v.dims, t.cfg));
@@ -3816,7 +3886,7 @@ TEST_CASE("HUD panel bands leave a framed board clear at every supported size",
       for (const char* m : {"e2e4", "d7d5", "e4d5", "d8d5"})
         REQUIRE(session.playMoveText(m).has_value());
     else if (std::string(variant) == "torus")
-      REQUIRE(session.playMoveText("b1a13").has_value());
+      REQUIRE(session.playMoveText("b4a2").has_value());
     else {
       const auto move = session.game().legalMoves().front();
       REQUIRE(session
@@ -4236,7 +4306,7 @@ TEST_CASE(
     // The implant look draws no HUD panel; the dock gets a soft dim in the implant's
     // soot behind its icons (the tiled view used to swallow them), the manifold does not.
     REQUIRE(shell->startGame("torus").has_value());
-    REQUIRE(shell->session()->playMoveText("e2e4").has_value());
+    REQUIRE(shell->session()->playMoveText("e5e7").has_value());
     shell->settings().showAdjacent = true;
     const auto sootVertices = [](const view::Theme& theme) {
       const auto* dock = ImGui::FindWindowByName("##controls");

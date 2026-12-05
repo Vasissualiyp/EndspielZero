@@ -23,6 +23,7 @@ walk the command history. `help` (or `?`) prints the command list from
 | `load <variant>` | Start a variant from `variants/` |
 | `goto <screen>` | Switch to `menu`, `game`, `paused`, `settings`, `editor`, `newgame` or `welcome` |
 | `transition <from> <to>` | Preview a screen move (M23.11 section 6) as if arriving from `<from>`: `menu`, `newgame`, `watch`, `welcome`, `settings`, `quit`, `info`, `pieces`, `game` or `paused`. `menu`/`newgame`/`watch` to `game` traces the menu off, `game` to `paused` traces the pause panel on, `paused` to `game` traces it off, `game`/`paused` to `menu` powers the board down for 0.8 s then traces the menu on. With the lab on, menu-to-menu changes fly between their camera stations over 0.6–1.1 s, collapse/grow the projector subject, and transfer object salience. Any key or click skips it; at calm intensity it is one 0.3 s cross-fade |
+| `tutorial [start <n\|id>\|hint\|solve\|wrong\|skip\|next\|progress reset\|off]` | The tutorial's lessons (M30/M31.2). Bare: lesson, step, phase (`playing`, `wrong`, `solved`, `complete`), hint rung and failures. `start` begins lesson `n` (1-based) or `id` on the game screen; `hint` raises the rung at once; `solve` plays the first goal move by clicks, `wrong` the first non-goal legal move (the board locks until UNDO, or 4 s); `skip` records the lesson skipped and goes on; `next` goes to the next lesson (another variant stows to its card on the Welcome screen); `progress reset` forgets done/skipped/last; `off` ends the run, restores the view settings the lessons changed and opens the hub |
 | `get [<setting>]` | Print all settings, or one |
 | `set <setting> <value>` | Change one setting. The value goes through the settings-file parser, so it accepts the same syntax as the file |
 | `post [on\|off]` | Turn post-processing (HDR scene, emissive bloom, tone map, grain/dither; ADR-0025) on or off; no argument toggles it. Default on; works without a loaded game. Also `get`/`set postProcess` or `post_process`, and `bloomScale` or `bloom_scale` (finite, clamped to 0..4, multiplies the theme's bloom; 0 skips the bloom passes) |
@@ -31,6 +32,7 @@ walk the command history. `help` (or `?`) prints the command list from
 | `salience <focus>\|off` | Pin one lab object focus at full glow: `projector`, `magazine`, `bench`, `door`, or an authored focus name; `off` restores screen-driven easing |
 | `lights` | List the loaded lab lights with kind, position in metres, radius, authored intensity and group; prints `lab is off` when disabled; needs no game |
 | `get`/`set roomLight` | Practical room-light gain (`room_light`, persisted, finite 0..2, default 1); machine lights keep their authored intensity |
+| `glass [on\|off]` | The lab's glass parts (projector lenses, 5D cables) draw see-through (default, M27 item 2) or opaque as before. Also `get`/`set lab_glass` (persisted). CLI `--glass 0\|1\|hide` overrides it for one run; `hide` draws no glass, for an A/B capture |
 | `projector [on\|off]` | Toggle the bench hologram; works without a game. Also `get`/`set projector` (persisted, default on) |
 | `get`/`set control_icons` | The in-game controls (the dock, the result panel, the pause commands) as icons (M29; persisted, default on). `set control_icons false` brings the words back; a control whose icon the set lacks shows its word either way. The icon set is `assets/icons/controls.toml`, written by `tools/gen_icons.py` |
 | `implant [on\|off]` | Toggle neural formation, dissolve, persistence and saccadic dimming on every lab screen, including the HUD, pause and Editor. Also `get`/`set implantFx` (`implant_fx`, persisted, default on). Violet-white text stays when effects are off |
@@ -52,6 +54,7 @@ walk the command history. `help` (or `?`) prints the command list from
 | `skin on\|off` | The flexible skin of a lab game on a shape (M25.4; default on): smooth stretching squares joined by material seams, held at one point by the yoke. The slab backing fades out as the shape forms; flat remains the slab. Seam latches and the Klein pass-through light band remain. `--skin 0\|1` sets it for a capture (default 1); `off` is the plain bent board |
 | `stretch` | The current skinned shape's stretch range against the flat board (`u` along the files, `v` along the ranks; 1 = flat), how many cells are drawn as light, and the flexible-skin blend (0 = slab, 1 = skin) |
 | `latch <axis>` | Flash the seam latch on axis 0 (files) or 1 (ranks): the rail boosted ×2.5, ×1.6, ×1.2 in hard steps over 0.25 s (none at calm intensity). The live morph fires it when an axis closes; `--latch-t <s>` pins its age for a capture, on `--latch-axis 0\|1` (default 1) |
+| `lod [auto\|software\|gpu\|full\|status]` | M28b, run-only: pin the piece level-of-detail profile. `software` is lavapipe's thresholds (150 / 60 / 28 px), `gpu` a GPU's (24 / 12 / 6 px), `full` every piece as authored; `auto` lets the device type decide; `status` or bare `lod` reports the device, the profile and its thresholds. `--lod` seeds it for a capture |
 | `dev [on\|off]` | Show or hide developer presentation (fps and unfinished main-menu entries); no argument toggles it. Default off. Also reachable through `get`/`set devOverlay` or `dev_overlay` |
 | `boot` | Replay the board's power-on sequence (M23.10 section 3) from now; needs a loaded game. The front end stamps it on its next game-screen frame. The first click or key completes it |
 | `ripple [<cell>]` | Play the check ripple (M23.10 section 4) from `<cell>` (default: the royal of the side to move) without touching the game. It wraps through glued seams. Calm intensity and non-LED themes have none |
@@ -159,6 +162,19 @@ groups:
       reaches the saved preference. Room parts, anchors and stations live in
       `assets/lab/lab.toml`. OBJ parts use metres, Z up and an authored origin;
       their size is a multiplier, while procedural parts use full extents.
+  - `figurines [on|off]` (M28) switches between the generated piece bodies of
+    `assets/pieces/*.toml` (the default; `tools/figurines.py` writes them) and the old
+    primitive archetypes; `get`/`set figurines` reaches the saved preference and
+    `--figurines 0|1` pins it for a capture. `--board-eye x,y,z --board-aim x,y,z`
+    place a capture's camera in board cells (z up, a1 at the origin, one cell per unit)
+    for piece close-ups; `tools/figurine_sheet.py` builds the contact sheets with them.
+  - `lod [auto|software|gpu|full|status]` (M28b, run-only) pins the piece level-of-detail
+    profile: `software` is lavapipe's thresholds (level 0 from 150 px, 1 from 60, 2 from
+    28), `gpu` a GPU's (24 / 12 / 6 px: the full model down to a small piece), `full`
+    every piece as authored; `auto` lets the renderer's device type decide
+    (`render::lodProfileFor`), `status` (or bare `lod`) reports the device, the profile and
+    its thresholds. `--lod <profile>` seeds the pin for a capture, and `--bench-frame`
+    prints the device and profile it measured.
   - `--seam-hover <axis>` pins the seam-legend highlight by axis name for this run (e.g.
     `klein --seam-hover file`). An unknown or unglued axis exits with an error.
   - `--dev` forces developer presentation on for this run without saving it.

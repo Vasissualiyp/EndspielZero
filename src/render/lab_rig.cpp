@@ -17,10 +17,11 @@ namespace cb::render {
 namespace {
 constexpr float kBodyBelowFace = 0.13f;  ///< cell centre to the slab body's centre
 constexpr float kBodyHalf = 0.185f;      ///< half the slab's thickness, back to cell top
-constexpr float kTubeCells = 0.6f * kCellsPerMetre;    ///< one column tube's length
+constexpr float kTubeCells = 0.6f * kCellsPerMetre;  ///< one column tube's length
 constexpr float kGlowLiftCells = 0.12f * kCellsPerMetre;
 constexpr float kGlowRadiusMetres = 2.5f;
-constexpr float kTiltDepthMetres = 0.40f;  ///< the slab depth whose tilt takes the basic window
+constexpr float kTiltDepthMetres =
+    0.40f;  ///< the slab depth whose tilt takes the basic window
 constexpr std::array<float, 4> kIdentity{0, 0, 0, 1};
 constexpr float kTBarSection = 1.3f;  ///< a rack's T-bar, x the yoke's 0.03 m section
 
@@ -74,7 +75,8 @@ view::Vec3 partCentre(const LabScene& lab, const view::RigXform& x,
 
 int baySlot(std::size_t slab) noexcept {
   // Slab 0 takes the second bay, not the first: the first bay's slab has the rack's side
-  // wall four centimetres from its underside, where the robot's gripper has to reach (M26.8).
+  // wall four centimetres from its underside, where the robot's gripper has to reach
+  // (M26.8).
   return static_cast<int>((slab + 1) % 8);
 }
 
@@ -85,20 +87,22 @@ std::size_t primarySlab(const RigLayout& layout, std::size_t group) noexcept {
 std::vector<int> bracketSlots(const RigLayout& layout) {
   std::vector<int> slot(layout.slabs.size(), -1);
   if (layout.groups.empty() || layout.slabs.empty()) return slot;
-  // Every slab has its clip, the jaws' too: a relayout hands the jaws from slab to slab and
-  // each clip stays where it is.
+  // Every slab has its clip, the jaws' too: a relayout hands the jaws from slab to slab
+  // and each clip stays where it is.
   std::vector<std::size_t> order(layout.slabs.size());
   for (std::size_t s = 0; s < order.size(); ++s) order[s] = s;
   std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
     return layout.paths[a].hangCentre.z > layout.paths[b].hangCentre.z;
   });
   const int n = static_cast<int>(order.size());
-  for (int r = 0; r < n; ++r)  // tallest outermost, alternating sides, the lowest in the middle
+  for (int r = 0; r < n;
+       ++r)  // tallest outermost, alternating sides, the lowest in the middle
     slot[order[static_cast<std::size_t>(r)]] = r % 2 == 0 ? r / 2 : n - 1 - (r - 1) / 2;
   return slot;
 }
 
-RigLayout::Head headOf(const RigLayout& layout, const std::vector<view::SlabPose>& poses) {
+RigLayout::Head headOf(const RigLayout& layout,
+                       const std::vector<view::SlabPose>& poses) {
   if (layout.head) return *layout.head;
   const auto primary = primarySlab(layout, 0);
   return {static_cast<int>(primary), poses[primary]};
@@ -115,8 +119,8 @@ view::Bracket slabBracket(const RigLayout& layout, const view::RobotPose& robot,
   view::BracketHold hold;
   hold.floorZ = layout.paths[s].floorZ;
   hold.support = s < layout.support.size() ? layout.support[s] : 1.0f;
-  return view::bracketOf(robot, poses[s], tab, slots[s], static_cast<int>(layout.slabs.size()),
-                         metre, hold);
+  return view::bracketOf(robot, poses[s], tab, slots[s],
+                         static_cast<int>(layout.slabs.size()), metre, hold);
 }
 
 namespace {
@@ -312,14 +316,15 @@ std::optional<RigLayout> build(const LabScene& lab,
       path.parkCarriage = {path.pickCentre.x + path.mastOffset.x,
                            path.pickCentre.y + path.mastOffset.y, path.railZ};
       path.labScale = x.labScale;
-      // The grip rides the back edge: a deeper slab tilts for longer (its back edge swings
-      // on a longer arm), in proportion to the square root of its depth beyond a standard
-      // board's, so the grip's acceleration stays under M25.3b's cap.
+      // The grip rides the back edge: a deeper slab tilts for longer (its back edge
+      // swings on a longer arm), in proportion to the square root of its depth beyond a
+      // standard board's, so the grip's acceleration stays under M25.3b's cap.
       const float depthMetres = (slab.maxY - slab.minY) / (kCellsPerMetre * x.labScale);
-      path.tiltEnd = std::min(view::kSlabTravelEnd - .3f,
-                              view::kSlabTiltStart +
-                                  (view::kSlabTiltEnd - view::kSlabTiltStart) *
-                                      std::max(1.0f, std::sqrt(depthMetres / kTiltDepthMetres)));
+      path.tiltEnd =
+          std::min(view::kSlabTravelEnd - .3f,
+                   view::kSlabTiltStart +
+                       (view::kSlabTiltEnd - view::kSlabTiltStart) *
+                           std::max(1.0f, std::sqrt(depthMetres / kTiltDepthMetres)));
     }
   }
   // M26.5b: the lab has one robot, on its one dock, and it holds the whole layout: the
@@ -331,9 +336,9 @@ std::optional<RigLayout> build(const LabScene& lab,
     const auto primary = out.groups[0].slabs.back();
     const auto& slab = out.slabs[primary];
     const float depth = slab.maxY - slab.minY;
-    out.robots.push_back(view::planRobot(out.paths[primary], dockOf(lab, x),
-                                         dockHeadingOf(lab),
-                                         out.bayDepth > 0 ? out.bayDepth : depth, depth, metre));
+    out.robots.push_back(
+        view::planRobot(out.paths[primary], dockOf(lab, x), dockHeadingOf(lab),
+                        out.bayDepth > 0 ? out.bayDepth : depth, depth, metre));
   }
   return out;
 }
@@ -441,8 +446,7 @@ std::vector<view::SlabPose> rigPoses(const RigLayout& layout, RigPhase phase, fl
     reversed.departure = 0;
     reversed.reversed = true;
     if (intensity < .5f) {
-      out.push_back(
-          view::slabDeploy(reversed, -view::kRobotApproachSeconds - 1.0f, 1));
+      out.push_back(view::slabDeploy(reversed, -view::kRobotApproachSeconds - 1.0f, 1));
       continue;
     }
     const int slot = layout.groupSlot[layout.slabGroup[i]];
@@ -462,9 +466,9 @@ std::vector<view::RobotPose> rigRobots(const RigLayout& layout,
   std::vector<view::RobotPose> out;
   out.reserve(layout.robots.size());
   for (std::size_t g = 0; g < layout.groups.size() && g < layout.robots.size(); ++g)
-    out.push_back(view::robotPose(layout.robots[g],
-                                  g == 0 ? headOf(layout, poses).pose
-                                         : poses[primarySlab(layout, g)]));
+    out.push_back(view::robotPose(layout.robots[g], g == 0
+                                                        ? headOf(layout, poses).pose
+                                                        : poses[primarySlab(layout, g)]));
   return out;
 }
 
@@ -492,20 +496,23 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
   };
   const auto& x = layout.xform;
   const float metre = kCellsPerMetre * x.labScale;
-  // M26.5b: the lab's one robot (group 0's lowest slab in its jaws) carries the whole layout:
-  // every other slab hangs on a bracket of its head. Always drawn: docked and powered down
-  // when it has no game to carry, moving along the slab's own path otherwise (`rigRobots`).
+  // M26.5b: the lab's one robot (group 0's lowest slab in its jaws) carries the whole
+  // layout: every other slab hangs on a bracket of its head. Always drawn: docked and
+  // powered down when it has no game to carry, moving along the slab's own path otherwise
+  // (`rigRobots`).
   const bool hasRobot = !layout.robots.empty() && !layout.groups.empty();
   const auto head = hasRobot ? headOf(layout, poses) : RigLayout::Head{};
-  const std::size_t primary =
-      hasRobot && head.held >= 0 ? static_cast<std::size_t>(head.held) : layout.slabs.size();
+  const std::size_t primary = hasRobot && head.held >= 0
+                                  ? static_cast<std::size_t>(head.held)
+                                  : layout.slabs.size();
   view::RobotPose robot;
   if (hasRobot) {
     robot = view::robotPose(layout.robots[0], head.pose);
     const auto parts = appendRobot(set, lab, robot, x.labScale, 0);
     pieces.insert(pieces.end(), parts.begin(), parts.end());
-    const auto light = appendDockLight(set, lab, layout.robots[0].dock,
-                                       layout.robots[0].dockHeading, x.labScale, robot.power, 0);
+    const auto light =
+        appendDockLight(set, lab, layout.robots[0].dock, layout.robots[0].dockHeading,
+                        x.labScale, robot.power, 0);
     pieces.insert(pieces.end(), light.begin(), light.end());
     float pulse = 0;
     for (const auto& pose : poses) pulse = std::max(pulse, pose.clampPulse);
@@ -525,8 +532,9 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
       const float width = slab.maxX - slab.minX, depth = slab.maxY - slab.minY;
       const float bayW = layout.bayWidth > 0 ? layout.bayWidth : width;
       const float bayD = layout.bayDepth > 0 ? layout.bayDepth : depth;
-      // A slab other than the jaws' hangs on its bracket: from its clip on the palm, along
-      // a low rod, up behind its back edge, in to the foot of its handle (which it closes on once reached).
+      // A slab other than the jaws' hangs on its bracket: from its clip on the palm,
+      // along a low rod, up behind its back edge, in to the foot of its handle (which it
+      // closes on once reached).
       if (hasRobot && s != primary) {
         const auto tab = view::tabBottom(path.bayQuat, bayD, depth, pose, metre);
         const auto b = slabBracket(layout, robot, poses, s, slots);
@@ -538,8 +546,8 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
           bar3(RigPiece::Kind::Bracket, 0, si, b.tip,
                b.tip + view::Vec3{0, 0, .02f * metre}, kBracketCollar);
         }
-        // Beyond the rod's range the slab stands on a post from the floor, behind its back
-        // edge, and the handle is drawn in to it: the same climb the rod would make.
+        // Beyond the rod's range the slab stands on a post from the floor, behind its
+        // back edge, and the handle is drawn in to it: the same climb the rod would make.
         if (b.stand > 0.002f) {
           const auto in = b.climb + (tab - b.climb) * b.stand;
           bar3(RigPiece::Kind::Bracket, 0, si, b.post, b.climb, kBracketSection);
@@ -561,22 +569,28 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
             {std::lerp(bayW, width, f) / backSize, std::lerp(bayD, depth, f) / backSize,
              1},
             1, backFade);
-      // The slab's handle: a tab under its back edge, which the jaws or its bracket close on.
+      // The slab's handle: a tab under its back edge, which the jaws or its bracket close
+      // on.
       if (hasRobot) {
-        const view::Vec3 tab = pose.centre + rotate(pose.quat,
-                                view::gripLocal(std::lerp(bayD, depth, f), metre) +
-                                    view::Vec3{0, 0, -.5f * view::kRobotTabDrop * metre});
+        const view::Vec3 tab =
+            pose.centre +
+            rotate(pose.quat, view::gripLocal(std::lerp(bayD, depth, f), metre) +
+                                  view::Vec3{0, 0, -.5f * view::kRobotTabDrop * metre});
         add(RigPiece::Kind::Tab, gi, si, "rig.robot.tab", tab, pose.quat,
             {view::kRobotTabLength * x.labScale / lab.part("rig.robot.tab")->size[0],
              view::kRobotTabWidth * x.labScale / lab.part("rig.robot.tab")->size[1],
              view::kRobotTabDrop * x.labScale / lab.part("rig.robot.tab")->size[2]});
       }
-      // The jaws' slab sits on its mount plates; a yoke runs from its boss under the slab to
-      // the plate at its back edge.
+      // The jaws' slab sits on its mount plates; a yoke runs from its boss under the slab
+      // to the plate at its back edge.
       if (s == primary && pose.quat[3] > .999f) {
         const float yokeZ = pose.centre.z - path.yokeBelow;
-        const auto inboard = pose.centre + rotate(pose.quat,
-            view::Vec3{0, std::lerp(bayD, depth, f) * .5f - (view::kRobotTabInset + .085f) * metre, 0});
+        const auto inboard =
+            pose.centre +
+            rotate(pose.quat, view::Vec3{0,
+                                         std::lerp(bayD, depth, f) * .5f -
+                                             (view::kRobotTabInset + .085f) * metre,
+                                         0});
         bar3(RigPiece::Kind::Yoke, gi, si, {pose.centre.x, pose.centre.y, yokeZ},
              {inboard.x, inboard.y, yokeZ}, 1);
       }
@@ -598,16 +612,18 @@ std::vector<RigPiece> appendDockedRobot(InstanceSet& set, const LabScene& lab,
   plan.floorZ = plan.dock.z;
   view::SlabPose docked;
   docked.pathTime = -view::kRobotApproachSeconds - 1;
-  // The palm is turned by the slab it would hold: the docked game robot holds its slab edge-on
-  // in its bay, so the menu's docked robot has the same hand (menu and game agree frame by frame).
+  // The palm is turned by the slab it would hold: the docked game robot holds its slab
+  // edge-on in its bay, so the menu's docked robot has the same hand (menu and game agree
+  // frame by frame).
   const auto* bayPart = lab.part(bayName(lab, 0));
-  docked.quat = bayPart ? quatFromYawPitchRoll(radians(bayPart->rot[0]), radians(bayPart->rot[1]),
-                                               radians(bayPart->rot[2]))
-                        : kIdentity;
+  docked.quat =
+      bayPart ? quatFromYawPitchRoll(radians(bayPart->rot[0]), radians(bayPart->rot[1]),
+                                     radians(bayPart->rot[2]))
+              : kIdentity;
   const auto robot = view::robotPose(plan, docked);
   pieces = appendRobot(set, lab, robot, x.labScale, 0);
-  const auto light = appendDockLight(set, lab, plan.dock, plan.dockHeading, x.labScale,
-                                     robot.power, 0);
+  const auto light =
+      appendDockLight(set, lab, plan.dock, plan.dockHeading, x.labScale, robot.power, 0);
   pieces.insert(pieces.end(), light.begin(), light.end());
   return pieces;
 }
@@ -782,13 +798,14 @@ float rackTimeScale(view::SlabPathSpec path) {
 }  // namespace
 
 namespace {
-/// Seconds a slab's rod or stand takes to come out or go in as the jaws take it or let it go.
+/// Seconds a slab's rod or stand takes to come out or go in as the jaws take it or let it
+/// go.
 constexpr float kHandSeconds = 0.3f;
 
-/// M26.5b round 2: the staged plan of a physical relayout (see `Relayout::Step`): the head
-/// carries one slab at a time, nearest first, and ends where the jaws hold the new primary
-/// slab. Not staged when the jaws' old or new slab is not a carried one (an arrival or a
-/// slab leaving) or the layout is beyond the rack's eight bays.
+/// M26.5b round 2: the staged plan of a physical relayout (see `Relayout::Step`): the
+/// head carries one slab at a time, nearest first, and ends where the jaws hold the new
+/// primary slab. Not staged when the jaws' old or new slab is not a carried one (an
+/// arrival or a slab leaving) or the layout is beyond the rack's eight bays.
 void stageRelayout(Relayout& r) {
   if (r.from.slabs.size() > 8 || r.to.slabs.size() > 8 || r.from.groups.empty() ||
       r.to.groups.empty() || r.to.robots.empty())
@@ -809,28 +826,34 @@ void stageRelayout(Relayout& r) {
   for (const auto& m : r.matches) {
     if (m.from < 0 || m.to < 0) continue;
     const auto& sp = at(m.to);
-    if (view::length(sp.to - sp.from) >= 1e-6f || std::abs(sp.toYaw - sp.fromYaw) >= 1e-6f)
+    if (view::length(sp.to - sp.from) >= 1e-6f ||
+        std::abs(sp.toYaw - sp.fromYaw) >= 1e-6f)
       pending.push_back(m.to);
   }
   std::sort(pending.begin(), pending.end());
-  // A slab may be taken when nothing that has not moved yet sits where it will be put down (the
-  // destination is clear). Under a neighbour it slides out flat instead of lifting (lift 0), and
-  // so a stack is cleared from the bottom: each slab sinks toward the plane the one below it
-  // left, never into anything. Where no slab has a clear destination the nearest goes anyway.
+  // A slab may be taken when nothing that has not moved yet sits where it will be put
+  // down (the destination is clear). Under a neighbour it slides out flat instead of
+  // lifting (lift 0), and so a stack is cleared from the bottom: each slab sinks toward
+  // the plane the one below it left, never into anything. Where no slab has a clear
+  // destination the nearest goes anyway.
   const float labScale = r.to.xform.labScale;
   const auto half = [&](int t) {
     const auto& slab = r.to.slabs[static_cast<std::size_t>(t)];
-    return std::pair{(slab.maxX - slab.minX) * .5f / labScale, (slab.maxY - slab.minY) * .5f / labScale};
+    return std::pair{(slab.maxX - slab.minX) * .5f / labScale,
+                     (slab.maxY - slab.minY) * .5f / labScale};
   };
   std::vector<bool> moved(r.to.slabs.size(), false);
-  const auto where = [&](int t) { return moved[static_cast<std::size_t>(t)] ? at(t).to : at(t).from; };
+  const auto where = [&](int t) {
+    return moved[static_cast<std::size_t>(t)] ? at(t).to : at(t).from;
+  };
   const auto overlap = [&](int a, const view::Vec3& pa, int b, const view::Vec3& pb) {
     const auto [ax, ay] = half(a);
     const auto [bx, by] = half(b);
     return std::abs(pa.x - pb.x) < ax + bx && std::abs(pa.y - pb.y) < ay + by;
   };
-  const float clearance = (0.08f + 0.12f) * kCellsPerMetre;  // the lift and a slab's own depth
-  const auto above = [&](int k) {  // something hangs just over k
+  const float clearance =
+      (0.08f + 0.12f) * kCellsPerMetre;  // the lift and a slab's own depth
+  const auto above = [&](int k) {        // something hangs just over k
     for (const auto& m : r.matches) {
       const int j = m.to;
       if (j < 0 || m.from < 0 || j == k) continue;
@@ -843,26 +866,28 @@ void stageRelayout(Relayout& r) {
     for (const auto& m : r.matches) {
       const int j = m.to;
       if (j < 0 || m.from < 0 || j == k || moved[static_cast<std::size_t>(j)]) continue;
-      if (overlap(k, at(k).to, j, at(j).from) && std::abs(at(j).from.z - at(k).to.z) < clearance)
+      if (overlap(k, at(k).to, j, at(j).from) &&
+          std::abs(at(j).from.z - at(k).to.z) < clearance)
         return true;
     }
     return false;
   };
   r.startAt.assign(r.to.slabs.size(), 0.0f);
-  const auto travel = [&](int origin, int slab, const view::Vec3& pos, const view::Vec3& dest,
-                          float& clock) {
+  const auto travel = [&](int origin, int slab, const view::Vec3& pos,
+                          const view::Vec3& dest, float& clock) {
     const float d = view::length(dest - pos);
     if (d < 1e-4f) return;
     const float seconds = view::relayoutTravelSeconds(d);
-    r.steps.push_back({Relayout::Step::Kind::Travel, origin, slab, clock, clock + seconds});
+    r.steps.push_back(
+        {Relayout::Step::Kind::Travel, origin, slab, clock, clock + seconds});
     clock += seconds;
   };
   float clock = 0;
   int current = q;
   view::Vec3 pos = at(q).from;  // the hand's place, lab cells
   while (!pending.empty()) {
-    // The slab nearest the hand next (the one in it first), ties by index: among those with a
-    // clear destination, the ones with nothing over them first.
+    // The slab nearest the hand next (the one in it first), ties by index: among those
+    // with a clear destination, the ones with nothing over them first.
     std::size_t best = 0;
     float bestD = 1e30f;
     int bestRank = 3;
@@ -870,7 +895,8 @@ void stageRelayout(Relayout& r) {
       // A slab with another over it slides out flat, and sinks (it never rises into it).
       const bool rises = at(pending[i]).to.z > at(pending[i]).from.z + 1e-4f;
       const int rank = landing(pending[i]) ? 2 : above(pending[i]) && rises ? 1 : 0;
-      const float d = pending[i] == current ? -1.0f : view::length(at(pending[i]).from - pos);
+      const float d =
+          pending[i] == current ? -1.0f : view::length(at(pending[i]).from - pos);
       if (rank < bestRank || (rank == bestRank && d < bestD - 1e-6f)) {
         bestRank = rank;
         bestD = d;
@@ -878,10 +904,12 @@ void stageRelayout(Relayout& r) {
       }
     }
     const int k = pending[best];
-    if (above(k)) r.specs[static_cast<std::size_t>(k)].lift = 0;  // slides out flat under it
+    if (above(k))
+      r.specs[static_cast<std::size_t>(k)].lift = 0;  // slides out flat under it
     pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(best));
     if (k != current) travel(current, k, pos, at(k).from, clock);
-    r.steps.push_back({Relayout::Step::Kind::Carry, -1, k, clock, clock + view::relayoutSeconds(at(k))});
+    r.steps.push_back({Relayout::Step::Kind::Carry, -1, k, clock,
+                       clock + view::relayoutSeconds(at(k))});
     r.startAt[static_cast<std::size_t>(k)] = clock;
     clock += view::relayoutSeconds(at(k));
     current = k;
@@ -931,12 +959,13 @@ Relayout relayoutOf(const LabScene& lab, const RigLayout& from,
     spec.toYaw = 0;
     spec.lift = 0.08f * kCellsPerMetre;
     {
-      // The arm reaches its slab's grip to a height (the shoulder, and 0.985 of its two links
-      // less the way they lean out to the chassis' standoff, the grip a wrist's offset above):
-      // a slab hung higher than it lifts less, or not at all.
+      // The arm reaches its slab's grip to a height (the shoulder, and 0.985 of its two
+      // links less the way they lean out to the chassis' standoff, the grip a wrist's
+      // offset above): a slab hung higher than it lifts less, or not at all.
       const auto& f = from.paths[static_cast<std::size_t>(m.from)];
       const float metreFrom = kCellsPerMetre * from.xform.labScale;
-      const float grip = (f.hangCentre.z - from.floorZ - view::kSlabHalfThickness) / metreFrom;
+      const float grip =
+          (f.hangCentre.z - from.floorZ - view::kSlabHalfThickness) / metreFrom;
       const float links = .985f * (view::kRobotUpperArm + view::kRobotForearm);
       const float lean = view::kRobotStandoff - view::kRobotTurretX;
       const float top = view::kRobotShoulderZ + std::sqrt(links * links - lean * lean) -
@@ -959,8 +988,9 @@ Relayout relayoutOf(const LabScene& lab, const RigLayout& from,
 }
 
 namespace {
-/// The staged relayout's hand at `age`: what the jaws hold and the virtual slab pose their
-/// grip point belongs to, and how much of each slab's rod and stand is out around it.
+/// The staged relayout's hand at `age`: what the jaws hold and the virtual slab pose
+/// their grip point belongs to, and how much of each slab's rod and stand is out around
+/// it.
 void stageHead(RelayoutFrame& f, const Relayout& move, float age) {
   auto& layout = f.layout;
   const float metre = kCellsPerMetre * layout.xform.labScale;
@@ -970,9 +1000,10 @@ void stageHead(RelayoutFrame& f, const Relayout& move, float age) {
     const auto& slab = layout.slabs[i];
     const float depth = slab.maxY - slab.minY;
     const float bayD = layout.bayDepth > 0 ? layout.bayDepth : depth;
-    return pose.centre + rotate(pose.quat, view::gripLocal(view::gripDepth(layout.paths[i].bayQuat,
-                                                                         bayD, depth, pose.quat),
-                                                           metre));
+    return pose.centre +
+           rotate(pose.quat, view::gripLocal(view::gripDepth(layout.paths[i].bayQuat,
+                                                             bayD, depth, pose.quat),
+                                             metre));
   };
   const auto yawOf = [](const std::array<float, 4>& q) {
     return 2 * std::atan2(q[2], q[3]);
@@ -999,7 +1030,8 @@ void stageHead(RelayoutFrame& f, const Relayout& move, float age) {
     const auto ga = gripOf(step.origin, a), gb = gripOf(step.slab, b);
     grip = ga + (gb - ga) * u;
     const float ya = yawOf(a.quat);
-    quat = yawQuat(ya + std::remainder(yawOf(b.quat) - ya, 2 * std::numbers::pi_v<float>) * u);
+    quat = yawQuat(ya +
+                   std::remainder(yawOf(b.quat) - ya, 2 * std::numbers::pi_v<float>) * u);
     if (age < step.end) break;
     held = step.slab == move.headTo ? step.slab : -1;
     grip = gb;
@@ -1019,18 +1051,22 @@ void stageHead(RelayoutFrame& f, const Relayout& move, float age) {
   };
   std::vector<std::vector<Hold>> holds(layout.slabs.size());
   constexpr float kInf = 1e9f;
-  const auto hold = [&](int s) -> std::vector<Hold>& { return holds[static_cast<std::size_t>(s)]; };
+  const auto hold = [&](int s) -> std::vector<Hold>& {
+    return holds[static_cast<std::size_t>(s)];
+  };
   const auto& steps = move.steps;
-  hold(move.headFrom).push_back(
-      {-kInf, steps.front().kind == Relayout::Step::Kind::Carry && steps.front().slab == move.headFrom
-                  ? steps.front().end
-                  : steps.front().start});
+  hold(move.headFrom)
+      .push_back({-kInf, steps.front().kind == Relayout::Step::Kind::Carry &&
+                                 steps.front().slab == move.headFrom
+                             ? steps.front().end
+                             : steps.front().start});
   for (std::size_t i = 0; i < steps.size(); ++i) {
     if (steps[i].kind != Relayout::Step::Kind::Carry) continue;
     if (i == 0 && steps[i].slab == move.headFrom) continue;
     hold(steps[i].slab).push_back({steps[i].start, steps[i].end});
   }
-  if (steps.back().kind == Relayout::Step::Kind::Carry && steps.back().slab == move.headTo) {
+  if (steps.back().kind == Relayout::Step::Kind::Carry &&
+      steps.back().slab == move.headTo) {
     hold(move.headTo).back().to = kInf;
   } else {
     hold(move.headTo).push_back({steps.back().end, kInf});
@@ -1286,13 +1322,14 @@ std::vector<BridgeFeed> bridgeFeeds(const RigLayout& layout,
                                     const std::vector<view::SlabPose>& poses,
                                     const std::vector<view::LightBridge>& bridges) {
   std::vector<BridgeFeed> out;
-  if (layout.robots.empty() || layout.groups.empty() || poses.size() < layout.slabs.size())
+  if (layout.robots.empty() || layout.groups.empty() ||
+      poses.size() < layout.slabs.size())
     return out;
   const float metre = kCellsPerMetre * layout.xform.labScale;
   const auto head = headOf(layout, poses);
   const auto robot = view::robotPose(layout.robots[0], head.pose);
-  // The tip of each slab's bracket (the foot of its handle for the jaws' slab, and for a slab
-  // on a stand), in the order `appendRig` hangs them.
+  // The tip of each slab's bracket (the foot of its handle for the jaws' slab, and for a
+  // slab on a stand), in the order `appendRig` hangs them.
   std::vector<view::Vec3> tip(layout.slabs.size());
   const auto slots = bracketSlots(layout);
   for (const auto& group : layout.groups) {
@@ -1336,7 +1373,8 @@ std::size_t appendBridgeFeeds(InstanceSet& set, const std::vector<BridgeFeed>& f
     const view::Vec3 pts[3] = {f.edge, f.drop, f.tip};
     for (int i = 0; i < 2; ++i) {
       if (view::length(pts[i + 1] - pts[i]) < 1e-4f) continue;
-      Instance beam = cylinderBetween(pts[i], pts[i + 1], kBridgeBeamMetres * kCellsPerMetre);
+      Instance beam =
+          cylinderBetween(pts[i], pts[i + 1], kBridgeBeamMetres * kCellsPerMetre);
       beam.color[0] = f.color.r;
       beam.color[1] = f.color.g;
       beam.color[2] = f.color.b;
@@ -1411,7 +1449,7 @@ std::size_t appendCables(InstanceSet& set, const std::vector<RigCable>& cables,
       bar.color[1] = glass.g;
       bar.color[2] = glass.b;
       bar.color[3] = 1.0f;
-      bar.material = shaderMaterial(view::Material::Glass, Cut::Plank, 0.0f);
+      bar.material = kLabGlassMaterial;
       bars.push_back(bar);
       length += view::length(cable.points[i] - cable.points[i - 1]);
       at.push_back(length);
@@ -1612,7 +1650,8 @@ view::OrbitCamera flightOf(const RigLayout& layout,
   const float u = t - back, span = m.lock - m.shutdown;
   const auto slab = layout.groups.back().slabs.front();
   // Onto the slab as it leaves its mast, off it once it is tilting into its bay.
-  const float inBay = view::stowTravelSeconds(layout.slots) - view::kDeployFirstDeparture -
+  const float inBay = view::stowTravelSeconds(layout.slots) -
+                      view::kDeployFirstDeparture -
                       (view::kSlabLockSeconds - view::kSlabTiltEnd);
   const float off = smooth((u - inBay) / std::max(.01f, span - inBay));
   const auto follow = poses[slab].centre + (lab.target - poses[slab].centre) * off;

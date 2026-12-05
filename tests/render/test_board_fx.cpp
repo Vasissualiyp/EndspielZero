@@ -258,12 +258,20 @@ TEST_CASE("seam hover brightens one axis and dims the other", "[render][seams]")
         for (std::size_t i = 0; i < base.instances.size(); ++i) {
           const auto& a = base.instances[i];
           const auto& b = hover.instances[i];
+          // Colour, and (M27 item 4) the hovered axis's rails' thin side: nothing else.
           Instance restored = b;
           std::copy_n(a.color, 4, restored.color);
+          const int railAxis = a.scale[0] < a.scale[1] ? 0 : 1;
+          const bool widened =
+              std::memcmp(a.color, b.color, sizeof(a.color)) != 0 && railAxis == axis;
+          if (widened) {
+            CHECK(restored.scale[railAxis] ==
+                  Catch::Approx(a.scale[railAxis] * kSeamHoverWidth));
+            restored.scale[railAxis] = a.scale[railAxis];
+          }
           CHECK(std::memcmp(&a, &restored, sizeof(Instance)) == 0);
           if (std::memcmp(a.color, b.color, sizeof(a.color)) == 0) continue;
           ++changed;
-          const int railAxis = a.scale[0] < a.scale[1] ? 0 : 1;
           const float gain = railAxis == axis ? kSeamHoverGain : kSeamHoverDim;
           for (int c = 0; c < 3; ++c)
             CHECK(b.color[c] == Catch::Approx(a.color[c] * gain));
@@ -324,7 +332,7 @@ TEST_CASE("shutdown hold: travelling handoff copies share their piece's shutdown
   for (const bool surface : {false, true}) {
     auto s = app::Session::create(test::loadVariant(surface ? "torus" : "standard"));
     REQUIRE(s.has_value());
-    REQUIRE((*s)->playMoveText(surface ? "b2b3" : "e2e4").has_value());
+    REQUIRE((*s)->playMoveText(surface ? "b5b6" : "e2e4").has_value());
     (*s)->setMoveProgress(0.3f);
     REQUIRE((*s)->animation().active());
     BoardOptions options;

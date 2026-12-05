@@ -16,9 +16,10 @@ bool tokenCue(const PositionView& snapshot, CellId cell) {
     return std::find(cells.begin(), cells.end(), cell) != cells.end();
   };
   return cell == snapshot.selected() || cell == snapshot.hover() ||
-         in(snapshot.highlighted()) || in(snapshot.pathCells()) || in(snapshot.peekMoves()) ||
-         in(snapshot.hintAttackers()) || in(snapshot.hintPath()) ||
-         in(snapshot.hintDefenders()) || in(snapshot.hintDefendPath());
+         in(snapshot.highlighted()) || in(snapshot.pathCells()) ||
+         in(snapshot.peekMoves()) || in(snapshot.hintAttackers()) ||
+         in(snapshot.hintPath()) || in(snapshot.hintDefenders()) ||
+         in(snapshot.hintDefendPath());
 }
 
 /// Fold the covering-space coordinate `q` back onto the board through the glued faces,
@@ -172,7 +173,9 @@ float projectionMask(const BoardEdge& edge, float x, float y) noexcept {
   return t * t * (3.0f - 2.0f * t);
 }
 
-Rgba projectedLight(const Rgba& c) noexcept { return c; }
+Rgba projectedLight(const Rgba& c) noexcept {
+  return c;
+}
 
 Rgba projectedInk(const Rgba& c, float alpha) noexcept {
   const Rgba lit = projectedLight(c);
@@ -284,9 +287,11 @@ float tiledHandover(float progress, bool landsOnCopy) noexcept {
   return t * t * (3.0f - 2.0f * t);
 }
 
-TiledPath tiledPath(const VariantSpec& v, const ViewConfig& cfg,
-                    const std::vector<AdjacentCopy>& copies,
-                    const std::vector<Placement>& central, const MovePath& path) {
+namespace {
+
+TiledPath tiledRoute(const VariantSpec& v, const ViewConfig& cfg,
+                     const std::vector<AdjacentCopy>& copies,
+                     const std::vector<Placement>& central, const MovePath& path) {
   TiledPath out;
   out.path = path;
   if (copies.empty() || cfg.screenAxes.size() != 2 || central.empty()) return out;
@@ -373,6 +378,27 @@ TiledPath tiledPath(const VariantSpec& v, const ViewConfig& cfg,
   out.stepU = static_cast<std::int8_t>(su);
   out.stepV = static_cast<std::int8_t>(sv);
   return out;
+}
+
+}  // namespace
+
+TiledPath tiledPath(const VariantSpec& v, const ViewConfig& cfg,
+                    const std::vector<AdjacentCopy>& copies,
+                    const std::vector<Placement>& central, const MovePath& path) {
+  TiledPath first = tiledRoute(v, cfg, copies, central, path);
+  if (!first.route.empty() || path.ties.empty()) return first;
+  // M33: two routes of equal length (a queen's two diagonals round a glued board) can end
+  // one inside the ring of copies and one outside. The shown route is the first that
+  // stays.
+  MovePath twin = path;
+  twin.ties.clear();
+  for (const TiedRoute& tie : path.ties) {
+    twin.startDir = tie.startDir;
+    twin.steps = tie.steps;
+    TiledPath alt = tiledRoute(v, cfg, copies, central, twin);
+    if (!alt.route.empty()) return alt;
+  }
+  return first;
 }
 
 std::vector<AdjacentToken> adjacentTokens(const PositionView& snapshot,

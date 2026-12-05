@@ -34,7 +34,12 @@ struct Settings {
   /// Frame within HUD clearance; debug A/B for material and camera captures.
   bool hudFraming{true};
   bool labScene{true};
+  /// The generated piece bodies of `assets/pieces` (M28). Off draws the primitive
+  /// archetypes: the A/B for a capture or a frame-time comparison, never the default.
+  bool figurines{true};
   bool projector{true};
+  /// The lab's glass parts (projector lenses, 5D cables) are see-through (M27 item 2).
+  bool labGlass{true};
   bool implantFx{true};
   bool heartbeat{true};
   bool livingVision{true};
@@ -282,6 +287,11 @@ struct Settings {
   /// The first-run welcome screen has been seen (M14.1). Persisted, so the sequence plays
   /// once.
   bool seenWelcome{false};
+  /// The tutorial's progress (M30 section 2.5), as comma-separated lesson ids: solved,
+  /// skipped, and the last one started. Ids, not indices, so reordering keeps progress.
+  std::string tutorialDone;
+  std::string tutorialSkipped;
+  std::string tutorialLast;
 
   // ---- audio --------------------------------------------------------------
   // Sound effects are generated in code at startup and played through SDL3 (M18.5);

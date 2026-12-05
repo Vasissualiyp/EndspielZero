@@ -14,6 +14,11 @@ TEST_CASE("screen changes are classified into the four section 6 moves", "[trans
   CHECK(classifyMove(Screen::Paused, Screen::Game) == ScreenMove::PauseToGame);
   CHECK(classifyMove(Screen::Paused, Screen::MainMenu) == ScreenMove::GameToMenu);
   CHECK(classifyMove(Screen::Game, Screen::MainMenu) == ScreenMove::GameToMenu);
+  // M31.2: leaving a lesson for the hub or a card stows the board like leaving for the
+  // menu.
+  CHECK(classifyMove(Screen::Game, Screen::Welcome) == ScreenMove::GameToMenu);
+  CHECK(classifyMove(Screen::Paused, Screen::Welcome) == ScreenMove::GameToMenu);
+  CHECK(classifyMove(Screen::Welcome, Screen::Game) == ScreenMove::MenuToGame);
   CHECK(classifyMove(Screen::MainMenu, Screen::Settings) == ScreenMove::Cut);
   CHECK(classifyMove(Screen::Paused, Screen::Settings) == ScreenMove::Cut);
 }

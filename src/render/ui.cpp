@@ -112,6 +112,12 @@ std::optional<CellId> pickEditorPreview(std::span<const EditorPickQuad> quads,
   return cell;
 }
 
+std::string ledgerRowText(std::size_t ply, const std::string& move) {
+  char head[24];
+  std::snprintf(head, sizeof(head), (ply % 2 == 0) ? "%3zu.  " : "%3zu.. ", ply / 2 + 1);
+  return head + move;
+}
+
 namespace {
 
 // Trailer and hot-seat keys must not also navigate the HUD. Menus and pending
@@ -3024,7 +3030,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   };
   // Sampled once: the AXES click below changes the view mid-frame, and the dock layout
   // above must keep the button count it was measured for.
-  const bool offInitialView = v.dims.dims() > 2 && !session.atInitialView();
+  const bool offInitialView = !session.atInitialView();
   // The ADJ button's state (M22.3), sampled with the layout for the same reason: its
   // presence is a property of the variant, its lit/greyed state is read where it is
   // drawn.
@@ -3333,19 +3339,25 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         }
         (void)session.apply(a);
       }
-      // One action back to the view the game started in (M25.2). The AXES cycle is
-      // 1 + 2D steps long - 13 on T6 - so the way home is its own button, shown only
-      // while the board is somewhere else.
-      if (offInitialView) {
-        ImGui::SameLine();
-        if (dockButton("INITIAL", "initial", "Back to the initial view", nullptr, false,
-                       false, true, true, 96)) {
-          app::Action a;
-          a.kind = app::ActionKind::SetScreenAxes;
-          a.text = "initial";
-          axisRotation_ = 0;
-          (void)session.apply(a);
-        }
+    }
+    // One action back to the view the game started in (M25.2). The AXES cycle is
+    // 1 + 2D steps long - 13 on T6 - so the way home is its own button, shown only
+    // while the board is somewhere else. Drawn here, outside the 3-D+ block, under the
+    // same condition the layout above reserved its slot with: a 2-D board's 2D/3D toggle
+    // is part of the view it can return to (M27 item 1).
+    if (offInitialView) {
+      ImGui::SameLine();
+      if (dockButton("INITIAL", "initial", "Back to the initial view", nullptr, false,
+                     false, true, true, 96)) {
+        app::Action a;
+        a.kind = app::ActionKind::SetScreenAxes;
+        a.text = "initial";
+        axisRotation_ = 0;
+        (void)session.apply(a);
+        // The 2D/3D choice is part of the initial view (M27 item 1); the setting follows
+        // it, as it does when the 2D/3D button itself is pressed.
+        shell.settings().flatView = session.flatView();
+        request.settingsChanged = true;
       }
     }
     ImGui::SameLine();
@@ -3520,9 +3532,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
       const float age = static_cast<float>(
                             std::abs(static_cast<long>(lit) - 1 - static_cast<long>(i))) /
                         static_cast<float>(show);
-      char row[96];
-      std::snprintf(row, sizeof(row), "%2zu%s %s", i / 2 + 1, (i % 2 == 0) ? "." : "..",
-                    moveText(v, moves[i]).c_str());
+      const std::string row = ledgerRowText(i, moveText(v, moves[i]));
       view::Rgba c = last ? t.ember : t.boneDim;
       c.a *= last ? 1.0f : 1.0f - 0.7f * age;
       HudTextRow entry{row, readout, c};

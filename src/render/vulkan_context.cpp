@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <mutex>
+#include <optional>
 
 namespace cb::render {
 namespace {
@@ -189,6 +190,7 @@ Result<VulkanContext> VulkanContext::create(const ContextOptions& opts) {
       ctx.physical_ = candidate;
       ctx.queueFamily_ = static_cast<std::uint32_t>(family);
       ctx.deviceName_ = props.deviceName;
+      ctx.deviceType_ = props.deviceType;
     }
   }
   if (ctx.physical_ == VK_NULL_HANDLE) {
@@ -260,6 +262,7 @@ VulkanContext& VulkanContext::operator=(VulkanContext&& other) noexcept {
   std::swap(pool_, other.pool_);
   std::swap(queueFamily_, other.queueFamily_);
   std::swap(deviceName_, other.deviceName_);
+  std::swap(deviceType_, other.deviceType_);
   return *this;
 }
 
@@ -279,14 +282,28 @@ VulkanContext::~VulkanContext() {
   }
 }
 
-Result<std::uint32_t> VulkanContext::findMemoryType(std::uint32_t typeBits,
-                                                    VkMemoryPropertyFlags props) const {
-  VkPhysicalDeviceMemoryProperties mem{};
-  vkGetPhysicalDeviceMemoryProperties(physical_, &mem);
+std::optional<std::uint32_t> chooseMemoryType(const VkPhysicalDeviceMemoryProperties& mem,
+                                              std::uint32_t typeBits,
+                                              VkMemoryPropertyFlags required,
+                                              VkMemoryPropertyFlags preferred) noexcept {
+  std::optional<std::uint32_t> fallback;
   for (std::uint32_t i = 0; i < mem.memoryTypeCount; ++i) {
     if ((typeBits & (1u << i)) == 0) continue;
-    if ((mem.memoryTypes[i].propertyFlags & props) == props) return i;
+    const VkMemoryPropertyFlags flags = mem.memoryTypes[i].propertyFlags;
+    if ((flags & required) != required) continue;
+    if ((flags & preferred) == preferred) return i;
+    if (!fallback.has_value()) fallback = i;
   }
+  return fallback;
+}
+
+Result<std::uint32_t> VulkanContext::findMemoryType(
+    std::uint32_t typeBits, VkMemoryPropertyFlags props,
+    VkMemoryPropertyFlags preferred) const {
+  VkPhysicalDeviceMemoryProperties mem{};
+  vkGetPhysicalDeviceMemoryProperties(physical_, &mem);
+  if (const auto i = chooseMemoryType(mem, typeBits, props, preferred); i.has_value())
+    return *i;
   return fail(ErrorCode::Unsupported,
               "no memory type satisfies the requested properties");
 }

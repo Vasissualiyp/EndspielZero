@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -16,6 +17,7 @@
 #include "app/session.hpp"
 #include "app/settings.hpp"
 #include "app/shell.hpp"
+#include "app/tutorial.hpp"
 #include "io/fen.hpp"
 #include "io/moveset_library.hpp"
 #include "io/notation.hpp"
@@ -92,6 +94,115 @@ std::string perftLines(const VariantSpec& v, const Position& start, int depth,
   return out.str();
 }
 
+const char* phaseName(TutorPhase p) {
+  switch (p) {
+    case TutorPhase::Off:
+      return "off";
+    case TutorPhase::Playing:
+      return "playing";
+    case TutorPhase::Wrong:
+      return "wrong";
+    case TutorPhase::Solved:
+      return "solved";
+    case TutorPhase::Complete:
+      return "complete";
+  }
+  return "off";
+}
+
+std::string tutorStatus(const Shell& shell) {
+  const Tutorial& t = shell.tutorial();
+  if (!t.current() || t.doc() == nullptr) return "tutorial: off";
+  return "tutorial: lesson " + std::to_string(*t.current() + 1) + " " + t.doc()->id +
+         ", step " + std::to_string(t.step() + 1) + "/" +
+         std::to_string(t.doc()->steps.size()) + ", " + phaseName(t.phase()) + ", rung " +
+         std::to_string(t.rung()) + ", failures " + std::to_string(t.failures());
+}
+
+/// Play `from` -> `to` through the click path, settling the animation and the tutor.
+void tutorClicks(Shell& shell, CellId from, CellId to) {
+  Session& s = *shell.session();
+  Action a;
+  a.kind = ActionKind::ClickCell;
+  a.cell = from;
+  (void)s.apply(a);
+  a.cell = to;
+  (void)s.apply(a);
+  while (s.advanceAnimation(1.0f)) {
+  }
+  shell.advanceTutorial(0.0f);
+}
+
+std::string tutorialCommand(Shell& shell, const std::vector<std::string>& w) {
+  const std::string usage =
+      "usage: tutorial [start <n|id>|hint|solve|wrong|skip|next|progress reset|off]";
+  if (w.size() == 1) return tutorStatus(shell);
+  const std::string& sub = w[1];
+  Tutorial& t = shell.tutorial();
+  if (sub == "start") {
+    if (w.size() != 3) return usage;
+    std::optional<std::size_t> which;
+    char* end = nullptr;
+    const long n = std::strtol(w[2].c_str(), &end, 10);
+    if (end != w[2].c_str() && *end == '\0' && n >= 1)
+      which = static_cast<std::size_t>(n - 1);
+    for (std::size_t i = 0; i < t.levels().size() && !which; ++i)
+      if (t.levels()[i].doc && t.levels()[i].doc->id == w[2]) which = i;
+    if (!which) return "no such lesson: " + w[2];
+    if (auto ok = shell.startLevel(*which); !ok) return ok.error().message;
+    return tutorStatus(shell);
+  }
+  if (sub == "progress") {
+    if (w.size() != 3 || w[2] != "reset") return usage;
+    shell.settings().tutorialDone.clear();
+    shell.settings().tutorialSkipped.clear();
+    shell.settings().tutorialLast.clear();
+    shell.applySettings();
+    return "tutorial progress reset";
+  }
+  if (sub == "off") {
+    shell.leaveTutorial();
+    return tutorStatus(shell);
+  }
+  if (sub == "next") {
+    shell.nextLevel();
+    return tutorStatus(shell);
+  }
+  if (sub == "skip") {
+    const std::string id = t.doc() != nullptr ? t.doc()->id : std::string{};
+    shell.skipLevel();
+    return "skipped " + id + "; " + tutorStatus(shell);
+  }
+  if (sub == "hint" || sub == "solve" || sub == "wrong") {
+    Session* s = shell.session();
+    if (!shell.tutorialActive() || s == nullptr) return "no lesson is running";
+    if (sub == "hint") {
+      t.requestHint(*s);
+      return tutorStatus(shell);
+    }
+    const io::TutorialStep* step = t.currentStep();
+    if (step == nullptr) return "no lesson is running";
+    if (sub == "solve") {
+      const auto goal = goalMoves(s->game(), *step);
+      if (goal.empty()) return "this step is not a move: press its control";
+      tutorClicks(shell, goal.front().from, goal.front().to);
+      return tutorStatus(shell);
+    }
+    const auto goal = goalMoves(s->game(), *step);
+    for (const Move& m : s->game().legalMoves()) {
+      const bool isGoal = std::any_of(goal.begin(), goal.end(), [&](const Move& g) {
+        return g.from == m.from && g.to == m.to;
+      });
+      if (!isGoal) {
+        tutorClicks(shell, m.from, m.to);
+        return tutorStatus(shell);
+      }
+    }
+    return "every legal move meets the goal";
+  }
+  return usage;
+}
+
 std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab) {
   const std::vector<std::string> w = words(line);
   if (w.empty()) return {};
@@ -104,9 +215,11 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
 
   if (cmd == "help" || cmd == "?") return DebugConsole::help();
 
+  if (cmd == "tutorial") return tutorialCommand(shell, w);
+
   if (cmd == "dev" || cmd == "post" || cmd == "lab" || cmd == "projector" ||
-      cmd == "implant" || cmd == "heartbeat" || cmd == "living" || cmd == "tremor" ||
-      cmd == "wander") {
+      cmd == "glass" || cmd == "implant" || cmd == "heartbeat" || cmd == "living" ||
+      cmd == "tremor" || cmd == "wander" || cmd == "figurines") {
     if (w.size() > 2 || (w.size() == 2 && w[1] != "on" && w[1] != "off"))
       return "usage: " + cmd + " [on|off]";
     bool& enabled = cmd == "living"      ? shell.settings().livingVision
@@ -115,18 +228,22 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
                     : cmd == "implant"   ? shell.settings().implantFx
                     : cmd == "heartbeat" ? shell.settings().heartbeat
                     : cmd == "projector" ? shell.settings().projector
+                    : cmd == "glass"     ? shell.settings().labGlass
                     : cmd == "lab"       ? shell.settings().labScene
+                    : cmd == "figurines" ? shell.settings().figurines
                     : cmd == "dev"       ? shell.settings().devOverlay
                                          : shell.settings().postProcess;
     enabled = w.size() == 1 ? !enabled : w[1] == "on";
-    const std::string label = cmd == "living" || cmd == "tremor" || cmd == "wander"
-                                  ? cmd + " "
-                              : cmd == "implant"   ? "implant "
-                              : cmd == "heartbeat" ? "heartbeat "
-                              : cmd == "projector" ? "projector "
-                              : cmd == "lab"       ? "lab "
-                              : cmd == "dev"       ? "dev overlay: "
-                                                   : "post processing: ";
+    const std::string label =
+        cmd == "living" || cmd == "tremor" || cmd == "wander" || cmd == "figurines"
+            ? cmd + " "
+        : cmd == "implant"   ? "implant "
+        : cmd == "heartbeat" ? "heartbeat "
+        : cmd == "projector" ? "projector "
+        : cmd == "glass"     ? "lab glass "
+        : cmd == "lab"       ? "lab "
+        : cmd == "dev"       ? "dev overlay: "
+                             : "post processing: ";
     return label + (enabled ? "on" : "off");
   }
 
@@ -143,7 +260,8 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
     } else if (w[1] != "status") {
       return "usage: adjacent [on|off|status]";
     }
-    // M22.4: switched off, the copies leave rather than vanish (the front end eases them).
+    // M22.4: switched off, the copies leave rather than vanish (the front end eases
+    // them).
     if (wasOn && !s.showAdjacent && s.adjacentFormed > 0.0f) s.adjacentLeaving = true;
     return std::string("adjacent ") + (s.showAdjacent ? "on" : "off");
   }
@@ -278,6 +396,7 @@ std::string execute(Shell& shell, const std::string& line, const io::LabDoc* lab
     if (key == "implantFx") key = "implant_fx";
     if (key == "wakeOnLaunch") key = "wake_on_launch";
     if (key == "labScene") key = "lab_scene";
+    if (key == "labGlass") key = "lab_glass";
     if (key == "hudFraming") key = "hud_framing";
     if (key == "guiScale") key = "gui_scale";
     if (key == "devOverlay") key = "dev_overlay";
@@ -582,6 +701,7 @@ std::string DebugConsole::help() {
          "salience <focus>|off  pin a lab object salience glow\n"
          "lights       list the active lab lights (no game needed)\n"
          "projector [on|off] toggle the bench/wall hologram (also get/set projector)\n"
+         "glass [on|off] lab glass see-through or opaque (also get/set lab_glass)\n"
          "implant [on|off] toggle neural perception on all lab screens (also get/set "
          "implantFx)\n"
          "heartbeat [on|off] toggle the glow-only implant double pulse (60-110 BPM, game "
@@ -598,6 +718,11 @@ std::string DebugConsole::help() {
          "lab [on|off]  toggle the lab room (also get/set labScene); default on, "
          "captures "
          "off; off brings back the flat menu backdrop (field, decoration, overture)\n"
+         "figurines [on|off]  the generated piece bodies of assets/pieces (M28); off "
+         "draws the old primitive archetypes (also get/set figurines)\n"
+         "lod [auto|software|gpu|full|status]  pin the piece level-of-detail profile "
+         "(M28b; run-only): software is lavapipe's thresholds, gpu a GPU's, full every "
+         "piece as authored; auto lets the device decide; status reports\n"
          "deploy | stow  replay the current game's slab deploy / stow in the lab\n"
          "focus <0..1>|auto  pin the room-light focus level during a lab game\n"
          "rig          lab scale, carriage groups and racks, slab poses, light bridges\n"
@@ -627,6 +752,12 @@ std::string DebugConsole::help() {
          "leaves\n"
          "hudfx [turn|move|think|all]  preview the HUD turn flip, new ledger row, or "
          "toggle the thinking indicator\n"
+         "tutorial [start <n|id>|hint|solve|wrong|skip|next|progress reset|off]\n"
+         "                           the lessons: status; start one; raise the hint; "
+         "play the first\n"
+         "                           goal move or the first wrong move by clicks; skip; "
+         "next; forget\n"
+         "                           progress; leave the course\n"
          "endfx win|draw|off [<side>]  preview power-down: LEDs hold by ~9 s, pieces "
          "shut down\n"
          "                           one by one, winner's king last; standby alone by "
@@ -658,7 +789,7 @@ std::string DebugConsole::run(Shell& shell, std::string_view line) {
   if (args[0] == "deploy" || args[0] == "stow" || args[0] == "focus" ||
       args[0] == "rig" || args[0] == "wallfade" || args[0] == "skin" ||
       args[0] == "stretch" || args[0] == "latch" || args[0] == "relayout" ||
-      args[0] == "bridges" || args[0] == "vr") {
+      args[0] == "bridges" || args[0] == "vr" || args[0] == "lod") {
     std::string result;
     const auto& cmd = args[0];
     if (cmd == "deploy" || cmd == "stow") {
@@ -737,6 +868,21 @@ std::string DebugConsole::run(Shell& shell, std::string_view line) {
         result = "vr auto";
       } else {
         result = "usage: vr on|off|auto|status";
+      }
+    } else if (cmd == "lod") {
+      // M28b: the piece level-of-detail profile, run-only like `vr`.
+      if (args.size() == 1 || (args.size() == 2 && args[1] == "status")) {
+        const std::string report = lodReport_ ? lodReport_() : std::string{};
+        result = report.empty() ? "no renderer" : report;
+      } else if (args.size() == 2 && args[1] == "auto") {
+        lodPin_.clear();
+        result = "lod auto";
+      } else if (args.size() == 2 &&
+                 (args[1] == "software" || args[1] == "gpu" || args[1] == "full")) {
+        lodPin_ = args[1];
+        result = "lod " + args[1];
+      } else {
+        result = "usage: lod [auto|software|gpu|full|status]";
       }
     } else if (cmd == "wallfade") {
       if (args.size() != 2 || (args[1] != "on" && args[1] != "off"))

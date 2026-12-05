@@ -212,8 +212,8 @@ TEST_CASE("the surface closes the seams the variant declares", "[render]") {
     float fileBound{1.1f};      ///< seam step / widest interior step along the files
     float rankBound{1.1f};      ///< the same along the ranks
   };
-  // M26.7a: Monteiro's Moebius board glues the RANKS with a file flip and leaves the files
-  // as walls; the Klein bottle is that board with the files glued straight as well.
+  // M26.7a: Monteiro's Moebius board glues the RANKS with a file flip and leaves the
+  // files as walls; the Klein bottle is that board with the files glued straight as well.
   const std::vector<Case> cases{{"cylinder", true, false, false, false},
                                 {"torus", true, false, true, false},
                                 {"mobius", false, false, true, true},
@@ -319,17 +319,19 @@ TEST_CASE("the shape stands up in the board's own world", "[render]") {
 
 TEST_CASE("the board slides round its own surface", "[render]") {
   // What the middle button does. Sliding one cell along the glued axis puts a1 exactly
-  // where b1 was - exactly, because the slide is the same sampling one cell further along,
-  // not an interpolation between two placements. Nothing about the board changes: the same
-  // cells are there, each still next to the same neighbours. Monteiro's Moebius board glues
-  // the ranks and leaves the files as walls (M26.7a), so on it the board travels along the
-  // ranks; a slide on a walled axis is inert.
+  // where b1 was - exactly, because the slide is the same sampling one cell further
+  // along, not an interpolation between two placements. Nothing about the board changes:
+  // the same cells are there, each still next to the same neighbours. Monteiro's Moebius
+  // board glues the ranks and leaves the files as walls (M26.7a), so on it the board
+  // travels along the ranks; a slide on a walled axis is inert.
   for (const std::string& name : kShapes) {
     const VariantSpec& v = *new VariantSpec(test::loadVariant(name));
     const int nx = static_cast<int>(v.dims.extent(0));
     const int nz = static_cast<int>(v.dims.extent(1));
     const bool fileGlued = v.geom.boundaryKind(0, Side::Max) == BoundaryKind::Periodic;
-    const int axis = fileGlued ? 0 : 1;
+    // A Klein bottle's rank seam flips the files, so a file slide would tear it (M33): it
+    // travels along the ranks only.
+    const int axis = fileGlued && name != "klein" ? 0 : 1;
     const int n = axis == 0 ? nx : nz;
     const auto posed = [&](float slide) {
       SurfacePose p;
@@ -498,8 +500,10 @@ TEST_CASE("invert swaps the side a piece stands on, without moving the board",
   const PlaySurface rest = PlaySurface::build(torus, SurfacePose{});
   for (const SurfaceSeat& t : rest.seats()) {
     const Coord co = torus.dims.toCoord(t.cell);
-    const float u = (static_cast<float>(co.c[0]) + 0.5f) / static_cast<float>(torus.dims.extent(0));
-    const float vv = (static_cast<float>(co.c[1]) + 0.5f) / static_cast<float>(torus.dims.extent(1));
+    const float u =
+        (static_cast<float>(co.c[0]) + 0.5f) / static_cast<float>(torus.dims.extent(0));
+    const float vv =
+        (static_cast<float>(co.c[1]) + 0.5f) / static_cast<float>(torus.dims.extent(1));
     const OvVec3 want = derivedSurfaceAt(app::overtureSignature(torus).surface, u, vv);
     // The same point, in the board's world: the shape is the overture's, turned upright.
     CHECK_THAT(dist(t.centre, view::Vec3{want.x, -want.z, want.y}),
@@ -1589,8 +1593,8 @@ TEST_CASE("a traced chase on a glued ring stays clear along the whole move", "[r
     auto session = app::Session::create(test::loadVariant(name));
     REQUIRE(session.has_value());
     app::Session& s = **session;
-    // The published 8x14 array has pawns in front of the bishop: clear the board to the two
-    // kings and the bishop, so the long diagonal slide the test follows is legal.
+    // The published 8x14 array has pawns in front of the bishop: clear the board to the
+    // two kings and the bishop, so the long diagonal slide the test follows is legal.
     REQUIRE(s.loadFen("8/8/8/8/8/4k3/8/8/8/8/8/8/8/2B1K3 w - - 0 1").has_value());
     const CellId from = v.dims.toCell(Coord::of({2, 0}));  // c1
     const CellId to = v.dims.toCell(Coord::of({5, 5}));    // f6
@@ -1730,11 +1734,8 @@ TEST_CASE("the Klein gluing seams are ordinary cell steps, not gaps", "[render]"
       const float seam =
           dist(seatAt(s, v, f, nz - 1).centre, seatAt(s, v, nx - 1 - f, 0).centre);
       CAPTURE(slide, f, seam, widestV);
-      // The 8x14 Klein's rank seam is the one place that needed more than 1.25: measured
-      // at these slides the worst seam step is 3.07 against a widest interior step of
-      // 1.85 (1.66x), because the seam's cells sit on the fat part of the swept
-      // cross-section no interior pair samples. A wrong partner is half a board away.
-      CHECK(seam < 1.75f * widestV);
+      // A wrong partner is half a board away.
+      CHECK(seam < 1.1f * widestV);
       CHECK(seam > 0.4f * widestV);
     }
     // The file seam: (nx-1, r) joins (0, r).
@@ -1745,6 +1746,35 @@ TEST_CASE("the Klein gluing seams are ordinary cell steps, not gaps", "[render]"
       CHECK(seam > 0.4f * widestU);
     }
   }
+}
+
+TEST_CASE("a file slide never tears the Klein rank seam (M33)", "[render]") {
+  // The rank seam glues u to 1-u, so a constant shift of u opens it by twice the shift:
+  // 3.1 world units at slideU 1. A Klein bottle takes no file slide at all, so every
+  // slide in two laps closes the seam to float noise.
+  const VariantSpec& v = *new VariantSpec(test::loadVariant("klein"));
+  const int nx = static_cast<int>(v.dims.extent(0));
+  const int nz = static_cast<int>(v.dims.extent(1));
+  for (float slide = 0.0f; slide < 2.0f * static_cast<float>(nx); slide += 0.25f) {
+    SurfacePose pose;
+    pose.slideU = slide;
+    const PlaySurface s = PlaySurface::build(v, pose);
+    float worst = 0.0f;
+    for (int i = 0; i <= 64; ++i) {
+      const float file = static_cast<float>(nx) * static_cast<float>(i) / 64.0f;
+      view::Vec3 a{}, b{};
+      REQUIRE(s.pointAt(file, static_cast<float>(nz), a));
+      REQUIRE(s.pointAt(static_cast<float>(nx) - file, 0.0f, b));
+      worst = std::max(worst, dist(a, b));
+    }
+    CAPTURE(slide);
+    CHECK(worst < 1e-4f);
+  }
+}
+
+TEST_CASE("a Klein bottle's slide lap along the files is zero (M33)", "[render]") {
+  const VariantSpec& v = *new VariantSpec(test::loadVariant("klein"));
+  CHECK(app::slideLap(v, 0) == 0.0f);
 }
 
 TEST_CASE("a followed move's camera beats align, approach, travel, then return",
@@ -3126,9 +3156,9 @@ TEST_CASE(
     const auto b = firstSeatAndSpan("cylinder", b0);
     CHECK(gap(a.second, b.second) < 0.25f);
   }
-  // ... and the torus, at its open-tube waypoint, is the cylinder at its own end (the same
-  // 8x14 board: M26.7a made the shipped torus 14 ranks long, so the comparison is against
-  // the fixture cylinder of that size).
+  // ... and the torus, at its open-tube waypoint, is the cylinder at its own end (the
+  // same 8x14 board: M26.7a made the shipped torus 14 ranks long, so the comparison is
+  // against the fixture cylinder of that size).
   {
     const auto cyl = firstSeatAndSpan("cylinder14", tubeEnd);
     const auto tor = firstSeatAndSpan("torus", rolled);

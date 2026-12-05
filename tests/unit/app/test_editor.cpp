@@ -5,9 +5,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <map>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 
@@ -128,7 +128,8 @@ TEST_CASE("a piece's identity is edited and survives the loader", "[unit][app]")
   CHECK(loaded->pieces[q].shape == "crown");
 
   // A cosmetic edit must not change what game this is.
-  const auto before = loadVariantToml(readFile(test::variantPath("standard")), "standard");
+  const auto before =
+      loadVariantToml(readFile(test::variantPath("standard")), "standard");
   REQUIRE(before.has_value());
   CHECK(before->variantId() == loaded->variantId());
 }
@@ -214,6 +215,68 @@ TEST_CASE("an authored body and icon are stored in the file and change no game",
   CHECK_FALSE(editor->pieceBody("knight")->has_value());
 }
 
+TEST_CASE(
+    "a figurine opened in the editor keeps every field through an edit, a save and a "
+    "reload (M28b)",
+    "[unit][app]") {
+  // The designer's BODY tab edits `Ui::designModel_` and writes it back whole through
+  // `Editor::setPieceBody` (ui_designer.cpp, commitDesign), so the editor is where
+  // "opens, edits and saves without losing a field" is decided. The fixture's knight
+  // carries the shipped wedge figurine inline: every M28 field (scale, smooth, round,
+  // lateral, mirrored elements) is in play.
+  const auto fixture =
+      std::filesystem::path(CB_SOURCE_DIR) / "tests/data/variants/figurine_body.toml";
+  auto editor = app::Editor::openFile(fixture);
+  REQUIRE(editor.has_value());
+  const auto opened = editor->pieceBody("knight");
+  REQUIRE(opened.has_value());
+  REQUIRE(opened->has_value());
+  const assets::PieceModel original = **opened;
+  CHECK(original.smooth);
+  CHECK(original.scale == 880);
+  CHECK(original.elements.size() >= 10);
+
+  // One edit, the way the slider makes it: the ear (element 1) rounded a little more.
+  assets::PieceModel edited = original;
+  REQUIRE(edited.elements.size() > 1);
+  edited.elements[1].round = static_cast<std::int16_t>(edited.elements[1].round + 100);
+  REQUIRE(assets::validate(edited).has_value());
+  REQUIRE(editor->setPieceBody("knight", edited).has_value());
+  CHECK(editor->dirty());
+
+  const auto saved =
+      std::filesystem::temp_directory_path() / "endspielzero-m28b-figurine-body.toml";
+  REQUIRE(editor->saveFile(saved).has_value());
+  auto again = app::Editor::openFile(saved);
+  REQUIRE(again.has_value());
+  const auto back = again->pieceBody("knight");
+  REQUIRE(back.has_value());
+  REQUIRE(back->has_value());
+  CHECK(**back == edited);
+  // Every other field is the original's: put the one edit back and the models agree.
+  assets::PieceModel restored = **back;
+  restored.elements[1].round = original.elements[1].round;
+  CHECK(restored == original);
+  CHECK(restored.smooth == original.smooth);
+  CHECK(restored.scale == original.scale);
+  CHECK(restored.segments == original.segments);
+  CHECK(restored.symmetry == original.symmetry);
+  CHECK(restored.profile == original.profile);
+  REQUIRE(restored.elements.size() == original.elements.size());
+  for (std::size_t i = 0; i < original.elements.size(); ++i) {
+    INFO("element " << i);
+    CHECK(restored.elements[i] == original.elements[i]);
+  }
+  // And the game loader reads the saved file to the same body.
+  const auto loaded = loadVariantFile(saved);
+  REQUIRE(loaded.has_value());
+  const PieceTypeId knight = loaded->findPiece("knight");
+  REQUIRE(knight != kNoPiece);
+  REQUIRE(loaded->pieces[knight].body.has_value());
+  CHECK(*loaded->pieces[knight].body == edited);
+  std::filesystem::remove(saved);
+}
+
 TEST_CASE("a body that cannot be built is dropped by the loader, not fatal",
           "[unit][app]") {
   auto editor = app::Editor::open(readFile(test::variantPath("standard")), "standard");
@@ -242,7 +305,8 @@ TEST_CASE("the shipped pieces are built from the palette's bundles", "[unit][app
     INFO(piece);
     REQUIRE(editor->setPieceAtoms(piece, {}).has_value());
     const std::string bundle = piece;
-    const auto added = editor->addAtoms(piece, app::Editor::bundleAtoms(bundle, axes, orient));
+    const auto added =
+        editor->addAtoms(piece, app::Editor::bundleAtoms(bundle, axes, orient));
     REQUIRE(added.has_value());
     CHECK(*added > 0);
     const auto got = editor->pieceAtoms(piece);
@@ -253,7 +317,8 @@ TEST_CASE("the shipped pieces are built from the palette's bundles", "[unit][app
       CHECK((*got)[i].toString() == want.atoms[i].toString());
     }
     // Dropping the same bundle again is a no-op.
-    const auto again = editor->addAtoms(piece, app::Editor::bundleAtoms(bundle, axes, orient));
+    const auto again =
+        editor->addAtoms(piece, app::Editor::bundleAtoms(bundle, axes, orient));
     REQUIRE(again.has_value());
     CHECK(*again == 0);
   }
@@ -269,9 +334,12 @@ TEST_CASE("rook plus bishop is the queen on a plane and not above it", "[unit][a
     return n;
   };
   std::vector<MoveAtom> rookPlusBishop = app::Editor::bundleAtoms("rook", 2, -1);
-  for (const MoveAtom& a : app::Editor::bundleAtoms("bishop", 2, -1)) rookPlusBishop.push_back(a);
-  CHECK(direction(rookPlusBishop, 2) == direction(app::Editor::bundleAtoms("queen", 2, -1), 2));
-  CHECK(direction(rookPlusBishop, 3) + 8 == direction(app::Editor::bundleAtoms("queen", 3, -1), 3));
+  for (const MoveAtom& a : app::Editor::bundleAtoms("bishop", 2, -1))
+    rookPlusBishop.push_back(a);
+  CHECK(direction(rookPlusBishop, 2) ==
+        direction(app::Editor::bundleAtoms("queen", 2, -1), 2));
+  CHECK(direction(rookPlusBishop, 3) + 8 ==
+        direction(app::Editor::bundleAtoms("queen", 3, -1), 3));
 }
 
 TEST_CASE("fields and rules are edited as the loader reads them", "[unit][app]") {
@@ -311,7 +379,8 @@ TEST_CASE("fields and rules are edited as the loader reads them", "[unit][app]")
 
   // A rule that names a field that does not exist is the loader's own complaint.
   auto broken = rules;
-  broken[0].effects[0].args = {{"at", "move.to"}, {"field", "nonesuch"}, {"value", "(add 1 1)"}};
+  broken[0].effects[0].args = {
+      {"at", "move.to"}, {"field", "nonesuch"}, {"value", "(add 1 1)"}};
   REQUIRE(editor->setRules(broken).has_value());
   const auto bad = editor->validate();
   REQUIRE_FALSE(bad.has_value());
@@ -323,12 +392,14 @@ TEST_CASE("fields and rules are edited as the loader reads them", "[unit][app]")
   CHECK(described->find("moving charges a piece") != std::string::npos);
 }
 
-TEST_CASE("every piece in every shipped variant can be built from the palette", "[unit][app]") {
+TEST_CASE("every piece in every shipped variant can be built from the palette",
+          "[unit][app]") {
   // The question "can the move editor define every piece we use?", answered by building
   // each one from the bundles on that variant's own board and comparing with the file.
-  for (const char* name : {"standard", "atomic", "atomic_torus", "charged", "cube5", "cylinder",
-                           "hyper4", "hyper4_8x8", "klein", "mirrorbox", "mobius", "mustcapture",
-                           "t6", "torus", "torus3d", "torus3d_8x8", "torus3d_twist", "5d"}) {
+  for (const char* name :
+       {"standard", "atomic", "atomic_torus", "charged", "cube5", "cylinder", "hyper4",
+        "hyper4_8x8", "klein", "mirrorbox", "mobius", "mustcapture", "t6", "torus",
+        "torus3d", "torus3d_8x8", "torus3d_twist", "5d"}) {
     const VariantSpec shipped = test::loadVariant(name);
     auto editor = app::Editor::open(readFile(test::variantPath(name)), name);
     REQUIRE(editor.has_value());
@@ -337,14 +408,16 @@ TEST_CASE("every piece in every shipped variant can be built from the palette", 
     for (const std::string& piece : editor->pieceNames()) {
       INFO(name << " / " << piece);
       const PieceTypeDef& want = shipped.pieces[shipped.findPiece(piece)];
-      // The backward pawn has the pawn's atoms; it is told apart by its `backward` flag, not
-      // by a bundle of its own.
-      auto bundle =
-          app::Editor::bundleAtoms(piece == "backward pawn" ? "pawn" : piece, axes, orient);
-      // A pawn with no double step (cube5, the 4-D boards, t6) is the push and the capture.
+      // The backward pawn has the pawn's atoms; it is told apart by its `backward` flag,
+      // not by a bundle of its own.
+      auto bundle = app::Editor::bundleAtoms(piece == "backward pawn" ? "pawn" : piece,
+                                             axes, orient);
+      // A pawn with no double step (cube5, the 4-D boards, t6) is the push and the
+      // capture.
       if (piece == "pawn" && want.atoms.size() == 2) {
         bundle = app::Editor::bundleAtoms("forward step", axes, orient);
-        for (const MoveAtom& a : app::Editor::bundleAtoms("forward capture", axes, orient)) {
+        for (const MoveAtom& a :
+             app::Editor::bundleAtoms("forward capture", axes, orient)) {
           bundle.push_back(a);
         }
       } else if (piece == "pawn" && want.atoms.size() == 3) {
@@ -416,7 +489,8 @@ board = "k4/5/5/5/KRL1S"
   const auto loaded = loadVariantToml(text, "kinds");
   REQUIRE(loaded.has_value());
   const VariantSpec& v = *loaded;
-  // The default flip: a move that names the orientation axis flips, one that does not does not.
+  // The default flip: a move that names the orientation axis flips, one that does not
+  // does not.
   CHECK(v.pieces[v.findPiece("soldier")].atoms[0].flip);
   CHECK_FALSE(v.pieces[v.findPiece("ram")].atoms[0].flip);
 
@@ -499,7 +573,8 @@ symbol = "Q"
 moves = "U r in 1..D : [1 x r]^k"
 [start]
 board = "k2/3/KQ1"
-)", "q4");
+)",
+                                 "q4");
   if (!q.has_value()) WARN(q.error().format());
   REQUIRE(q.has_value());
   CHECK(q->pieces[q->findPiece("queen")].atoms.size() == 2);
