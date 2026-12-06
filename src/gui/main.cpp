@@ -2984,6 +2984,10 @@ int captureFrame(const std::string& variantName, const std::string& path,
     shell->overtures().jumpTo(app::overtureFor(variantName));
     shell->overtures().setProgress(overtureT);
   }
+  // A lesson's card previews its variant's shape (M30 2.6): a capture states the moment in
+  // the overture's cycle (`--overture-t`, the formed shape by default), the card the subject.
+  if (!gTutorialCard.empty() && shell->cardLevel().has_value())
+    shell->overtures().setProgress(overtureT);
   // One frame, built and rendered at whatever `t` the caller has pinned. Split out from
   // writing so `--clip` can call it once per frame. `dt` is the interface's own clock:
   // the warm-up gives it enough to settle a screen transition, and the real frames give

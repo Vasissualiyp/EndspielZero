@@ -128,25 +128,26 @@ OrbitCamera OrbitCamera::frame(const Bounds& b, float aspect, float headroom) {
 }
 
 OrbitCamera OrbitCamera::framePoints(OrbitCamera base, const Vec3& target,
-                                     const std::vector<Vec3>& points, float aspect) {
+                                     const std::vector<Vec3>& points, float aspect,
+                                     float stageW, float stageH) {
   base.target = target;
   const float t = std::tan(base.fovY * 0.5f);
   float radius = 1.0f;
   for (const Vec3& p : points) radius = std::max(radius, length(p - target));
-  // Start far enough back that everything is in front of the eye, then add exactly what
-  // the widest point still needs (moving along the view direction changes depth only).
+  // The eye sits on the view axis, so a point's lateral offset does not depend on the
+  // distance and its depth is `distance + z`: each point needs a distance of at least
+  // lateral / (tan * stage) - z. The fit is exact, down to just outside the shape.
   base.distance = radius * 2.0f;
-  const Vec3 eye = base.eye();
   Vec3 forward, right, up;
   base.basis(forward, right, up);
-  float extra = 0.0f;
+  float need = radius * 1.1f;
   for (const Vec3& p : points) {
-    const Vec3 rel = p - eye;
-    const float depth = dot(rel, forward);
-    extra = std::max(extra, std::abs(dot(rel, right)) / (aspect * t) - depth);
-    extra = std::max(extra, std::abs(dot(rel, up)) / t - depth);
+    const Vec3 rel = p - target;
+    const float z = dot(rel, forward);
+    need = std::max(need, std::abs(dot(rel, right)) / (aspect * t * stageW) - z);
+    need = std::max(need, std::abs(dot(rel, up)) / (t * stageH) - z);
   }
-  base.distance = (base.distance + std::max(0.0f, extra)) * 1.04f;
+  base.distance = need * 1.04f;
   base.farZ = base.distance + radius * 4.0f + 20.0f;
   return base;
 }

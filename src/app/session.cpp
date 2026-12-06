@@ -658,12 +658,8 @@ void Session::easeFrameOn(const view::Bounds& b, float headroom, float k) {
 
 view::OrbitCamera Session::framedPoints(const view::Vec3& target,
                                         const std::vector<view::Vec3>& points) const {
-  auto cam = view::OrbitCamera::framePoints(camera_, target, points,
-                                            boardAspect_ * stageWidth_ / stageHeight_);
-  const float old = cam.distance;
-  cam.distance /= stageHeight_;
-  cam.farZ += cam.distance - old;
-  return cam;
+  return view::OrbitCamera::framePoints(camera_, target, points, boardAspect_,
+                                        stageWidth_, stageHeight_);
 }
 
 void Session::frameOnPoints(const view::Vec3& target,

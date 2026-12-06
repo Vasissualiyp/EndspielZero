@@ -420,8 +420,10 @@ class PlaySurface {
   [[nodiscard]] view::Bounds bounds() const noexcept { return bounds_; }
   /// The points a camera frames: every patch's corners and the top of a piece standing on
   /// each seat (M31.7). Unlike `bounds()`, whose box is mostly empty round a curved shape,
-  /// these are what is actually drawn.
-  [[nodiscard]] std::vector<view::Vec3> framePoints() const;
+  /// these are what is actually drawn. `towardEye` is the unit vector from the shape to the
+  /// camera: a piece on a seat that faces away stands behind the surface, so its crown
+  /// adds no extent.
+  [[nodiscard]] std::vector<view::Vec3> framePoints(const view::Vec3& towardEye) const;
 
   /// The surface point at a lattice coordinate, in *cells* (fractional allowed), in the
   /// pose the board was built with. On a parametrised two-dimensional shape this is the

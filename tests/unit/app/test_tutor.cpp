@@ -15,6 +15,7 @@
 #include "io/notation.hpp"
 #include "io/tutorial_doc.hpp"
 #include "support/variants.hpp"
+#include "view/rig_deploy.hpp"
 
 using namespace cb;
 using namespace cb::app;
@@ -1290,11 +1291,19 @@ TEST_CASE("the whole course is solved in order through one shell, and its time a
   shell->leaveTutorial();
   shell->showCard(0);
   REQUIRE(shell->cardLevel().has_value());
+  // Two tallies of the machine's moves: the app's own constants (lab off) and the lab's
+  // real lengths for one slab (the robot's path: `deployLastLock` + 1 s, `stowTravelSeconds`).
   float transitions = 0;
-  CHECK(classifyMove(Screen::Welcome, Screen::Game) == ScreenMove::MenuToGame);
+  float labTransitions = 0;
+  const float labDeploy = view::deployLastLock(1) + 1.0f;
+  const float labStow = view::stowTravelSeconds(1);
   transitions += kDeploySeconds;
+  labTransitions += labDeploy;
   int stows = 0, deploys = 1;
+  // The moves the shell actually made, read off the screens it went between.
+  Screen from = shell->screen();
   REQUIRE(shell->startLevel(0).has_value());
+  CHECK(classifyMove(from, shell->screen()) == ScreenMove::MenuToGame);
   for (std::size_t i = 0; i < count; ++i) {
     INFO("lesson " << i + 1);
     REQUIRE(shell->tutorialActive());
@@ -1307,17 +1316,20 @@ TEST_CASE("the whole course is solved in order through one shell, and its time a
     CHECK(has(shell->settings().tutorialDone, id.c_str()));
     if (i + 1 == count) break;
     const std::string before = shell->currentVariant();
+    from = shell->screen();
     shell->nextLevel();
     if (shell->screen() == Screen::Welcome) {
       // A variant change: the board stows to the card, START deploys the next one.
       CHECK(shell->tutorial().levels()[i + 1].doc->variant != before);
       REQUIRE(shell->cardLevel().has_value());
-      CHECK(classifyMove(Screen::Game, Screen::Welcome) == ScreenMove::GameToMenu);
-      CHECK(classifyMove(Screen::Welcome, Screen::Game) == ScreenMove::MenuToGame);
+      CHECK(classifyMove(from, shell->screen()) == ScreenMove::GameToMenu);
       transitions += kStowSeconds + kDeploySeconds;
+      labTransitions += labStow + labDeploy;
       ++stows;
       ++deploys;
+      from = shell->screen();
       REQUIRE(shell->startLevel(*shell->cardLevel()).has_value());
+      CHECK(classifyMove(from, shell->screen()) == ScreenMove::MenuToGame);
     } else {
       CHECK(shell->screen() == Screen::Game);
       CHECK(shell->tutorial().levels()[i + 1].doc->variant == before);
@@ -1328,8 +1340,10 @@ TEST_CASE("the whole course is solved in order through one shell, and its time a
   CHECK(stows == 8);
   CHECK(deploys == 9);
   // The machine's moves plus the lessons' own time, before the game: the ten-minute promise.
-  INFO("lessons " << puzzleSeconds << " s, transitions " << transitions << " s");
+  INFO("lessons " << puzzleSeconds << " s, transitions " << transitions << " s, lab "
+                  << labTransitions << " s");
   CHECK(static_cast<float>(puzzleSeconds) + transitions <= 600.0f);
+  CHECK(static_cast<float>(puzzleSeconds) + labTransitions <= 660.0f);
   CHECK(shell->settings().tutorialDone.size() > 0);
 }
 

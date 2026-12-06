@@ -1427,8 +1427,9 @@ void Ui::drawShellFrame(app::Shell& shell, ImVec2& menuMin, ImVec2& menuMax) {
     if (*shell.cardLevel() < levels.size() && levels[*shell.cardLevel()].doc) {
       // The card has its own subject: the library's selection is the player's, not ours.
       cardVariant_ = levels[*shell.cardLevel()].doc->variant;
-      if (!ghosting_ && !shell.overtures().pinned()) {
-        shell.overtures().select(cardVariant_);
+      // A pinned player (`--overture-t`) keeps its progress and still takes the subject.
+      if (!ghosting_) {
+        shell.overtures().showSubject(app::overtureFor(cardVariant_));
         shell.overtures().advance(lastDt_);
       }
     }

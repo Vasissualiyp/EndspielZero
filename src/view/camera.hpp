@@ -100,8 +100,11 @@ struct OrbitCamera {
   /// distance at which every one of `points` is inside a frame of shape `aspect`, with a
   /// little air (M31.7). The box fit of `frame` is loose for a curved shape - a doughnut
   /// lies in a box that is mostly empty - so the shapes are framed on their own points.
+  /// The shape has to fit the fraction `stageW` x `stageH` of the frame, measured at each
+  /// point's own depth (a perspective fit, not a distance scaled afterwards).
   static OrbitCamera framePoints(OrbitCamera base, const Vec3& target,
-                                 const std::vector<Vec3>& points, float aspect);
+                                 const std::vector<Vec3>& points, float aspect,
+                                 float stageW = 1.0f, float stageH = 1.0f);
 
   [[nodiscard]] Vec3 eye() const;
   /// World up for the view basis. Looking straight down, the usual +Z is parallel to

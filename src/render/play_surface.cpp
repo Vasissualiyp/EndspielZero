@@ -786,14 +786,15 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   return s;
 }
 
-std::vector<view::Vec3> PlaySurface::framePoints() const {
+std::vector<view::Vec3> PlaySurface::framePoints(const view::Vec3& towardEye) const {
   std::vector<view::Vec3> out;
   out.reserve(patches_.size() * (kSurfaceCorners + 1) + seats_.size());
   for (const SurfacePatch& patch : patches_)
     for (const view::Vec3& p : patch.pos) out.push_back(p);
   // A piece is about a cell tall and stands along the seat's normal; its crown must not
   // be clipped.
-  for (const SurfaceSeat& seat : seats_) out.push_back(seat.centre + seat.normal * 1.1f);
+  for (const SurfaceSeat& seat : seats_)
+    if (dot(seat.normal, towardEye) > 0.0f) out.push_back(seat.centre + seat.normal * 1.1f);
   return out;
 }
 
@@ -827,6 +828,12 @@ float morphFollowBlend(float dt) noexcept {
   return std::clamp(dt * kMorphFollowRate, 0.0f, 1.0f);
 }
 
+namespace {
+view::Vec3 towardCamera(const view::OrbitCamera& cam) {
+  return view::normalize(cam.eye() - cam.target);
+}
+}  // namespace
+
 bool easeMorphFraming(app::Session& session, const BoardOptions& options,
                       SurfacePose pose, float k) {
   if (!options.surface) return false;
@@ -835,7 +842,8 @@ bool easeMorphFraming(app::Session& session, const BoardOptions& options,
   // The look-at is the bounds' centre (M17.11); the distance fits the shape's own points,
   // so a curved shape fills its stage (M31.7).
   const view::Bounds b = surf.bounds();
-  session.easeFrameOnPoints({b.centerX(), b.centerY(), b.centerZ()}, surf.framePoints(), k);
+  session.easeFrameOnPoints({b.centerX(), b.centerY(), b.centerZ()},
+                            surf.framePoints(towardCamera(session.camera())), k);
   return true;
 }
 
@@ -847,7 +855,8 @@ void frameGeometryCamera(app::Session& session, const BoardOptions& options,
       // `bounds()` already pads for the pieces, so headroom would drop the shape down the
       // window (M17.11).
       const view::Bounds b = surf.bounds();
-      session.frameOnPoints({b.centerX(), b.centerY(), b.centerZ()}, surf.framePoints());
+      session.frameOnPoints({b.centerX(), b.centerY(), b.centerZ()},
+                            surf.framePoints(towardCamera(session.camera())));
       return;
     }
   }

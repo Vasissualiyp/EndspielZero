@@ -178,7 +178,8 @@ groups:
   - `--tutorial <n|id>` starts that lesson on the game screen, settled (M31.3), with
     `--tutorial-step <k>` (satisfy k press steps), `--tutorial-hint <rung 0..3>`,
     `--tutorial-wrong`, `--tutorial-solved`; `--tutorial-card <n|id>` shows its card on the
-    Welcome screen; `--coach 0|1` hides or draws the coach panel (setting `tutorial_coach`,
+    Welcome screen, its variant's overture pinned at `--overture-t` (default 0.78, the formed
+    shape); `--coach 0|1` hides or draws the coach panel (setting `tutorial_coach`,
     default on; every one runs the console's own `tutorial` commands);
     `--tutorial-row <variant>` plays that curated row's lessons through the console to its
     last success card (M31.6 round 1), `--tutorial-row-game` goes on into its game, and

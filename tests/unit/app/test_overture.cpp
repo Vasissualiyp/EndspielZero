@@ -288,3 +288,22 @@ TEST_CASE("a capture can set the cycle to an exact point", "[unit]") {
   p.setProgress(-1.0f);
   CHECK_THAT(p.progress(), WithinAbs(0.0f, 1e-6f));
 }
+
+TEST_CASE("a pinned player can change its subject and keeps its progress", "[app][overture]") {
+  // A lesson's card shows its own variant (M30 2.6). A capture pins the progress with
+  // `--overture-t`; the pin is the moment in the cycle, not the subject, so the card's
+  // variant must still be the one drawn at that moment.
+  OverturePlayer p;
+  p.setProgress(0.6f);
+  REQUIRE(p.pinned());
+  p.showSubject(overtureFor("torus"));
+  CHECK(p.current() == Overture::Torus);
+  CHECK(p.pinned());
+  CHECK_THAT(p.progress(), WithinAbs(0.6f, 1e-6f));
+  // An unpinned player is a player's: the shape on screen is not cut off.
+  OverturePlayer q;
+  q.select(Overture::Standard);
+  q.showSubject(overtureFor("klein"));
+  CHECK_FALSE(q.pinned());
+  CHECK(q.current() != Overture::None);
+}

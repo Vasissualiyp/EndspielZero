@@ -167,6 +167,19 @@ class OverturePlayer {
   void setProgress(float t) noexcept;
   [[nodiscard]] bool pinned() const noexcept { return pinned_; }
 
+  /// Name what is being shown. Pinned, the subject changes at once and the pin keeps its
+  /// progress (a capture states a moment in the cycle, not a subject); otherwise it is
+  /// `select`, so a shape on screen is never cut off.
+  void showSubject(Overture o) {
+    if (o == Overture::None) return;
+    if (pinned_) {
+      current_ = o;
+      pending_ = Overture::None;
+    } else {
+      select(o);
+    }
+  }
+
  private:
   Overture current_{Overture::Standard};
   Overture pending_{Overture::None};

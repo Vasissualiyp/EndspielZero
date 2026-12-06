@@ -3263,6 +3263,9 @@ TEST_CASE("a lesson's shape fills its stage (M31.7)", "[render][tutorial]") {
     REQUIRE(created.has_value());
     app::Session& session = **created;
     session.setBoardAspect(1920.0f / 1080.0f);
+    // The stage a lesson leaves (the coach above, the dock below).
+    constexpr float kStageW = 0.806f, kStageH = 0.672f;
+    session.setFramingArea(kStageW, kStageH);
     BoardOptions opts;
     opts.surface = true;
     SurfacePose pose;
@@ -3281,6 +3284,8 @@ TEST_CASE("a lesson's shape fills its stage (M31.7)", "[render][tutorial]") {
       maxY = std::max(maxY, p.y);
     }
     INFO(name << " extent " << (maxX - minX) / kW << " x " << (maxY - minY) / kH);
-    CHECK(std::max((maxX - minX) / kW, (maxY - minY) / kH) >= 0.55f);  // the box fit left a doughnut at 0.37
+    // Of the stage, not of the window: the crowns of the pieces facing the eye are inside
+    // the frame too, which is what keeps a doughnut from reaching the whole stage.
+    CHECK(std::max((maxX - minX) / kW / kStageW, (maxY - minY) / kH / kStageH) >= 0.6f);
   }
 }

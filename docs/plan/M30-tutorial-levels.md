@@ -1390,3 +1390,36 @@ existed from M31.2-M31.6. Sheets in `out/m31/7/` (`sheet_coach1x_*`, `sheet_coac
 `sheet_cards_*`, `sheet_hub_*`, `sheet_lab_strip`, `l5_after`, `l7_after`, `l9_after`), all looked at.
 Gates: `tools/precommit.sh` prints `precommit: OK`; `[render],[app],[view]` 989 cases / 21,735,504
 assertions pass; `[tutorial]` 58 cases / 12,835 assertions; `ctest -L gui` 86/86 (`gui-tutorial-7` is new).
+
+**M31.7 review fixes, round 1, 2026-12-06 (Claude Sonnet 5.5).** All six points of the review
+were right and are fixed. (1) The lab strip is retaken (`out/m31/7/r1/sheet_lab_strip.png`, rows
+in course order): per variant change the previous board's stow (`--tutorial N-1 --stow-t 3`), the
+card, and the deploy at `--deploy-t 6.5`, where the slab on the robot is the lesson's own board (8x14
+slab, the stack of five, ...); lessons 10 and 11 add the neural-VR entry (`--vr-t 8` and `14`).
+Looked at; the deploy tiles now differ per variant. (2) The card's preview could not be captured
+because `Ui::build` skipped the card's subject while the overture was pinned: `OverturePlayer::showSubject`
+now names the subject and keeps a pin's progress (unit test first, `test_overture.cpp`), and
+`--tutorial-card` pins at `--overture-t` (default 0.78, so a capture is the formed shape, not the flat 8x8).
+All twelve cards, console, manifold and lab (`sheet_cards_*.png`) show their shape; `gui-tutorial-7`
+checks card 5 against card 1 (mean diff 18 codes over the overture's region, minimum 10).
+(3) The lesson 9 check now captures both rungs with `--coach 0` (same framing, no hint line) and
+measures the tint itself: blue minus green on two tiles of the fourth board away from the red and
+orange cells rises by 42 and 35 code values (needs 30), and a tile of the top board is unchanged;
+it would not pass without `TutorFocus::board`. (4) Shape framing: `OrbitCamera::framePoints` takes the
+stage fractions and fits exactly in perspective (it was clamped to at least twice the radius away, and
+`Session::framedPoints` divided the distance by the stage height afterwards, which over-pulled);
+`PlaySurface::framePoints(towardEye)` adds a crown only for seats facing the eye. Gain is modest, as
+the review expected: lesson 5 552 x 456 px (was 525 x 450), lesson 7 768 x 540 (was 590 x 425); the test
+now measures the stage a lesson leaves (0.806 x 0.672) and requires >= 0.6 of it (torus 0.64, Mobius 0.75,
+Klein 0.81, cylinder 0.71); pixel thresholds raised to 520 x 430 / 700 x 480. What stays loose is
+the crown allowance (1.1 cells, a king) - without it the torus reaches 0.83 of the stage's height; I kept it
+so pieces are never cut. This framing applies to every game on a shape: `out/m31/7/r1/geo_torus.png`
+and `geo_klein.png` (1920x1080, torus about 59% of the height) against `out/m31/7/before/t_geo.png` (960x540,
+the old box fit, about 37%). (5) The course test reads the screens the shell actually went between
+(`from`/`shell->screen()`) and classifies those; and it counts the lab's real lengths as well
+(`deployLastLock(1) + 1` and `stowTravelSeconds(1)`: 144 s for 9 deploys and 8 stows), which with the
+490 s of lessons is 634 s, over the 600 s of section 4.8 (that is counted with the app's constants,
+539 s); the lab total is asserted <= 660 s and is a fact for the playtest, since each move is skippable.
+(6) The stale `hub3_*` and `t_geo*` captures moved to `out/m31/7/before/` with a README. Gates:
+`tools/precommit.sh` prints `precommit: OK`; `[render],[app],[view]` 990 cases / 21,735,511 assertions pass;
+`gui-tutorial-7` passes; `ctest -L gui` 86/86.
