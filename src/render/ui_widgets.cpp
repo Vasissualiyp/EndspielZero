@@ -495,18 +495,28 @@ bool rowControl(const char* id, const char* label, const view::Theme& theme, ImF
     }
     dl->AddLine(min, ImVec2(max.x, min.y), u32(theme.interfaceRule, 0.8f), 1.0f);
 
-    const float labelHeight = font != nullptr ? font->FontSize : ImGui::GetFontSize();
-    const float top = min.y + (max.y - min.y - labelHeight) * 0.5f;
     const float slide = hovered ? 12.0f * s : 0.0f;
     const float inset = index >= 0 ? 36.0f * s : 12.0f * s;
     const float textX = min.x + inset + slide;
+    const std::string caption = upper(label);
+    // A label longer than its row steps down to fit rather than running past the pane
+    // (a lesson's title at 3x, M31.7).
+    float labelHeight = font != nullptr ? font->FontSize : ImGui::GetFontSize();
+    if (font != nullptr) {
+      float tailWidth = 0.0f;
+      if (tail != nullptr)
+        tailWidth = font->CalcTextSizeA(labelHeight * 0.58f, FLT_MAX, 0.0f, tail).x + 16.0f * s;
+      const float room = max.x - textX - tailWidth - 8.0f * s;
+      const float wide = font->CalcTextSizeA(labelHeight, FLT_MAX, 0.0f, caption.c_str()).x;
+      labelHeight = widgets::fitTitleSize(labelHeight, wide, room);
+    }
+    const float top = min.y + (max.y - min.y - labelHeight) * 0.5f;
 
     const ImU32 labelColor = u32(!usable   ? theme.boneFaint
                                  : primary ? theme.ember
                                  : cold    ? theme.rift
                                  : hot     ? theme.ember
                                            : theme.bone);
-    const std::string caption = upper(label);
     if (font != nullptr) {
       const float small = font->FontSize * 0.58f;
       if (index >= 0) {
@@ -1042,6 +1052,11 @@ std::string lessonsCaption(const std::vector<int>& targetSeconds) {
   return (loaded <= 12 ? std::string(words[loaded]) : std::to_string(loaded)) +
          " short lesson" + (loaded == 1 ? "" : "s") + ", about " +
          (minutes == 1 ? std::string("a minute") : std::to_string(minutes) + " minutes");
+}
+
+ContinueRow continueRow(std::size_t index, const std::string& title) {
+  return {"Continue",
+          "Lesson " + std::to_string(index + 1) + " - " + title + ". Where you left off"};
 }
 
 std::string firstRunCaption(const std::vector<int>& targetSeconds) {

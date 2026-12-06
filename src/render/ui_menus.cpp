@@ -531,9 +531,9 @@ UiRequest Ui::buildWelcome(app::Shell& shell) {
       if (loadable(i)) seconds.push_back(levels[i].doc->targetSeconds);
     std::string note = widgets::lessonsCaption(seconds);
     if (progress && next) {
-      label = "Continue: lesson " + std::to_string(*next + 1) + " - " +
-              levels[*next].doc->title;
-      note = "Where you left off";
+      const widgets::ContinueRow c = widgets::continueRow(*next, levels[*next].doc->title);
+      label = c.label;
+      note = c.note;
     }
     if (menuEntry(label.c_str(), row++, t, actionFont(), width, true, scale_))
       shell.showCard(next.value_or(0));

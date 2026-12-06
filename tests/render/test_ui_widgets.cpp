@@ -614,6 +614,14 @@ TEST_CASE("the first-run offer names the lessons and their time (M31.6)",
   CHECK(firstRunCaption({30, 30}) == "New here? Two short lessons, about a minute.");
   CHECK(firstRunCaption({}).empty());
 }
+TEST_CASE("the hub's continue row is a short word, the lesson is its caption (M31.7)",
+          "[render][widgets][tutorial]") {
+  const auto row = render::widgets::continueRow(2, "A board with no edges");
+  CHECK(row.label == "Continue");
+  CHECK(row.note == "Lesson 3 - A board with no edges. Where you left off");
+  // The row's label has to fit a pane at 3x, where a row is about 14 capital letters wide.
+  CHECK(row.label.size() <= 12);
+}
 #endif
 
 // ---------------------------------------------------------------------- M29 icon buttons
@@ -836,4 +844,55 @@ TEST_CASE("a missing icon falls back to the word, never an empty button",
       h.read(view::Theme::manifold(), "undo", false, true, false, nullptr, nullptr)
           .tooltip);
 }
+
+TEST_CASE("a menu row's label steps down rather than running past its row (M31.7)",
+          "[render][widgets][tutorial]") {
+  // The hub's lesson rows carry a title and a mark ("5  A board with no edges   done");
+  // at 3x in a narrow pane they used to run out of the row and be cut by the pane.
+  ImGuiContext* previous = ImGui::GetCurrentContext();
+  ImGuiContext* context = ImGui::CreateContext();
+  ImGui::SetCurrentContext(context);
+  auto& io = ImGui::GetIO();
+  io.DisplaySize = ImVec2(1280, 720);
+  io.IniFilename = nullptr;
+  ImFontConfig font;
+  font.SizePixels = 15;
+  io.Fonts->AddFontDefault(&font);
+  unsigned char* pixels = nullptr;
+  int w = 0, h = 0;
+  io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+  const auto glyphRight = [&](const char* label, float width) {
+    ImGui::NewFrame();
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(ImVec2(1000, 300));
+    ImGui::Begin("rows", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
+    auto* dl = ImGui::GetWindowDrawList();
+    dl->Flags &= ~ImDrawListFlags_AntiAliasedLinesUseTex;
+    const int start = dl->VtxBuffer.Size;
+    (void)render::widgets::menuEntry(label, 3, view::Theme::console(), ImGui::GetFont(),
+                                     width, true, 3.0f);
+    const ImVec2 max = ImGui::GetItemRectMax();
+    ImGui::End();
+    ImGui::PopStyleVar();
+    const auto white = ImGui::GetFontTexUvWhitePixel();
+    float right = 0;
+    for (int i = start; i < dl->VtxBuffer.Size; ++i) {
+      const auto& v = dl->VtxBuffer[i];
+      if (v.uv.x != white.x || v.uv.y != white.y) right = std::max(right, v.pos.x);
+    }
+    ImGui::EndFrame();
+    return std::pair<float, float>{right, max.x};
+  };
+  (void)glyphRight("warm up", 300);
+  const auto longRow =
+      glyphRight("5  A board with no edges   done", 300);
+  CHECK(longRow.first <= longRow.second);
+  const auto shortRow = glyphRight("Continue", 300);
+  CHECK(shortRow.first <= shortRow.second);
+  ImGui::DestroyContext(context);
+  ImGui::SetCurrentContext(previous);
+}
+
 #endif

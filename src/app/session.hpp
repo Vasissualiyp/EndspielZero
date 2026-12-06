@@ -35,6 +35,9 @@ struct TutorFocus {
   CellId from{kInvalidCell};
   std::vector<CellId> targets;
   bool advisory{false};
+  /// The cells of the board the first target stands on, when a stack hides most of it
+  /// (M31.7): marked faintly, so the piece can be found anywhere in the stack.
+  std::vector<CellId> board;
 };
 
 enum class ActionKind : std::uint8_t {
@@ -392,6 +395,13 @@ class Session {
   /// off-centre (M17.24).
   void easeFrameOn(const view::Bounds& b, float headroom, float k);
 
+  /// `frameOn` / `easeFrameOn` for a shape: the camera looks at `target` from the nearest
+  /// distance at which every one of `points` is inside the stage, at the player's own
+  /// angle (M31.7). A curved shape fills its stage; the box of its bounds did not.
+  void frameOnPoints(const view::Vec3& target, const std::vector<view::Vec3>& points);
+  void easeFrameOnPoints(const view::Vec3& target, const std::vector<view::Vec3>& points,
+                         float k);
+
   /// Look straight down with no perspective, for a machine that would rather not draw
   /// the scene in three dimensions - and for a player who simply prefers a diagram.
   void setFlatView(bool flat);
@@ -655,6 +665,8 @@ class Session {
   CellId selected_{kInvalidCell};
   float boardAspect_{1.3f};
   float stageWidth_{1}, stageHeight_{1};
+  [[nodiscard]] view::OrbitCamera framedPoints(
+      const view::Vec3& target, const std::vector<view::Vec3>& points) const;
   [[nodiscard]] view::OrbitCamera framedCamera(const view::Bounds& b,
                                                float headroom) const;
   float pullBack_{0.0f};

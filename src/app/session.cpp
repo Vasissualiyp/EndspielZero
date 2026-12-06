@@ -656,6 +656,33 @@ void Session::easeFrameOn(const view::Bounds& b, float headroom, float k) {
   applyViewMode();
 }
 
+view::OrbitCamera Session::framedPoints(const view::Vec3& target,
+                                        const std::vector<view::Vec3>& points) const {
+  auto cam = view::OrbitCamera::framePoints(camera_, target, points,
+                                            boardAspect_ * stageWidth_ / stageHeight_);
+  const float old = cam.distance;
+  cam.distance /= stageHeight_;
+  cam.farZ += cam.distance - old;
+  return cam;
+}
+
+void Session::frameOnPoints(const view::Vec3& target,
+                            const std::vector<view::Vec3>& points) {
+  camera_ = framedPoints(target, points);
+  framedOnce_ = true;
+  applyViewMode();
+}
+
+void Session::easeFrameOnPoints(const view::Vec3& target,
+                                const std::vector<view::Vec3>& points, float k) {
+  const view::OrbitCamera want = framedPoints(target, points);
+  const float t = std::clamp(k, 0.0f, 1.0f);
+  camera_.target = camera_.target + (want.target - camera_.target) * t;
+  camera_.distance = camera_.distance + (want.distance - camera_.distance) * t;
+  framedOnce_ = true;
+  applyViewMode();
+}
+
 const Move* Session::findMove(CellId from, CellId to) const {
   const Move* best = nullptr;
   for (const Move& m : game_->legalMoves()) {
@@ -984,6 +1011,8 @@ void Session::refreshHints() {
     std::vector<CellId> marks{tutorFocus_->from};
     marks.insert(marks.end(), tutorFocus_->targets.begin(), tutorFocus_->targets.end());
     snapshot_.setPeekMoves(std::move(marks));
+  } else if (tutorFocus_ && !tutorFocus_->board.empty() && !reviewPly_) {
+    snapshot_.setPeekMoves(tutorFocus_->board);
   }
   snapshot_.setHint({}, {}, {}, {});
   snapshot_.setHover(kInvalidCell);

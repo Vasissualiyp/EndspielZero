@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "app/debug_console.hpp"
+#include "app/screen_transition.hpp"
 #include "app/shell.hpp"
 #include "app/tutorial.hpp"
 #include "io/notation.hpp"
@@ -493,6 +494,32 @@ TEST_CASE("lesson 9's AXES then INITIAL steps run in order and INITIAL cannot co
   std::swap(bad.doc->steps[0], bad.doc->steps[1]);
   const VariantSpec v = test::loadVariant("cube5");
   CHECK_FALSE(validateLevel(*bad.doc, v).has_value());
+}
+
+TEST_CASE("rung 3 marks the whole board the target stands on, in a stack (M31.7)",
+          "[app][tutorial]") {
+  // The stacked view hides most of every lower board; the goal's whole board is lit so the
+  // piece can be found anywhere in the stack.
+  auto shell = makeShell(tempSettings("tutor-board.conf"));
+  REQUIRE(shell->startLevel(8).has_value());
+  doPresses(*shell);
+  for (int i = 0; i < 3; ++i) shell->tutorial().requestHint(*shell->session());
+  REQUIRE(shell->tutorial().rung() == 3);
+  const Session& s = *shell->session();
+  const DimSpec& d = s.variant().dims;
+  const CellId knight = cellOf(*shell, "(2,0,3)");
+  std::size_t marked = 0;
+  for (const CellId c : s.snapshot().peekMoves()) {
+    CHECK(d.toCoord(c).c[2] == d.toCoord(knight).c[2]);
+    ++marked;
+  }
+  CHECK(marked == 25);  // the fourth board of the cube5 stack: 5 x 5 cells
+  // The rook stays selected and only the knight's cell is a lit target.
+  CHECK(s.selected() == cellOf(*shell, "(2,0,0)"));
+  // A flat lesson marks no board.
+  REQUIRE(shell->startLevel(0).has_value());
+  for (int i = 0; i < 3; ++i) shell->tutorial().requestHint(*shell->session());
+  CHECK(shell->session()->snapshot().peekMoves().empty());
 }
 
 TEST_CASE("a press step is satisfied by its predicate and a move during it is wrong",
@@ -1196,4 +1223,199 @@ TEST_CASE("the first-run offer and the surprise caption", "[app][tutorial]") {
   CHECK(shell->lastSurprise().empty());
   const std::string v = shell->surpriseVariant();
   CHECK(shell->lastSurprise() == v);
+}
+
+// ---------------------------------------------------------------------------------- M31.7
+// The acceptance of the whole course (M30 section 4): one walk through every lesson in order,
+// its timing, its words, and a way back from every screen of the flow.
+
+namespace {
+/// Play a lesson's move step the way a player would: its presses, then the first goal move.
+void solveLesson(Shell& shell) {
+  doPresses(shell);
+  Session& s = *shell.session();
+  const auto& step = shell.tutorial().levels()[*shell.tutorial().current()].doc->steps.back();
+  if (step.goal == io::TutorGoal::Play) {
+    // A game: the player's moves are a level-2 search's choices, the computer answers.
+    int guard = 0;
+    while (shell.tutorial().phase() == TutorPhase::Playing && ++guard < 40) {
+      s.startHintSearch(2);
+      const std::optional<Move> pick = s.finishHintSearch();
+      REQUIRE(pick.has_value());
+      Action a;
+      a.kind = ActionKind::ClickCell;
+      a.cell = pick->from;
+      REQUIRE(s.apply(a).has_value());
+      a.cell = pick->to;
+      REQUIRE(s.apply(a).has_value());
+      while (s.advanceAnimation(1.0f)) {
+      }
+      s.finishEngineMove();
+      while (s.advanceAnimation(1.0f)) {
+      }
+      shell.advanceTutorial(0.016f);
+      if (s.game().result() != GameResult::InProgress) break;
+    }
+    return;
+  }
+  const auto goals = goalMoves(s.game(), step);
+  REQUIRE_FALSE(goals.empty());
+  Action a;
+  a.kind = ActionKind::ClickCell;
+  a.cell = goals.front().from;
+  REQUIRE(s.apply(a).has_value());
+  a.cell = goals.front().to;
+  REQUIRE(s.apply(a).has_value());
+  while (s.advanceAnimation(1.0f)) {
+  }
+  shell.advanceTutorial(0.016f);
+}
+}  // namespace
+
+TEST_CASE("the whole course is solved in order through one shell, and its time adds up",
+          "[app][tutorial][acceptance]") {
+  auto shell = makeShell(tempSettings("tutor-whole.conf"));
+  const auto count = shell->tutorial().levels().size();
+  REQUIRE(count == 12);
+  // Section 4 item 4: each puzzle at most a minute, the eleven of them at most nine.
+  int puzzleSeconds = 0;
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto& doc = *shell->tutorial().levels()[i].doc;
+    if (doc.steps.back().goal == io::TutorGoal::Play) continue;  // the game: 120 s by design
+    CHECK(doc.targetSeconds <= 60);
+    puzzleSeconds += doc.targetSeconds;
+  }
+  CHECK(puzzleSeconds <= 540);
+  // The hub's first row opens lesson 1's card; START deploys it.
+  shell->leaveTutorial();
+  shell->showCard(0);
+  REQUIRE(shell->cardLevel().has_value());
+  float transitions = 0;
+  CHECK(classifyMove(Screen::Welcome, Screen::Game) == ScreenMove::MenuToGame);
+  transitions += kDeploySeconds;
+  int stows = 0, deploys = 1;
+  REQUIRE(shell->startLevel(0).has_value());
+  for (std::size_t i = 0; i < count; ++i) {
+    INFO("lesson " << i + 1);
+    REQUIRE(shell->tutorialActive());
+    REQUIRE(shell->tutorial().current() == std::optional<std::size_t>(i));
+    const std::string id = shell->tutorial().levels()[i].doc->id;
+    solveLesson(*shell);
+    const bool game = shell->tutorial().levels()[i].doc->steps.back().goal ==
+                      io::TutorGoal::Play;
+    CHECK(shell->tutorial().phase() == (game ? TutorPhase::Complete : TutorPhase::Solved));
+    CHECK(has(shell->settings().tutorialDone, id.c_str()));
+    if (i + 1 == count) break;
+    const std::string before = shell->currentVariant();
+    shell->nextLevel();
+    if (shell->screen() == Screen::Welcome) {
+      // A variant change: the board stows to the card, START deploys the next one.
+      CHECK(shell->tutorial().levels()[i + 1].doc->variant != before);
+      REQUIRE(shell->cardLevel().has_value());
+      CHECK(classifyMove(Screen::Game, Screen::Welcome) == ScreenMove::GameToMenu);
+      CHECK(classifyMove(Screen::Welcome, Screen::Game) == ScreenMove::MenuToGame);
+      transitions += kStowSeconds + kDeploySeconds;
+      ++stows;
+      ++deploys;
+      REQUIRE(shell->startLevel(*shell->cardLevel()).has_value());
+    } else {
+      CHECK(shell->screen() == Screen::Game);
+      CHECK(shell->tutorial().levels()[i + 1].doc->variant == before);
+    }
+  }
+  // Eight variant changes: standard, cylinder, torus, mobius, klein, cube5, hyper4, 5d,
+  // and back to the cylinder for the game.
+  CHECK(stows == 8);
+  CHECK(deploys == 9);
+  // The machine's moves plus the lessons' own time, before the game: the ten-minute promise.
+  INFO("lessons " << puzzleSeconds << " s, transitions " << transitions << " s");
+  CHECK(static_cast<float>(puzzleSeconds) + transitions <= 600.0f);
+  CHECK(shell->settings().tutorialDone.size() > 0);
+}
+
+TEST_CASE("every screen of the tutorial has a way back", "[app][tutorial][acceptance]") {
+  auto shell = makeShell(tempSettings("tutor-back.conf"));
+  // MainMenu -> hub -> card -> hub -> menu.
+  shell->leaveTutorial();
+  CHECK(shell->screen() == Screen::Welcome);
+  CHECK_FALSE(shell->cardLevel().has_value());
+  shell->showCard(2);
+  REQUIRE(shell->cardLevel().has_value());
+  shell->back();  // Esc on a card: the hub
+  CHECK(shell->screen() == Screen::Welcome);
+  CHECK_FALSE(shell->cardLevel().has_value());
+  shell->back();  // Back on the hub: the main menu
+  CHECK(shell->screen() == Screen::MainMenu);
+  // A lesson: Esc pauses, the pause menu's Lessons row returns to the hub.
+  shell->showCard(0);
+  REQUIRE(shell->startLevel(0).has_value());
+  CHECK(shell->screen() == Screen::Game);
+  shell->back();
+  CHECK(shell->screen() == Screen::Paused);
+  shell->leaveTutorial();
+  CHECK(shell->screen() == Screen::Welcome);
+  CHECK_FALSE(shell->tutorialActive());
+}
+
+TEST_CASE("the words of the course: short, plain, defined before use",
+          "[app][tutorial][acceptance]") {
+  auto shell = makeShell(tempSettings("tutor-words.conf"));
+  const auto& levels = shell->tutorial().levels();
+  REQUIRE(levels.size() == 12);
+  const auto lower = [](std::string t) {
+    for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return t;
+  };
+  const auto sentences = [](const std::string& t) {
+    int n = 0;
+    for (std::size_t i = 0; i < t.size(); ++i)
+      if ((t[i] == '.' || t[i] == '!' || t[i] == '?') && (i + 1 == t.size() || t[i + 1] == ' '))
+        ++n;
+    return n;
+  };
+  // A term counts as used when it appears as a whole word (so "dimension" is not found in
+  // "dimensions" only if the lesson spells the plural: the glossary lists the singular).
+  const auto uses = [&](const std::string& text, std::string_view term) {
+    const std::string t = lower(text);
+    const std::string w = lower(std::string(term));
+    for (std::size_t at = t.find(w); at != std::string::npos; at = t.find(w, at + 1)) {
+      const bool before = at == 0 || !std::isalpha(static_cast<unsigned char>(t[at - 1]));
+      const std::size_t end = at + w.size();
+      const bool after = end >= t.size() || !std::isalpha(static_cast<unsigned char>(t[end]));
+      if (before && after) return true;
+    }
+    return false;
+  };
+  std::vector<std::string> introduced;
+  for (std::size_t k = 0; k < levels.size(); ++k) {
+    REQUIRE(levels[k].doc.has_value());
+    const io::TutorialLevelDoc& d = *levels[k].doc;
+    INFO("lesson " << k + 1 << " " << d.id);
+    for (const std::string& term : d.terms) {
+      bool known = false;
+      for (const GlossaryEntry& g : glossary()) known = known || g.term == term;
+      CHECK(known);
+      introduced.push_back(term);
+    }
+    std::vector<std::string> texts{d.title, d.idea, d.solved};
+    for (const io::TutorialStep& st : d.steps) {
+      texts.push_back(st.text);
+      if (!st.hint.empty()) texts.push_back(st.hint);
+      CHECK(st.text.size() <= 160);
+      CHECK(st.hint.size() <= 120);
+    }
+    for (const std::string& text : texts) {
+      INFO("text: " << text);
+      CHECK(sentences(text) <= 2);
+      // No cell on a board above two dimensions is ever named to the player.
+      for (std::size_t i = 0; i + 1 < text.size(); ++i)
+        CHECK_FALSE((text[i] == '(' && std::isdigit(static_cast<unsigned char>(text[i + 1]))));
+      for (const GlossaryEntry& g : glossary()) {
+        if (!uses(text, g.term)) continue;
+        INFO("term " << g.term);
+        CHECK(std::find(introduced.begin(), introduced.end(), std::string(g.term)) !=
+              introduced.end());
+      }
+    }
+  }
 }

@@ -2641,6 +2641,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
   pinnedSeam_ = session.seamHoverPin();
   tutorRing_.clear();
   coachHeight_ = 0.0f;
+  coachBodyLines_ = 0;
   const VariantSpec& v = session.variant();
   const Game& game = session.game();
   auto* display = static_cast<ImFont*>(fontDisplay_);
@@ -3715,6 +3716,9 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     coachDocked = place.docked;
     coachPanel = place.rect;
     coachHeight_ = h;
+    coachBodyLines_ = static_cast<int>(
+        std::lround(bodyF->CalcTextSizeA(bodyF->FontSize * k, FLT_MAX, wrap, body.c_str()).y /
+                    (bodyF->FontSize * k)));
     beginFramed("##tutor", ImVec2(place.rect.x, place.rect.y), ImVec2(0, 0),
                 (scrolls || coachDocked) ? ImVec2(place.rect.width, h) : ImVec2(0, 0));
     ImGui::Dummy(ImVec2(wrap, 0));

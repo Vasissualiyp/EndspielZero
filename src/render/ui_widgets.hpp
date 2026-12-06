@@ -216,6 +216,14 @@ void eyebrow(const char* text, const view::Theme& theme, ImFont* monoFont, float
 /// Twelve short lessons, about 10 minutes." - empty when no lesson loaded.
 [[nodiscard]] std::string firstRunCaption(const std::vector<int>& targetSeconds);
 
+/// The hub's "continue" row (M31.7): a short label that fits a row at any scale, with the
+/// lesson named in the caption under it. `index` is the 0-based lesson.
+struct ContinueRow {
+  std::string label;
+  std::string note;
+};
+[[nodiscard]] ContinueRow continueRow(std::size_t index, const std::string& title);
+
 /// The size a title of natural `size` and width `wide` is set at in a pane `room` wide:
 /// it steps down to fit, to half at the least (M31.3 review, round 2).
 [[nodiscard]] float fitTitleSize(float size, float wide, float room) noexcept;

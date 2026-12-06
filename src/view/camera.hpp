@@ -96,6 +96,13 @@ struct OrbitCamera {
   /// once the interface takes its rails.
   static OrbitCamera frame(const Bounds& b, float aspect = 1.3f, float headroom = 1.4f);
 
+  /// `base` (its angle, roll and field of view) looking at `target` from the nearest
+  /// distance at which every one of `points` is inside a frame of shape `aspect`, with a
+  /// little air (M31.7). The box fit of `frame` is loose for a curved shape - a doughnut
+  /// lies in a box that is mostly empty - so the shapes are framed on their own points.
+  static OrbitCamera framePoints(OrbitCamera base, const Vec3& target,
+                                 const std::vector<Vec3>& points, float aspect);
+
   [[nodiscard]] Vec3 eye() const;
   /// World up for the view basis. Looking straight down, the usual +Z is parallel to
   /// the view direction and gives a degenerate basis, so the board's +Y takes over.

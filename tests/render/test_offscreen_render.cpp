@@ -6054,6 +6054,156 @@ TEST_CASE(
   }
 }
 
+TEST_CASE(
+    "every lesson's coach, the hub and every card read at 0.6x, 1x and 3x (M31.7)",
+    "[render][gpu][tutorial][acceptance]") {
+  if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
+  SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+  REQUIRE(SDL_Init(SDL_INIT_VIDEO));
+  struct SdlGuard {
+    ~SdlGuard() { SDL_Quit(); }
+  } sdl;
+  const auto overlaps = [](const ImGuiWindow* a, const ImGuiWindow* b) {
+    return a->Pos.x < b->Pos.x + b->Size.x && b->Pos.x < a->Pos.x + a->Size.x &&
+           a->Pos.y < b->Pos.y + b->Size.y && b->Pos.y < a->Pos.y + a->Size.y;
+  };
+  struct Setup {
+    int width, height;
+    float scale;
+  };
+  // Section 4.6: 1920x1080 at 1x and 3x, 1280x720 at 1x; the hub and the cards also at
+  // 0.6x; and a 960x540 3x smoke frame that must not crash.
+  for (const Setup& setup : {Setup{1920, 1080, 1.0f}, Setup{1920, 1080, 3.0f},
+                             Setup{1280, 720, 1.0f}, Setup{1920, 1080, 0.6f},
+                             Setup{960, 540, 3.0f}}) {
+    SDL_Window* window =
+        SDL_CreateWindow("acceptance", setup.width, setup.height, SDL_WINDOW_HIDDEN);
+    REQUIRE(window != nullptr);
+    struct WindowGuard {
+      SDL_Window* window;
+      ~WindowGuard() { SDL_DestroyWindow(window); }
+    } guard{window};
+    const bool smoke = setup.width == 960;
+    const bool coaches = setup.scale >= 1.0f && !smoke;
+    const float W = static_cast<float>(setup.width), H = static_cast<float>(setup.height);
+    for (const auto& theme : {view::Theme::console(), view::Theme::manifold()}) {
+      CAPTURE(setup.width, setup.scale, theme.liveControls);
+      const auto path = std::filesystem::path(CB_BINARY_DIR) / "acceptance-ui.conf";
+      std::filesystem::remove(path);
+      auto shell = app::Shell::create({"standard"}, path);
+      shell->settings().vsync = false;
+      shell->setVariantLoader([](const std::string& name) -> Result<VariantSpec> {
+        return test::loadVariant(name);
+      });
+      shell->tutorial().setLevels(
+          io::loadTutorialLevels(test::repoRoot() / "assets/tutorial/levels"));
+      REQUIRE(shell->tutorial().levels().size() == 12);
+      auto ui = Ui::create(gpu().ctx, window, theme);
+      REQUIRE(ui.has_value());
+      REQUIRE((*ui)->setScale(setup.scale).has_value());
+      const auto frame = [&](float dt = 0.1f) {
+        (*ui)->tick(dt);
+        (*ui)->newFrame();
+        (void)(*ui)->build(*shell, 60);
+        (*ui)->endFrame();
+      };
+      const auto settle = [&] {
+        for (int i = 0; i < 12; ++i) frame(1.0f);
+      };
+      const auto checkCoach = [&](const std::string& what) {
+        INFO(what);
+        const auto* coach = ImGui::FindWindowByName("##tutor");
+        REQUIRE(coach != nullptr);
+        CHECK(coach->Active);
+        CHECK(coach->Pos.x >= 0);
+        CHECK(coach->Pos.y >= 0);
+        CHECK(coach->Pos.x + coach->Size.x <= W + 0.5f);
+        CHECK(coach->Pos.y + coach->Size.y <= H + 0.5f);
+        for (const char* other : {"##status", "##controls", "##variant"}) {
+          const auto* w = ImGui::FindWindowByName(other);
+          REQUIRE(w != nullptr);
+          CHECK_FALSE(overlaps(coach, w));
+        }
+        for (const char* other : {"##recent", "##captured"}) {
+          const auto* w = ImGui::FindWindowByName(other);
+          if (w != nullptr && w->Active) CHECK_FALSE(overlaps(coach, w));
+        }
+        CHECK((*ui)->coachBodyLines() >= 1);
+        CHECK((*ui)->coachBodyLines() <= 5);
+        for (const ImGuiWindow* c : coach->DC.ChildWindows)
+          if (std::strstr(c->Name, "##tutortext") != nullptr)
+            CHECK(c->ScrollMax.y <= 0.5f);
+      };
+      // The press that satisfies a step, the way the dock's button writes its state.
+      const auto press = [&](const io::TutorialStep& step) {
+        if (step.control == "ADJ") shell->settings().showAdjacent = true;
+        if (step.control == "SHAPE") shell->settings().geometryView = true;
+        if (step.control == "CAMERA") shell->settings().cameraMode = "route";
+        if (step.control == "AXES" || step.control == "INITIAL") {
+          app::Action a;
+          a.kind = app::ActionKind::SetScreenAxes;
+          const DimSpec& d = shell->session()->variant().dims;
+          a.text = step.control == "INITIAL" ? std::string("initial")
+                                             : d.name(0) + "," + d.name(1);
+          a.gridVertical = false;
+          REQUIRE(shell->session()->apply(a).has_value());
+        }
+        shell->advanceTutorial(0.016f);
+      };
+      if (coaches || smoke) {
+        for (std::size_t i = 0; i < shell->tutorial().levels().size(); ++i) {
+          CAPTURE(i);
+          REQUIRE(shell->startLevel(i).has_value());
+          settle();
+          for (;;) {
+            const auto* step = shell->tutorial().currentStep();
+            REQUIRE(step != nullptr);
+            if (!smoke)
+              checkCoach("lesson " + std::to_string(i + 1) + " step " +
+                         std::to_string(shell->tutorial().step()));
+            if (step->goal != io::TutorGoal::Press) break;
+            const io::TutorialStep pressed = *step;
+            press(pressed);
+            settle();
+          }
+          // The longest the coach gets: every rung of the hint ladder, then solved.
+          for (int rung = 1; rung <= 3 && !smoke; ++rung) {
+            shell->tutorial().requestHint(*shell->session());
+            settle();
+            checkCoach("lesson " + std::to_string(i + 1) + " rung " + std::to_string(rung));
+          }
+          CHECK(gpu().ctx.takeValidationMessages().empty());
+        }
+      }
+      // The hub and every card: scrolling, never clipped.
+      shell->leaveTutorial();
+      shell->settings().tutorialDone = "pick-up,mate";
+      shell->settings().tutorialLast = "mate";
+      REQUIRE(shell->screen() == app::Screen::Welcome);
+      settle();
+      const auto paneInside = [&](const char* name) {
+        const ImGuiWindow* body = nullptr;
+        for (const ImGuiWindow* w : GImGui->Windows)
+          if (w->Active && std::strstr(w->Name, name) != nullptr) body = w;
+        REQUIRE(body != nullptr);
+        CHECK(body->Pos.x >= -0.5f);
+        CHECK(body->Pos.y >= -0.5f);
+        CHECK(body->Pos.x + body->Size.x <= W + 0.5f);
+        CHECK(body->Pos.y + body->Size.y <= H + 0.5f);
+      };
+      paneInside("##welcomebody");
+      for (std::size_t i = 0; i < shell->tutorial().levels().size(); ++i) {
+        CAPTURE(i);
+        shell->showCard(i);
+        settle();
+        paneInside("##cardbody");
+        CHECK(gpu().ctx.takeValidationMessages().empty());
+      }
+      CHECK(gpu().ctx.takeValidationMessages().empty());
+    }
+  }
+}
+
 #endif  // CB_HAVE_IMGUI
 
 #endif  // CB_HAVE_VULKAN

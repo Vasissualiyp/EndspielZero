@@ -230,6 +230,18 @@ void Tutorial::applyHelp(Session& s) {
       f.from = goal.front().from;
       for (const Move& m : goal)
         if (m.from == f.from) f.targets.push_back(m.to);
+      // In a stack of boards (a third spatial axis or more) most of a lower board is
+      // hidden: mark the whole board the first target is on (M31.7).
+      const DimSpec& d = s.variant().dims;
+      if (d.dims() >= 3 && !s.game().isTemporal() && !f.targets.empty()) {
+        const Coord want = d.toCoord(f.targets.front());
+        for (CellId c = 0; c < d.cellCount(); ++c) {
+          const Coord at = d.toCoord(c);
+          bool same = true;
+          for (std::uint8_t i = 2; i < d.dims(); ++i) same = same && at.c[i] == want.c[i];
+          if (same) f.board.push_back(c);
+        }
+      }
       focus = std::move(f);
     }
   }

@@ -201,6 +201,9 @@ class Ui {
   }
   /// The dock control the tutor ringed in the last game frame ("" when none).
   [[nodiscard]] const std::string& tutorRing() const noexcept { return tutorRing_; }
+  /// How many lines the coach's instruction wrapped to in the last game frame (0: none),
+  /// for the readability check of M31.7.
+  [[nodiscard]] int coachBodyLines() const noexcept { return coachBodyLines_; }
 
   /// Advance the shell's own clock. The menus animate continuously - the manifold
   /// turns, the field drifts - so the interface needs time, which only the main loop
@@ -469,6 +472,7 @@ class Ui {
   float coachHeight_{
       0.0f};              ///< the tutor coach's measured height this frame (0: no coach)
   HudRect coachPanel_{};  ///< where it was drawn
+  int coachBodyLines_{0};  ///< the instruction's wrapped line count
   std::optional<float> captureAge_;
   HudEvents hudEvents_;
   std::optional<float> resultAge_;

@@ -3252,3 +3252,35 @@ TEST_CASE("a torus3d slide of one lap is the identity", "[render]") {
   CHECK(maxDelta(1.5f, 0.0f, 1.5f + lapU, 0.0f) < 1e-3f);
   CHECK(maxDelta(0.0f, 1.5f, 0.0f, 1.5f + lapV) < 1e-3f);
 }
+
+TEST_CASE("a lesson's shape fills its stage (M31.7)", "[render][tutorial]") {
+  // M31.4/M31.5 review: the doughnut (lesson 5) and the Mobius band (lesson 7) were drawn
+  // in a fifth of the screen, too small to read the target and the knight on them. The
+  // frame of a settled shape fits what the shape occupies, so the projected seats must
+  // reach most of the stage's width or height.
+  for (const char* name : {"torus", "mobius", "klein", "cylinder"}) {
+    auto created = app::Session::create(test::loadVariant(name));
+    REQUIRE(created.has_value());
+    app::Session& session = **created;
+    session.setBoardAspect(1920.0f / 1080.0f);
+    BoardOptions opts;
+    opts.surface = true;
+    SurfacePose pose;
+    pose.formed = 1.0f;
+    frameGeometryCamera(session, opts, pose);
+    const PlaySurface surf = PlaySurface::build(test::loadVariant(name), pose);
+    const view::OrbitCamera cam = session.camera();
+    constexpr float kW = 1920.0f, kH = 1080.0f;
+    const float aspect = kW / kH;
+    float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
+    for (const SurfaceSeat& seat : surf.seats()) {
+      const auto p = cam.project(seat.centre, aspect, kW, kH);
+      minX = std::min(minX, p.x);
+      maxX = std::max(maxX, p.x);
+      minY = std::min(minY, p.y);
+      maxY = std::max(maxY, p.y);
+    }
+    INFO(name << " extent " << (maxX - minX) / kW << " x " << (maxY - minY) / kH);
+    CHECK(std::max((maxX - minX) / kW, (maxY - minY) / kH) >= 0.55f);  // the box fit left a doughnut at 0.37
+  }
+}

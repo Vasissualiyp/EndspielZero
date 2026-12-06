@@ -418,6 +418,10 @@ class PlaySurface {
   /// bounds are the wrong answer: the surface is a different size and sits somewhere
   /// else entirely, which is why the board first arrived off in a corner.
   [[nodiscard]] view::Bounds bounds() const noexcept { return bounds_; }
+  /// The points a camera frames: every patch's corners and the top of a piece standing on
+  /// each seat (M31.7). Unlike `bounds()`, whose box is mostly empty round a curved shape,
+  /// these are what is actually drawn.
+  [[nodiscard]] std::vector<view::Vec3> framePoints() const;
 
   /// The surface point at a lattice coordinate, in *cells* (fractional allowed), in the
   /// pose the board was built with. On a parametrised two-dimensional shape this is the

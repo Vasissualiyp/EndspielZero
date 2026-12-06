@@ -227,7 +227,7 @@ if(TARGET endspielzero_gui)
   # One ctest per slice (M31.6 round 1): each takes a few minutes and runs on its own, so a
   # loaded machine times out one slice, not the whole course. Shared helpers are in
   # tutorial_common.cmake.
-  foreach(slice 3 4 5 6)
+  foreach(slice 3 4 5 6 7)
     add_test(NAME gui-tutorial-${slice}
       COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:endspielzero_gui>
               -DWORKDIR=${PROJECT_SOURCE_DIR} -DOUT_DIR=${CMAKE_BINARY_DIR}/render-captures

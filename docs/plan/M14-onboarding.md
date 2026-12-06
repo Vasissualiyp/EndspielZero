@@ -175,8 +175,8 @@ unknown, the exotic vocabulary is covered, and every word of every curated capti
 plain-English scaffolding or a glossary term, so a caption that reaches for a new exotic word
 fails until it is defined. Still to build: per-piece reachability.
 
-Planned but not built: M14.3 (the played tutorial), the rest of M14.4 (per-piece
-reachability), M14.5 (the accessibility pass). It reads variant
+Planned but not built: the rest of M14.4 (per-piece reachability) (M14.3, the played tutorial, was
+built as M30/M31: see the entry at the end of this Status; M14.5's scale pass is below). It reads variant
 descriptions and difficulty (already in the variant data), the move preview
 (`expandAtom`/`tracePath`, M4/M5) and the visuals M11/M13 produce; it does **not** depend on
 M7's editors, so Release Wave 2 can run M14 and M7's board and gamemode editors in either order.
@@ -237,3 +237,16 @@ Implemented: the real-pointer regression first failed for both themes, then
 passed with START/BACK outside the scrolling body. The 1080p 3× artifact now
 shows both actions; the options scroll within the body. Before/after captures
 are in `out/m23/finish/library-footer-{before,after}.png`.
+
+### M14.3 built as M30/M31 (2026-12-06)
+
+The played tutorial is `docs/plan/M30-tutorial-levels.md` (the design) and its seven M31 slices:
+twelve lessons (`assets/tutorial/levels/NN-<id>.toml`, one idea and one move each, the last a
+real game against the computer), the `app::Tutorial` judge with its three-rung hint ladder and
+UNDO recovery, the coach on the game screen, the hub and the lesson cards on the Welcome screen,
+the curated "Start here" rows that teach their own board and then play it, and the first-run
+offer on the main menu. M31.7 is its acceptance: the whole course walked through one shell, its
+time (490 s of lessons plus 49 s of stows and deploys, under the ten-minute promise), its words,
+and its coach, hub and cards read at 0.6x, 1x and 3x. What M14.3 asked for and the tutorial does
+not do: it never shows an empty board, but it does not teach per-piece reachability (the rest of
+M14.4).

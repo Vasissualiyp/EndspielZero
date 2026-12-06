@@ -786,6 +786,17 @@ PlaySurface PlaySurface::build(const VariantSpec& v, SurfacePose pose) {
   return s;
 }
 
+std::vector<view::Vec3> PlaySurface::framePoints() const {
+  std::vector<view::Vec3> out;
+  out.reserve(patches_.size() * (kSurfaceCorners + 1) + seats_.size());
+  for (const SurfacePatch& patch : patches_)
+    for (const view::Vec3& p : patch.pos) out.push_back(p);
+  // A piece is about a cell tall and stands along the seat's normal; its crown must not
+  // be clipped.
+  for (const SurfaceSeat& seat : seats_) out.push_back(seat.centre + seat.normal * 1.1f);
+  return out;
+}
+
 const std::array<float, kFlexSide>& flexFractions() noexcept {
   static const std::array<float, kFlexSide> fractions = [] {
     std::array<float, kFlexSide> f{};
@@ -821,8 +832,10 @@ bool easeMorphFraming(app::Session& session, const BoardOptions& options,
   if (!options.surface) return false;
   const PlaySurface surf = PlaySurface::build(session.variant(), pose);
   if (surf.empty()) return false;
-  // `bounds()` already pads for the pieces, so headroom stays 0 (M17.11).
-  session.easeFrameOn(surf.bounds(), 0.0f, k);
+  // The look-at is the bounds' centre (M17.11); the distance fits the shape's own points,
+  // so a curved shape fills its stage (M31.7).
+  const view::Bounds b = surf.bounds();
+  session.easeFrameOnPoints({b.centerX(), b.centerY(), b.centerZ()}, surf.framePoints(), k);
   return true;
 }
 
@@ -833,7 +846,8 @@ void frameGeometryCamera(app::Session& session, const BoardOptions& options,
     if (!surf.empty()) {
       // `bounds()` already pads for the pieces, so headroom would drop the shape down the
       // window (M17.11).
-      session.frameOn(surf.bounds(), 0.0f);
+      const view::Bounds b = surf.bounds();
+      session.frameOnPoints({b.centerX(), b.centerY(), b.centerZ()}, surf.framePoints());
       return;
     }
   }

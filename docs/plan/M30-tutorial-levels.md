@@ -1358,3 +1358,35 @@ it was. Gates: `tools/precommit.sh` prints `precommit: OK`; `[render],[app],[vie
 21,725,636 assertions pass; `[tutorial]` 50 cases / 2,967 assertions; `ctest -L gui` 85/85
 (`gui-tutorial-6` passed alone on the final tree; in the full run it failed once on the
 whole-frame box above, fixed).
+
+**M31.7 built 2026-12-06 (Claude Sonnet 5.5).** Acceptance: the whole course, its timing and its
+words, plus the three items the reviews handed over. (a) Shapes fill their stage: a shape is framed
+on its own points (`PlaySurface::framePoints`: every patch corner and the top of a piece on each
+seat; `OrbitCamera::framePoints`, `Session::frameOnPoints`/`easeFrameOnPoints`) instead of the
+padded box of its bounds, at the player's own angle; the look-at is still the bounds' centre. The
+doughnut went from about 330 x 280 px to about 525 x 450 and the Mobius band from 345 x 250 to
+590 x 425 at 1920x1080. Tests: `[render]` "a lesson's shape fills its stage" (projected seats reach
+at least 0.55 of the stage; the box fit gave 0.37) and `gui-tutorial-7` (`check_tutorial_7.cmake`,
+new `ppm_extent` measures the drawn shape on the real capture: >= 450 x 400 and 500 x 350).
+(b) Lesson 9's stack: rung 3 marks the whole board the target stands on with the peek tint
+(`TutorFocus::board`, built in `Tutorial::applyHelp` for non-temporal variants of three or more
+dimensions), so the piece is found anywhere in the stack; unit test (25 cells, none for a flat lesson)
+and a capture check (the knight's board changes, nothing far from it moves). (c) The hub's row 01 is
+`widgets::continueRow`: "Continue" with "Lesson n - title. Where you left off" as its caption; and a
+row label too long for its row now steps down to fit (`rowControl`, `fitTitleSize`), tested with a
+real ImGui frame (it fails with the fit removed). The main menu pane scrolls at 3x by design (bounded
+body); it is not clipped. Section 4's automated checks: `[app][tutorial][acceptance]` walk all twelve
+lessons in order through one shell (variant changes counted as GameToMenu then MenuToGame: 8 stows, 9
+deploys; 490 s of lessons + 49.4 s of machine moves = 539 s <= 600), a way back from every screen, and
+the words (<= 2 sentences, no tuple cell names, every glossary term defined by a lesson <= k);
+`[render][gpu][tutorial][acceptance]` shows every lesson's coach (every step and rung, both themes)
+inside the screen, clear of the other panels, <= 5 lines, never scrolling, at 1920x1080 1x and 3x and
+1280x720 1x, the hub and every card inside the screen at those and at 0.6x, and a 960x540 3x smoke
+(`Ui::coachBodyLines` is the line count). The M14 Status has its "M14.3 built as M30/M31" entry;
+AGENTS.md and `docs/debug-console.md` were checked against the code (no new console command: the
+board mark is reached by `tutorial hint`). Deviations: the acceptance cases are in `test_tutor.cpp`
+(where the shell harness is), not `test_tutorial.cpp`; the "prelude/undo" and capture checks already
+existed from M31.2-M31.6. Sheets in `out/m31/7/` (`sheet_coach1x_*`, `sheet_coach3x_*`,
+`sheet_cards_*`, `sheet_hub_*`, `sheet_lab_strip`, `l5_after`, `l7_after`, `l9_after`), all looked at.
+Gates: `tools/precommit.sh` prints `precommit: OK`; `[render],[app],[view]` 989 cases / 21,735,504
+assertions pass; `[tutorial]` 58 cases / 12,835 assertions; `ctest -L gui` 86/86 (`gui-tutorial-7` is new).
