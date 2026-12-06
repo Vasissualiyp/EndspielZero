@@ -222,7 +222,8 @@ std::string tutorialCommand(Shell& shell, const std::vector<std::string>& w) {
     if (sub == "hint") {
       t.requestHint(*s);
       // A game's HINT is a search on a worker; the frame loop would poll it, a console
-      // line (and a capture) waits for the answer so the board shows it.
+      // line (and a capture) waits for the answer so the board shows it (60 s at most: a
+      // Debug level-3 search takes about 40 s on lavapipe machines).
       for (int i = 0; i < 30000 && s->hintSearching(); ++i) {
         shell.advanceTutorial(0.0f);
         std::this_thread::sleep_for(std::chrono::milliseconds(2));

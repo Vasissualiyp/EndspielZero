@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Shared by the gui-tutorial-3 .. -6 tests (one file per slice, M31.6 round 1: one 28-minute
+# ctest at 93% of its timeout became four that run on their own). Every capture is made twice
+# and must agree byte for byte and exit 0 (no validation message); the pixel claims are
+# measured on the pictures by each slice's file.
+include("${CMAKE_CURRENT_LIST_DIR}/ppm_region.cmake")
+set(DIR "${OUT_DIR}/tutorial")
+file(MAKE_DIRECTORY "${DIR}")
+set(DIR "${OUT_DIR}/tutorial")
+file(MAKE_DIRECTORY "${DIR}")
+function(shot name)
+  foreach(take a b)
+    execute_process(COMMAND "${GUI}" standard ${ARGN} --shot "${DIR}/${name}_${take}.ppm"
+      WORKING_DIRECTORY "${WORKDIR}" RESULT_VARIABLE rc OUTPUT_QUIET ERROR_VARIABLE err)
+    if(NOT rc EQUAL 0)
+      message(FATAL_ERROR "${name} capture failed (${rc}): ${err}")
+    endif()
+  endforeach()
+  file(SHA256 "${DIR}/${name}_a.ppm" ha)
+  file(SHA256 "${DIR}/${name}_b.ppm" hb)
+  if(NOT ha STREQUAL hb)
+    message(FATAL_ERROR "${name}: two captures differ - not deterministic")
+  endif()
+  set(hash_${name} ${ha} PARENT_SCOPE)
+  ppm_load(${name} "${DIR}/${name}_a.ppm")
+  set(HEX_${name} "${HEX_${name}}" PARENT_SCOPE)
+  set(W_${name} ${W_${name}} PARENT_SCOPE)
+  set(H_${name} ${H_${name}} PARENT_SCOPE)
+endfunction()
+
+
+function(red_rise a b x0 y0 x1 y1 step minrise label)
+  ppm_rgb(${a} ${x0} ${y0} ${x1} ${y1} ${step} rgbA)
+  ppm_rgb(${b} ${x0} ${y0} ${x1} ${y1} ${step} rgbB)
+  list(GET rgbA 0 rA)
+  list(GET rgbA 1 gA)
+  list(GET rgbB 0 rB)
+  list(GET rgbB 1 gB)
+  math(EXPR riseA "${rA} - ${gA}")
+  math(EXPR riseB "${rB} - ${gB}")
+  math(EXPR delta "${riseB} - ${riseA}")
+  ppm_diff(${a} ${b} ${x0} ${y0} ${x1} ${y1} ${step} changed)
+  message(STATUS "${label}: red minus green ${riseA} -> ${riseB} (thousandths), box diff ${changed}")
+  math(EXPR need "${minrise} * 1000")
+  if(delta LESS need OR changed LESS 3000)
+    message(FATAL_ERROR "${label}: the cell does not turn red (${riseA} -> ${riseB}, diff ${changed})")
+  endif()
+endfunction()

@@ -236,7 +236,7 @@ void Shell::go(Screen s) {
   // A lesson ends on every way out of it but the pause overlays, the settings screens and
   // the quit confirmations (a cancelled quit comes back), the card of the next lesson
   // (M31.2 review): the hub and Lessons are the exits M30 names.
-  if ((tutorialActive() || tutorSnapshot_) && s != Screen::Game && s != Screen::Paused &&
+  if ((tutorialActive() || tutorSnapshot_ || rowOpponent_) && s != Screen::Game && s != Screen::Paused &&
       s != Screen::Settings && s != Screen::GameInfo && s != Screen::PieceMoves &&
       s != Screen::PauseQuitConfirm && s != Screen::QuitConfirm &&
       !(s == Screen::Welcome && cardLevel_))
@@ -681,8 +681,8 @@ bool Shell::rowEndsHere() const noexcept {
 void Shell::startRowGame() {
   // The row's lessons are over: the same board, from its opening array, against the
   // computer at level 1. The session stays (the board reboots, as a lesson's does), and
-  // the snapshot stays too, so the file keeps the player's own opponent settings and the
-  // game ends the course run when the player leaves it.
+  // the player's view settings come back at once (it is an ordinary game), and only the
+  // opponent is the row's own, for this session: `rowOpponent_` keeps the player's.
   rowVariant_.clear();
   rowLessons_.clear();
   tutorial_.end();
@@ -690,7 +690,12 @@ void Shell::startRowGame() {
   clearTutorSession();
   cardLevel_.reset();
   if (session_ == nullptr) return;
-  if (tutorSnapshot_) tutorSnapshot_->applyTo(settings_);
+  if (tutorSnapshot_) {
+    rowOpponent_ = RowOpponent{tutorSnapshot_->vsComputer, tutorSnapshot_->computerPlaysWhite,
+                               tutorSnapshot_->computerLevel};
+    tutorSnapshot_->applyTo(settings_);
+    tutorSnapshot_.reset();
+  }
   settings_.geometryView = false;
   settings_.geometryFormed = 0.0f;
   settings_.showAdjacent = false;
@@ -762,8 +767,15 @@ void Shell::TutorSnapshot::applyTo(Settings& st) const {
   st.computerPlaysWhite = computerPlaysWhite;
 }
 
+void Shell::RowOpponent::restoreInto(Settings& st) const {
+  // The row's opponent is exactly these values; a field the player changed is theirs.
+  if (st.vsComputer) st.vsComputer = vsComputer;
+  if (!st.computerPlaysWhite) st.computerPlaysWhite = computerPlaysWhite;
+  if (st.computerLevel == 1) st.computerLevel = computerLevel;
+}
+
 void Shell::endTutorialRun() {
-  if (!tutorialActive() && !tutorSnapshot_ && !cardLevel_) return;
+  if (!tutorialActive() && !tutorSnapshot_ && !cardLevel_ && !rowOpponent_) return;
   tutorial_.end();
   tutorSeenPhase_ = TutorPhase::Off;
   clearTutorSession();
@@ -773,6 +785,11 @@ void Shell::endTutorialRun() {
   if (tutorSnapshot_) {
     tutorSnapshot_->applyTo(settings_);
     tutorSnapshot_.reset();
+    applySettings();
+  }
+  if (rowOpponent_) {
+    rowOpponent_->restoreInto(settings_);
+    rowOpponent_.reset();
     applySettings();
   }
 }
@@ -1835,6 +1852,7 @@ void Shell::applySettings() {
   // player's own values, so quitting from a lesson loses nothing.
   Settings toSave = settings_;
   if (tutorSnapshot_) tutorSnapshot_->applyTo(toSave);
+  if (rowOpponent_) rowOpponent_->restoreInto(toSave);
   if (auto ok = toSave.save(settingsPath_); !ok.has_value()) {
     message_ = ok.error().message;
   }

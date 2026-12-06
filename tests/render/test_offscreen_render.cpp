@@ -13,6 +13,7 @@
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>
 
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -24,6 +25,7 @@
 #include <numbers>
 #include <numeric>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -5916,10 +5918,52 @@ TEST_CASE("the time lesson, the first game, a row's last lesson and the first-ru
       }
       settle();
       checkCoach();
+      // The hint is asked and polled the way the frame loop does it (a Debug build
+      // searches shallower), so the coach is checked in its lit, answered state too.
+      shell->session()->setHintLevel(1);
       shell->tutorial().requestHint(*shell->session());
-      (void)shell->session()->finishHintSearch();
+      frame();
+      checkCoach();  // still searching: "Looking for a good move..."
+      for (int i = 0; i < 4000 && shell->tutorial().rung() < 3; ++i) {
+        shell->advanceTutorial(0.016f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+      REQUIRE(shell->tutorial().rung() == 3);
+      REQUIRE(shell->session()->tutorFocus().has_value());
+      CHECK(shell->session()->tutorFocus()->advisory);
       settle();
       checkCoach();
+      // The game's end builds the ordinary result panel (the lesson is Complete, the game
+      // is not a puzzle): fool's mate by clicks, both sides, the computer off.
+      REQUIRE(shell->startLevel(11).has_value());
+      shell->settings().vsComputer = false;
+      shell->applySettings();
+      int click = 0;
+      for (const char* mv : {"f2", "f3", "e7", "e5", "g2", "g4", "d8", "h4"}) {
+        app::Session& s = *shell->session();
+        app::Action a;
+        a.kind = app::ActionKind::ClickCell;
+        a.cell = *parseCell(s.variant().dims, mv);
+        REQUIRE(s.apply(a).has_value());
+        if (++click % 2 == 0) {  // a move was made: let it land
+          while (s.advanceAnimation(1.0f)) {
+          }
+        }
+      }
+      shell->advanceTutorial(0.016f);
+      REQUIRE(shell->session()->game().result() != GameResult::InProgress);
+      CHECK(shell->tutorial().phase() == app::TutorPhase::Complete);
+      CHECK_FALSE(shell->tutorialSuppressesResult());
+      (*ui)->setResultAge(1000.0f);
+      (void)shell->session()->showResult();
+      for (int i = 0; i < 40; ++i) frame(0.5f);
+      {
+        const auto* result = ImGui::FindWindowByName("##result");
+        REQUIRE(result != nullptr);
+        CHECK(result->Active);
+      }
+      checkCoach();
+      CHECK(gpu().ctx.takeValidationMessages().empty());
       // The row's last lesson: PLAY A GAME in place of NEXT; the same coach, still whole.
       REQUIRE(shell->startRow("standard").has_value());
       REQUIRE(shell->tutorial().doc()->id == "pick-up");

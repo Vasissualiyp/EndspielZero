@@ -29,10 +29,12 @@
 namespace cb::app {
 
 /// A lesson's third hint (M30 section 2.2): the piece the tutor picks up and the only
-/// cells it lights.
+/// cells it lights. An `advisory` focus (the first game's HINT, M31.6) is a suggestion:
+/// nothing is picked up or restricted, the piece and its cell are only marked.
 struct TutorFocus {
   CellId from{kInvalidCell};
   std::vector<CellId> targets;
+  bool advisory{false};
 };
 
 enum class ActionKind : std::uint8_t {

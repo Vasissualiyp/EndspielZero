@@ -600,6 +600,16 @@ class Shell {
   void endTutorialRun();
   Tutorial tutorial_;
   std::optional<TutorSnapshot> tutorSnapshot_;
+  /// The player's own opponent settings while a curated row's game runs against the
+  /// computer (M31.6 round 1): the game's opponent is for this session only, so the file
+  /// and the settings after the game keep these unless the player changed the field.
+  struct RowOpponent {
+    bool vsComputer, computerPlaysWhite;
+    int computerLevel;
+    /// Put the player's values back into `st`, except a field the player changed since.
+    void restoreInto(Settings& st) const;
+  };
+  std::optional<RowOpponent> rowOpponent_;
   std::optional<std::size_t> cardLevel_;
   TutorPhase tutorSeenPhase_{TutorPhase::Off};
   std::uint64_t tutorEpoch_{

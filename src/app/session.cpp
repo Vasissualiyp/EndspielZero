@@ -802,7 +802,7 @@ void Session::refreshSnapshot() {
 }
 
 bool Session::tutorAllows(CellId from, CellId to) const {
-  if (!tutorFocus_ || tutorFocus_->from != from) return true;
+  if (!tutorFocus_ || tutorFocus_->advisory || tutorFocus_->from != from) return true;
   const auto& t = tutorFocus_->targets;
   return std::find(t.begin(), t.end(), to) != t.end();
 }
@@ -979,6 +979,12 @@ void Session::setHover(CellId cell, bool ctrl, std::int8_t copyU, std::int8_t co
 
 void Session::refreshHints() {
   snapshot_.setPeekMoves({});
+  if (tutorFocus_ && tutorFocus_->advisory && !reviewPly_) {
+    // An advisory hint marks the piece and the cell it suggests, and nothing else.
+    std::vector<CellId> marks{tutorFocus_->from};
+    marks.insert(marks.end(), tutorFocus_->targets.begin(), tutorFocus_->targets.end());
+    snapshot_.setPeekMoves(std::move(marks));
+  }
   snapshot_.setHint({}, {}, {}, {});
   snapshot_.setHover(kInvalidCell);
   const CellId cell = hoverCell_;
@@ -1360,7 +1366,8 @@ void Session::restartFromVariantStart() {
 
 void Session::setTutorFocus(std::optional<TutorFocus> focus) {
   tutorFocus_ = std::move(focus);
-  if (tutorFocus_ && tutorFocus_->from != kInvalidCell) selected_ = tutorFocus_->from;
+  if (tutorFocus_ && !tutorFocus_->advisory && tutorFocus_->from != kInvalidCell)
+    selected_ = tutorFocus_->from;
   refreshSnapshot();
 }
 

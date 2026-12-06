@@ -868,15 +868,64 @@ TEST_CASE("lesson 11: every rung-3 target is a time-travel move, and the prelude
   const auto goals = goalMoves(s.game(), step);
   REQUIRE_FALSE(goals.empty());
   for (const Move& g : goals) {
-    // The destination is on another turn or timeline than the source.
-    CHECK(g.to != g.from);
+    // The destination is on another turn or timeline than the source: the two temporal
+    // axes of `5d` are the third and fourth coordinates, read here directly rather than
+    // through `goalMoves`' own definition.
+    const Coord a = s.variant().dims.toCoord(g.from);
+    const Coord b = s.variant().dims.toCoord(g.to);
+    CHECK((a.c[2] != b.c[2] || a.c[3] != b.c[3]));
     CHECK(moveText(s.variant(), g) != "");
   }
-  // UNDO cannot take the prelude back, even after a wrong move and the tutor's own undo.
+  // UNDO cannot take the prelude back: a plain UNDO at the lesson's position...
   Action undo;
   undo.kind = ActionKind::Undo;
   (void)s.apply(undo);
   CHECK(s.game().plyCount() == 2);
+  // ...nor after a wrong move: the player's UNDO takes back the move and stops at the
+  // floor, and the tutor's own undo (4 s later) does the same.
+  {
+    const Move* wrong = nullptr;
+    for (const Move& m : s.game().legalMoves()) {
+      const bool isGoal = std::any_of(goals.begin(), goals.end(), [&](const Move& g) {
+        return g.from == m.from && g.to == m.to;
+      });
+      if (!isGoal) {
+        wrong = &m;
+        break;
+      }
+    }
+    REQUIRE(wrong != nullptr);
+    const Move pick = *wrong;
+    Action a;
+    a.kind = ActionKind::ClickCell;
+    a.cell = pick.from;
+    REQUIRE(s.apply(a).has_value());
+    a.cell = pick.to;
+    REQUIRE(s.apply(a).has_value());
+    while (s.advanceAnimation(1.0f)) {
+    }
+    shell->advanceTutorial(0.016f);
+    REQUIRE(shell->tutorial().phase() == TutorPhase::Wrong);
+    CHECK(s.game().plyCount() == 3);
+    (void)s.apply(undo);
+    CHECK(s.game().plyCount() == 2);
+    (void)s.apply(undo);  // the floor holds
+    CHECK(s.game().plyCount() == 2);
+    shell->advanceTutorial(0.016f);
+    CHECK(shell->tutorial().phase() == TutorPhase::Playing);
+    // The tutor's own undo of a second wrong move.
+    a.cell = pick.from;
+    REQUIRE(s.apply(a).has_value());
+    a.cell = pick.to;
+    REQUIRE(s.apply(a).has_value());
+    while (s.advanceAnimation(1.0f)) {
+    }
+    shell->advanceTutorial(0.016f);
+    REQUIRE(shell->tutorial().phase() == TutorPhase::Wrong);
+    shell->advanceTutorial(4.5f);
+    CHECK(s.game().plyCount() == 2);
+    CHECK(shell->tutorial().phase() == TutorPhase::Playing);
+  }
   // Rung 3: the knight selected, only its time-travel targets lit.
   shell->tutorial().requestHint(s);
   shell->tutorial().requestHint(s);
@@ -894,8 +943,9 @@ TEST_CASE("lesson 11: every rung-3 target is a time-travel move, and the prelude
   got.erase(std::unique(got.begin(), got.end()), got.end());
   CHECK(got == want);
   // The player's own clicks solve it.
-  // Four goal moves, all of one knight (the b1 one is first in the legal order).
-  CHECK(goals.size() == 4);  // two knights, two time-travel jumps each
+  // Four goal moves: two knights, two time-travel jumps each (the b1 knight is first in
+  // the legal order, and rung 3 shows its two).
+  CHECK(goals.size() == 4);
   shell->restartLevel();  // the hinted piece is selected: a click on it would put it down
   Action first;
   first.kind = ActionKind::ClickCell;
@@ -909,7 +959,7 @@ TEST_CASE("lesson 11: every rung-3 target is a time-travel move, and the prelude
   CHECK(shell->tutorial().phase() == TutorPhase::Solved);
 }
 
-TEST_CASE("lesson 12 completes after 16 plies, the game goes on and ends with a result panel",
+TEST_CASE("lesson 12 completes after 16 plies and the game goes on, its result unsuppressed",
           "[app][tutorial]") {
   auto shell = makeShell(tempSettings("tutor-game.conf"));
   REQUIRE(shell->startLevel(lessonIndex(*shell, "first-game")).has_value());
@@ -977,16 +1027,34 @@ TEST_CASE("HINT in the first game asks a search for the player's move and lights
   for (const Move& m : s.game().legalMoves())
     legal = legal || (m.from == focus.from && m.to == focus.targets[0]);
   CHECK(legal);
-  // The piece is selected and only the hinted cell is lit.
-  CHECK(s.selected() == focus.from);
-  auto lit = s.snapshot().highlighted();
-  REQUIRE(lit.size() == 1);
-  CHECK(lit[0] == focus.targets[0]);
-  // Playing the lit move (the piece is already picked up) clears the hint.
+  // The hint is advice (M31.6 round 1): nothing is picked up and nothing is forced. The
+  // hinted piece and cell are marked, and the piece still moves anywhere it legally can.
+  CHECK(focus.advisory);
+  CHECK(s.selected() == kInvalidCell);
+  CHECK(s.snapshot().highlighted().empty());
+  const auto marked = s.snapshot().peekMoves();
+  CHECK(std::find(marked.begin(), marked.end(), focus.from) != marked.end());
+  CHECK(std::find(marked.begin(), marked.end(), focus.targets[0]) != marked.end());
+  // Pick the hinted piece up: every legal target is lit, not just the hinted one.
   Action a;
   a.kind = ActionKind::ClickCell;
-  a.cell = focus.targets[0];
+  a.cell = focus.from;
   REQUIRE(s.apply(a).has_value());
+  std::vector<CellId> legalTo;
+  for (const Move& m : s.game().legalMoves())
+    if (m.from == focus.from) legalTo.push_back(m.to);
+  std::sort(legalTo.begin(), legalTo.end());
+  legalTo.erase(std::unique(legalTo.begin(), legalTo.end()), legalTo.end());
+  const auto lit = s.snapshot().highlighted();
+  CHECK(std::vector<CellId>(lit.begin(), lit.end()) == legalTo);
+  // Play a different legal target of that piece: the move is made and the hint is cleared.
+  CellId other = kInvalidCell;
+  for (const CellId c : legalTo)
+    if (c != focus.targets[0]) other = c;
+  REQUIRE(other != kInvalidCell);
+  a.cell = other;
+  REQUIRE(s.apply(a).has_value());
+  CHECK(s.game().plyCount() >= 1);
   while (s.advanceAnimation(1.0f)) {
   }
   shell->advanceTutorial(0.016f);
@@ -1063,6 +1131,47 @@ TEST_CASE("a curated row teaches its board, then plays it against the computer",
     shell->go(Screen::MainMenu);
     CHECK_FALSE(shell->settings().vsComputer);
   }
+}
+
+TEST_CASE("the row game keeps what the player changes in it (M31.6 round 1)",
+          "[app][tutorial]") {
+  const auto path = tempSettings("tutor-row-own.conf");
+  auto shell = makeShell(path);
+  shell->settings().vsComputer = false;
+  shell->settings().computerLevel = 2;
+  const bool flat = shell->settings().flatView;
+  REQUIRE(shell->startRow("standard").has_value());
+  for (int k = 0; k < 2; ++k) {
+    doPresses(*shell);
+    Session& s = *shell->session();
+    const auto goals = goalMoves(s.game(), shell->tutorial().currentStep()[0]);
+    REQUIRE_FALSE(goals.empty());
+    Action a;
+    a.kind = ActionKind::ClickCell;
+    a.cell = goals.front().from;
+    REQUIRE(s.apply(a).has_value());
+    a.cell = goals.front().to;
+    REQUIRE(s.apply(a).has_value());
+    while (s.advanceAnimation(1.0f)) {
+    }
+    shell->advanceTutorial(0.016f);
+    shell->nextLevel();
+  }
+  REQUIRE_FALSE(shell->tutorialActive());
+  CHECK(shell->settings().computerLevel == 1);  // the row's own opponent
+  // The player changes the view and the computer's level inside the row game.
+  shell->settings().flatView = !flat;
+  shell->settings().computerLevel = 3;
+  shell->applySettings();
+  const Settings saved = Settings::load(path);
+  CHECK(saved.flatView == !flat);
+  CHECK(saved.computerLevel == 3);
+  CHECK_FALSE(saved.vsComputer);  // the row's opponent is for this game only
+  shell->go(Screen::MainMenu);
+  CHECK(shell->settings().flatView == !flat);
+  CHECK(shell->settings().computerLevel == 3);
+  CHECK_FALSE(shell->settings().vsComputer);
+  CHECK(Settings::load(path).flatView == !flat);
 }
 
 TEST_CASE("a variant with no lesson has no row path", "[app][tutorial]") {

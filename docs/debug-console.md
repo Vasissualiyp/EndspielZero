@@ -179,7 +179,10 @@ groups:
     `--tutorial-step <k>` (satisfy k press steps), `--tutorial-hint <rung 0..3>`,
     `--tutorial-wrong`, `--tutorial-solved`; `--tutorial-card <n|id>` shows its card on the
     Welcome screen; `--coach 0|1` hides or draws the coach panel (setting `tutorial_coach`,
-    default on; every one runs the console's own `tutorial` commands).
+    default on; every one runs the console's own `tutorial` commands);
+    `--tutorial-row <variant>` plays that curated row's lessons through the console to its
+    last success card (M31.6 round 1), `--tutorial-row-game` goes on into its game, and
+    `--tutorial-done A,B` marks lessons done for the run.
   - `--seam-hover <axis>` pins the seam-legend highlight by axis name for this run (e.g.
     `klein --seam-hover file`). An unknown or unglued axis exits with an error.
   - `--dev` forces developer presentation on for this run without saving it.

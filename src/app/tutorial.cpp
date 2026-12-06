@@ -293,6 +293,7 @@ void Tutorial::advance(float dt, Session& s, Settings& st) {
         TutorFocus f;
         f.from = hint->from;
         f.targets.push_back(hint->to);
+        f.advisory = true;
         s.setTutorFocus(std::move(f));
         rung_ = 3;
       } else if (!s.hintSearching()) {

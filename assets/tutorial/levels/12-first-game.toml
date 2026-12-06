@@ -14,4 +14,4 @@ text = "A real game on the cylinder against the computer. Checkmate wins - and r
 goal = "play"
 plies = 16
 opponent = "engine:1"
-hint = "The computer's choice for you is lit. It is a suggestion, not an order."
+hint = "The computer's choice for you is marked. It is a suggestion, not an order."

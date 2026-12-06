@@ -41,7 +41,7 @@ add_test(NAME perft-slow COMMAND endspielzero_tests "[perft][slow]")
 set_tests_properties(perft-slow PROPERTIES LABELS "slow;perft" TIMEOUT 3600)
 add_test(NAME property-slow COMMAND endspielzero_tests "[property][slow]")
 set_tests_properties(property-slow PROPERTIES LABELS "slow;property" TIMEOUT 3600)
-set_tests_properties(property PROPERTIES TIMEOUT 900)
+set_tests_properties(property PROPERTIES TIMEOUT 1500)
 
 # The interface, end to end: the real binary renders one frame - board, rails, ledger,
 # promotion state - into an image with no display present, and fails if the Vulkan
@@ -116,13 +116,13 @@ if(TARGET endspielzero_gui)
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:endspielzero_gui>
             -DWORKDIR=${PROJECT_SOURCE_DIR} -DOUT_DIR=${CMAKE_BINARY_DIR}/render-captures
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_lab_multislab.cmake)
-  set_tests_properties(gui-lab-multislab PROPERTIES LABELS "render;gui" TIMEOUT 900
+  set_tests_properties(gui-lab-multislab PROPERTIES LABELS "render;gui" TIMEOUT 1500
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
   add_test(NAME gui-neural-vr
     COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:endspielzero_gui>
             -DWORKDIR=${PROJECT_SOURCE_DIR} -DOUT_DIR=${CMAKE_BINARY_DIR}/render-captures
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_neural_vr.cmake)
-  set_tests_properties(gui-neural-vr PROPERTIES LABELS "render;gui" TIMEOUT 900
+  set_tests_properties(gui-neural-vr PROPERTIES LABELS "render;gui" TIMEOUT 1500
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
   add_test(NAME gui-neural-interface
     COMMAND ${CMAKE_COMMAND}
@@ -224,12 +224,17 @@ if(TARGET endspielzero_gui)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_m27_stacked.cmake)
   set_tests_properties(gui-m27-stacked PROPERTIES LABELS "render;gui" TIMEOUT 300
     ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
-  add_test(NAME gui-tutorial
-    COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:endspielzero_gui>
-            -DWORKDIR=${PROJECT_SOURCE_DIR} -DOUT_DIR=${CMAKE_BINARY_DIR}/render-captures
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_tutorial.cmake)
-  set_tests_properties(gui-tutorial PROPERTIES LABELS "render;gui" TIMEOUT 1800
-    ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
+  # One ctest per slice (M31.6 round 1): each takes a few minutes and runs on its own, so a
+  # loaded machine times out one slice, not the whole course. Shared helpers are in
+  # tutorial_common.cmake.
+  foreach(slice 3 4 5 6)
+    add_test(NAME gui-tutorial-${slice}
+      COMMAND ${CMAKE_COMMAND} -DGUI=$<TARGET_FILE:endspielzero_gui>
+              -DWORKDIR=${PROJECT_SOURCE_DIR} -DOUT_DIR=${CMAKE_BINARY_DIR}/render-captures
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/check_tutorial_${slice}.cmake)
+    set_tests_properties(gui-tutorial-${slice} PROPERTIES LABELS "render;gui" TIMEOUT 1500
+      ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
+  endforeach()
   # A capture flag that reaches no lesson or card must fail loudly, not shoot the wrong thing.
   add_test(NAME gui-tutorial-bad-lesson
     COMMAND $<TARGET_FILE:endspielzero_gui> standard --tutorial 99

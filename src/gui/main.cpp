@@ -72,6 +72,8 @@ std::string gTutorial, gTutorialCard;
 int gTutorialStep = 0;
 int gTutorialHint = 0;
 bool gTutorialSolved = false, gTutorialWrong = false, gTutorialLive = false;
+std::string gTutorialRow;   // --tutorial-row V: a curated row, solved through its last lesson's card
+bool gTutorialRowGame = false;  // --tutorial-row-game: ...and on into its game (PLAY A GAME)
 std::string gTutorialDone;  // --tutorial-done a,b: lessons already done (hub marks, first-run offer)
 int gCoach = -1;  // --coach 0|1: draw the lesson's coach panel (default on)
 bool gMatteCapture = false;
@@ -2267,7 +2269,7 @@ void syncAdjacent(app::Shell& shell) {
 bool setupTutorialCapture(app::Shell& shell) {
   if (gCoach >= 0) shell.settings().tutorialCoach = gCoach == 1;
   if (!gTutorialDone.empty()) shell.settings().tutorialDone = gTutorialDone;
-  if (gTutorial.empty() && gTutorialCard.empty()) return true;
+  if (gTutorial.empty() && gTutorialCard.empty() && gTutorialRow.empty()) return true;
   app::DebugConsole console;
   const auto run = [&](const std::string& line) {
     const std::string out = console.run(shell, line);
@@ -2286,6 +2288,34 @@ bool setupTutorialCapture(app::Shell& shell) {
     if (shell.cardLevel().has_value()) return true;
     std::fprintf(stderr, "--tutorial-card: no card for %s\n", gTutorialCard.c_str());
     return false;
+  }
+  if (!gTutorialRow.empty()) {
+    // A curated row (M31.6 round 1): each lesson's presses and its move through the console,
+    // stopping on the last lesson's success card, or on into the row's game.
+    if (!run("tutorial row " + gTutorialRow)) return false;
+    for (int guard = 0; guard < 8 && shell.tutorialActive(); ++guard) {
+      while (shell.tutorial().phase() == app::TutorPhase::Playing &&
+             shell.tutorial().currentStep() != nullptr &&
+             shell.tutorial().currentStep()->goal == io::TutorGoal::Press)
+        if (!run("tutorial press")) return false;
+      if (!run("tutorial solve")) return false;
+      if (shell.rowEndsHere()) break;
+      if (!run("tutorial next")) return false;
+    }
+    if (!shell.rowEndsHere() || shell.tutorial().phase() != app::TutorPhase::Solved) {
+      std::fprintf(stderr, "--tutorial-row: %s did not reach its last card\n",
+                   gTutorialRow.c_str());
+      return false;
+    }
+    if (gTutorialRowGame) {
+      (void)console.run(shell, "tutorial next");  // the status then reads "off": no lesson
+      if (shell.tutorialActive() || shell.screen() != app::Screen::Game) {
+        std::fprintf(stderr, "--tutorial-row-game: the game did not start\n");
+        return false;
+      }
+    }
+    shell.advanceTutorial(0.016f);
+    return true;
   }
   if (!run("tutorial start " + gTutorial)) return false;
   if (!shell.tutorialActive()) {
@@ -3698,6 +3728,8 @@ int main(int argc, char** argv) {
           "--tutorial N|ID starts that lesson on the game screen, settled (M31.3); with\n"
           "--tutorial-step K (satisfy K press steps), --tutorial-hint R (rung 0..3),\n"
           "--tutorial-wrong, --tutorial-solved. --tutorial-card N|ID shows its card.\n"
+          "--tutorial-row VARIANT plays a curated row's lessons to its last card; add\n"
+          "--tutorial-row-game for the game after it (M31.6).\n"
           "--coach 0|1 hides or draws the lesson's coach panel; --tutorial-done A,B marks\n"
           "those lessons done for this run (the hub's marks, the first-run offer).\n"
           "--seam-hover AXIS pins that drawn axis's seam-legend highlight for this run.\n"
@@ -3813,6 +3845,10 @@ int main(int argc, char** argv) {
       gTutorial = argv[++i];
     else if (arg == "--tutorial-card" && i + 1 < argc)
       gTutorialCard = argv[++i];
+    else if (arg == "--tutorial-row" && i + 1 < argc)
+      gTutorialRow = argv[++i];
+    else if (arg == "--tutorial-row-game")
+      gTutorialRowGame = true;
     else if (arg == "--tutorial-step" && i + 1 < argc)
       gTutorialStep = static_cast<int>(std::strtol(argv[++i], nullptr, 10));
     else if (arg == "--tutorial-hint" && i + 1 < argc)

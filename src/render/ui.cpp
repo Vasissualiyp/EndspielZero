@@ -3621,6 +3621,9 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     std::string gloss;
     std::string hintLine;
     const bool rowEnd = shell.rowEndsHere();
+    // A puzzle is solved; the course's game is complete and goes on.
+    const std::string doneWord =
+        phase == app::TutorPhase::Complete ? "Course complete." : "Solved.";
     if (done) {
       body = doc.solved;
       // The last lesson of a curated row hands over to a game on that board (M30 2.8).
@@ -3640,7 +3643,10 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
               gloss += (gloss.empty() ? "" : "  ") + std::string(g.term) + ": " +
                        std::string(g.definition);
       if (tutor.rung() >= 1 && !step.hint.empty()) {
-        hintLine = step.hint;
+        // A game's hint is a search: until its answer is marked the line says so.
+        hintLine = (step.goal == io::TutorGoal::Play && tutor.rung() < 3)
+                       ? std::string("Looking for a good move...")
+                       : step.hint;
         // Docked, the hint is what the player asked for: it takes the gloss's place.
         if (probe.docked) gloss.clear();
       }
@@ -3667,7 +3673,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
                    : f->CalcTextSizeA(f->FontSize * k, FLT_MAX, wrap, text.c_str()).y;
       };
       headH = lines(label, eyebrow) + lines(actionF, doc.title) + 2 * gapY;
-      textH = lines(small, done ? std::string("Solved.") : std::string()) +
+      textH = lines(small, done ? doneWord : std::string()) +
               lines(bodyF, body) + lines(small, gloss) + lines(small, hintLine) +
               (pieceLink ? lines(label, kPieceLink) : 0.0f) +
               gapY * static_cast<float>(1 + (gloss.empty() ? 0 : 1) +
@@ -3719,7 +3725,7 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     if (done) {
       ImGui::PushFont(small);
       ImGui::PushStyleColor(ImGuiCol_Text, col(t.ember));
-      ImGui::TextUnformatted("Solved.");
+      ImGui::TextUnformatted(doneWord.c_str());
       ImGui::PopStyleColor();
       ImGui::PopFont();
     }

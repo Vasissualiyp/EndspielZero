@@ -845,7 +845,9 @@ under this file's **Status**. Commits: `<layer>: <summary> (M31 section k)`.
   all but the front rank of every lower board (the lesson's pieces stand there for that reason,
   M31.5 round 1) - consider lighting the target's whole board so the piece can be found
   anywhere in the stack; the M14 Status entry
-  ("M14.3 built as M30/M31"); AGENTS.md, `docs/debug-console.md` checked against the code.
+  ("M14.3 built as M30/M31"); AGENTS.md, `docs/debug-console.md` checked against the code;
+  (c) at 3x the hub's "CONTINUE: LESSON n - title" row is cut at the pane's edge, and the main
+  menu pane scrolls (handed over by the M31.6 review).
 - **Tests:** section 4's automated checks, in `tests/unit/app/test_tutorial.cpp` and
   `tests/render/test_offscreen_render.cpp`.
 - **Sheets:** `out/m31/7/`: every lesson's coach at 1x and 3x (console and manifold), every card,
@@ -1278,3 +1280,44 @@ hub's "Continue: lesson n - title" row is cut at the pane's edge, and the main m
 Gates: `tools/precommit.sh` prints `precommit: OK`; `[render],[app],[view]` 980 cases / 21,725,332
 assertions pass; `[tutorial]` (the lesson, row, hint and first-run cases among them) passes;
 `ctest -L gui` 82/82 (`gui-tutorial` 1,680 s).
+
+**M31.6 review fixes, round 1, 2026-12-05 (Claude Sonnet 5.5).** All six defects were right.
+(1) HINT in the first game was an order: `TutorFocus` has an `advisory` flag, the game's hint sets
+it, and an advisory focus selects nothing and restricts nothing (`tutorAllows` is true, the piece
+is not picked up); `refreshHints` marks the hinted piece and cell with the faint peek tint
+(sheet `out/m31/6r1/l12hint1.png`: two purple cells). Test: after the hint is lit nothing is
+selected or lit, the piece's click lights all its legal targets, a different target is played and
+the hint is cleared. Noted: once the hinted piece is picked up, the hinted cell is one of the lit
+targets and is no longer told apart from them (a lit cell outranks the peek tint). The hint line
+now reads "Looking for a good move..." while the search runs, and the lesson's text says
+"marked", not "lit". (2) The render case `[render][gpu][tutorial]` now polls the hint through
+`advanceTutorial` (the coach is checked searching and answered, and the focus is advisory), then
+plays fool's mate by clicks in lesson 12 (computer off) and asserts the lesson is `Complete`, the
+result is not suppressed and `##result` exists and is active; the unit case is renamed to what it
+checks. (3) The row game no longer holds the lesson snapshot: `startRowGame` restores the
+player's view settings and drops it, and only the opponent is the row's own, kept as
+`Shell::rowOpponent_` (the player's three values; a field the player changed in the game is
+theirs and is kept, saved and not reverted on leaving). Test: in the row game flip `flatView` and
+set the level to 3; the file keeps both and `vs_computer` unchanged, and after MENU both stay.
+(4) `gui-tutorial` is split into `gui-tutorial-3` .. `-6` (`tests/check_tutorial_N.cmake`, helpers
+in `tests/tutorial_common.cmake`); the timeout is 1500 s each (slice 6 alone took 868 s; the
+split's gain is that one slice can be run, and fail, on its own). (5) `l11vr3`: lesson 11 rung 3 in
+the VR, a box on each of the knight's three target cells on the hologram boards rises (39,883,
+34,016 and 77,021 thousandths) and the far box moves by 349, so the check allows 1,500 (the lab's
+floor glow breathes by a hair under the lit cells; lab off stays exactly 0). (6) New CLI flags
+`--tutorial-row <variant>` (the row's lessons played through the console to its last success card)
+and `--tutorial-row-game` (on into the game); sheets `out/m31/6r1/` of the standard and torus
+last cards at 1x and 3x, the row game's first frame, lesson 12 hint and its completion card, all
+looked at: PLAY A GAME, the "Next: a game on ..." line and the torus sentence fit at 1x and 3x. The
+slice-6 checks: the card differs from a plain solved card in its text and button band, the torus
+from the standard, and the row game draws no coach. Minor: lesson 11's rung-3 test reads the two
+temporal coordinates directly, and also covers a wrong move followed by the player's UNDO and the
+tutor's own undo (both stop at the floor); the comment about the goal moves is corrected; the
+coach's completion card says "Course complete." (puzzles keep "Solved."); the console `tutorial
+hint` wait is 60 s (30,000 x 2 ms) as the code always had it, and the Status above is read as 60:
+a Debug level-3 search takes about 35-40 s here, so a shorter wait left the hint unanswered in
+the capture. M31.7's Build line now names the 3x "CONTINUE" row. Observed, not fixed: the first-run
+focus on the Tutorial row is invisible in a capture (no nav highlight is drawn until a key is
+pressed; for the playtest), and at 3x a settled mate frame (`--tutorial 2 --tutorial-solved
+--ui-scale 3`, and so the standard row's card) shows no board at all (not investigated: the game-end
+power-down or the framing; M31.7's readability pass). Gates: see the commit message.
