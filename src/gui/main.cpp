@@ -1336,6 +1336,7 @@ struct VrTrack {
   view::VrSwitch flat;
   view::OrbitCamera beforeFlat;
   std::optional<bool> lastPin;
+  int rackSlabs{0};  ///< the slabs the game was deployed with (M35: a view that changes the count leaves the rack)
   std::vector<view::Placement> placements;  ///< the layout the light stands in
   std::vector<view::Placement> moveFrom;    ///< a relayout's start
   double moveAt{-1e9};
@@ -1351,9 +1352,13 @@ bool vrWanted(const app::Shell& shell, const render::Ui* ui) {
   if (gVr >= 0) return gVr == 1;
   if (ui != nullptr)
     if (const auto pin = ui->vrPin()) return *pin;
-  // M25.7: a variant that can add boards starts in VR; the live count is the fallback.
+  // M25.7: a variant that can add boards starts in VR; the live count is the fallback. M35: so
+  // does a game on the rack whose view adds or removes slabs (the robot cannot fetch or return one
+  // within a relayout's 15 s).
   return view::canAddSlabs(session->variant()) ||
-         view::needsVr(session->placements(), gRackBays);
+         view::needsVr(session->placements(), gRackBays) ||
+         (gVrTrack.session == session->id() &&
+          view::changesSlabCount(gVrTrack.rackSlabs, session->placements()));
 }
 
 /// The session's VR state, before its first frame has been followed (a deploy is being
@@ -1377,6 +1382,7 @@ void stepVrTrack(app::Shell& shell, render::Ui& ui) {
     if (t.session != 0) ui.clearVrPin();
     t = VrTrack{};
     t.session = session->id();
+    t.rackSlabs = view::deployedSlabCount(session->placements());
     t.in = vrWanted(shell, &ui);
     t.flat.shown = t.flat.target = session->flatView();
     t.beforeFlat = session->playerCamera();
@@ -1424,6 +1430,7 @@ void primeVrTrack(const app::Shell& shell) {
   gVrTrack = VrTrack{};
   if (session == nullptr) return;
   gVrTrack.session = session->id();
+  gVrTrack.rackSlabs = view::deployedSlabCount(session->placements());
   gVrTrack.in = vrWanted(shell, nullptr);
   gVrTrack.flat.shown = gVrTrack.flat.target = session->flatView();
   gVrTrack.beforeFlat = session->playerCamera();

@@ -174,13 +174,15 @@ struct Relayout {
   /// M25.3: seconds before anything moves, while a formed shape unforms to flat
   /// (`view::kRigUnformSeconds`; 0 when the shape was flat). Set by the front end.
   float lead{0};
-  /// M26.5b round 2: a relayout of a physical rig (up to the rack's eight slabs) is staged: the
-  /// robot rolls and its head carries ONE slab at a time, sets it down on its stand and only
-  /// then goes for the next. Each step is the head travelling empty to a slab's starting pose
-  /// (`Travel`: from the slab it last held to `slab`) or carrying `slab` along its relayout
-  /// (`Carry`); `startAt` is the age (before `timeScale`) each moved slab's carry begins.
-  /// Not staged (an arrival or a leaving primary, or a layout beyond the rack): the slabs move
-  /// together as before, and the jaws stay on the primary slab.
+  /// M26.5b round 2 and M35: a relayout of a physical rig (up to the rack's eight slabs, none arriving
+  /// or leaving: a view that changes the slab count takes the game into VR) is staged: the robot rolls
+  /// and its head holds one slab (the *lead*) in its jaws while the others ride their rods and move at
+  /// once, each when its way is clear and its rod in range; where no one lead reaches them all the jaws
+  /// take the change in rounds. A slab set down beyond a rod's range stands on a post. Each step is the
+  /// head travelling empty to a slab's starting pose (`Travel`: from the slab it last held to `slab`)
+  /// or holding `slab` while the slabs move (`Carry`); `startAt` is the age (before `timeScale`) each
+  /// moved slab's own move begins. Not staged: a layout of one slab (the jaws stay on it) or beyond the
+  /// rack.
   struct Step {
     enum class Kind : std::uint8_t { Travel, Carry } kind{Kind::Carry};
     int origin{-1};  ///< Travel: the slab whose pose the hand starts from

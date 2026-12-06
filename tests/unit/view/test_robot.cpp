@@ -113,6 +113,47 @@ TEST_CASE("the wheels turn by the distance rolled over their radius", "[unit][vi
   CHECK(rolled > 10);  // it really went from the dock to the play position
 }
 
+TEST_CASE("M35: a carried slab held high never has the arm's elbow ahead of the wrist, under the stack",
+          "[unit][view][robot]") {
+  // The relayout's hand stands behind the grip, facing it. For a grip high above the shoulder the
+  // elbow, which bends below the line to the wrist, would swing forward under the slabs; the
+  // chassis stands farther back so the elbow stays behind the grip.
+  const float m = 20;
+  const auto p = path();
+  const auto plan = planRobot(p, {38.f, 22.f, p.floorZ}, std::numbers::pi_v<float>, 4.4f, 9.f, m);
+  const std::array<float, 4> upright{0, 0, 0, 1};
+  const Vec3 playWrist = p.hangCentre + gripLocal(plan.depth, m) + Vec3{0, kRobotWristLocal[1] * m, kRobotWristLocal[2] * m};
+  // A slab whose wrist is `rise` metres above the play wrist.
+  const auto slabFor = [&](float rise) {
+    SlabPose slab;
+    slab.quat = upright;
+    slab.centre = p.hangCentre + Vec3{0, 0, rise * m};
+    slab.tracked = true;
+    return slab;
+  };
+  for (const float rise : {0.15f, 0.2f, 0.3f, 0.4f, 0.5f}) {
+    const auto r = robotPose(plan, slabFor(rise));
+    CAPTURE(rise, r.chassis.y, r.shoulderAt.y, r.elbowAt.y, r.wristAt.y);
+    CHECK(r.reachable);
+    // The slab's back edge is +y: the chassis stands there, so the elbow is at least as far back
+    // (+y) as the wrist.
+    CHECK(r.elbowAt.y >= r.wristAt.y + (rise >= 0.2f ? 0.05f : 0.0f) * m);
+    CHECK(length(r.wristAt - r.elbowAt) == Approx(kRobotForearm * m).margin(static_cast<double>(m) * 1e-3));
+  }
+  // At the play height the standoff is the working one (the pose a relayout ends on), and the
+  // blend between is smooth: no step in the chassis for a small rise.
+  const auto at = robotPose(plan, slabFor(0.0f));
+  CHECK(at.chassis.y - at.wristAt.y == Approx(kRobotStandoff * m).margin(0.02 * static_cast<double>(m)));
+  CHECK(at.wristAt.z == Approx(playWrist.z).margin(0.05 * static_cast<double>(m)));
+  float last = at.chassis.y;
+  for (float rise = 0.01f; rise <= 0.5f; rise += 0.01f) {
+    const auto r = robotPose(plan, slabFor(rise));
+    CAPTURE(rise);
+    CHECK(std::abs(r.chassis.y - last) <= 0.12f * m);
+    last = r.chassis.y;
+  }
+}
+
 TEST_CASE("a bracket telescopes out before the grip, ends on its slab's handle and stays there",
           "[unit][view][robot][bracket]") {
   const float m = 20;

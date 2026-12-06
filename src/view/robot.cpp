@@ -318,6 +318,27 @@ RobotPlan planRobot(const SlabPathSpec& path, const Vec3& dock, float dockHeadin
   return plan;
 }
 
+namespace {
+/// How far behind a grip `height` metres above the shoulder the chassis stands (M35 round 1). The elbow
+/// bends below the line to the wrist, so a steep line, a grip high over a near shoulder, swings
+/// it forward under the slabs: the chassis stands back until the elbow is behind the wrist, as far
+/// as the arm reaches. Never nearer than the working standoff.
+double trackedStandoff(double height, double metre) noexcept {
+  const double l1 = D(kRobotUpperArm) * metre, l2 = D(kRobotForearm) * metre;
+  const double turret = D(kRobotTurretX) * metre;
+  const double base = D(kRobotStandoff) * metre;
+  for (double s = base; s < base + 1.5 * metre; s += 0.01 * metre) {
+    const double rho = s - turret;
+    const double dist = std::hypot(rho, height);
+    if (dist > 0.97 * (l1 + l2)) return std::max(base, s - 0.01 * metre);
+    const double c1 = std::clamp((dist * dist + l1 * l1 - l2 * l2) / (2 * dist * l1), -1.0, 1.0);
+    const double a1 = std::atan2(height, rho) - std::acos(c1);
+    if (l1 * std::cos(a1) <= rho - 0.12 * metre) return s;
+  }
+  return base;
+}
+}  // namespace
+
 RobotPose robotPose(const RobotPlan& plan, const SlabPose& slab) noexcept {
   RobotPose r;
   const bool track = slab.tracked;
@@ -332,8 +353,16 @@ RobotPose robotPose(const RobotPlan& plan, const SlabPose& slab) noexcept {
     Vec3 e = qrot(slab.quat, {0, 1, 0});
     e.z = 0;
     const P2 dir = len({D(e.x), D(e.y)}) > .2 ? unit({D(e.x), D(e.y)}) : P2{0, 1};
-    r.chassis = {F(D(wristHold.x) + dir.x * D(kRobotStandoff * m)),
-                 F(D(wristHold.y) + dir.y * D(kRobotStandoff * m)), plan.floorZ};
+    // At the play height (a single slab, or the lowest of a stack) the working standoff, with the
+    // elbow reaching under the slab; a hand raised over the stack's lower slabs stands back until the
+    // elbow is behind its grip, blending in over the first 0.12 m of the rise.
+    const Vec3 playWrist = plan.path.hangCentre + gripLocal(plan.depth, m) + wristLocal(m);
+    const double rise = D(wristHold.z) - D(playWrist.z);
+    const double need =
+        trackedStandoff(D(wristHold.z) - D(plan.floorZ) - D(kRobotShoulderZ) * D(m), D(m));
+    const double base = D(kRobotStandoff) * D(m);
+    const double stand = base + (need - base) * sm(rise / (0.12 * D(m)));
+    r.chassis = {F(D(wristHold.x) + dir.x * stand), F(D(wristHold.y) + dir.y * stand), plan.floorZ};
     r.heading = F(std::atan2(-dir.y, -dir.x));
     r.wheelRoll = F(len(xy(r.chassis) - xy(plan.play)) / wheel);
     r.power = 1;

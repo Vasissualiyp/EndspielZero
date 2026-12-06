@@ -153,10 +153,12 @@ inline constexpr float kBracketLaneMetres = 0.018f;
 /// The head's telescope range (M35): the longest a rod's run along its route may be, metres.
 /// A rod is three nested sections of 0.53 m: it stows folded along the robot's two-link arm
 /// (0.50 m + 0.48 m) and stands out to 1.60 m. A *moving* slab is held by a rod alone, so no
-/// route it needs may exceed `kBracketMaxMetres - kBracketBandMetres` (1.55 m): the longest any
-/// shipped rack needs is hyper4_8x8's second mast group at 1.43 m, in a deploy and a stow. A
-/// slab *set down* whose route is longer stands on a floor post instead, and is not moved from
-/// there until its route is short again.
+/// route it needs may exceed `kBracketMaxMetres - kBracketBandMetres` (1.55 m). Measured need (tests,
+/// `[m35]`): a deploy, a stow and a layout at rest at most 1.11 m (hyper4_8x8's second mast group);
+/// a relayout's rods reach the planner's own bound, 1.55 m (it chooses the lead and the rounds so
+/// none goes beyond). 1.2 m was tried: the planner then falls back to unstaged relayouts with rods
+/// of 2 m. A slab *set down* whose route is longer stands on a floor post instead, and is not moved
+/// from there until its route is short again. This range, not the spec's 0.8 m, wants the user's yes.
 inline constexpr float kBracketMaxMetres = 1.60f;
 /// The last band of the range: a rod this close to its limit gives way to the post under its
 /// slab (which is fully down before the rod starts to draw in), and is back out before the post
@@ -173,7 +175,7 @@ struct BracketHold {
 };
 struct Bracket {
   Vec3 root{};  ///< the clip on the palm
-  Vec3 out{};   ///< out and down from the clip to the rod's own level, clear of the primary slab's back edge, clear of the primary slab's back edge
+  Vec3 out{};   ///< out and down from the clip to the rod's own level, clear of the primary slab's back edge
   Vec3 foot{};  ///< the low run ends here, behind the handle
   Vec3 head{};  ///< ... the climb ends here, at the handle's height
   Vec3 tip{};   ///< the foot of the slab's handle once reached (the rod's end before)

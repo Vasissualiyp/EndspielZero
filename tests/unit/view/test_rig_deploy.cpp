@@ -445,6 +445,26 @@ TEST_CASE("a relayout lifts, travels, turns, lowers and settles", "[unit][view][
   CHECK(slabRelayout(s, .1f, .3f).settled);
 }
 
+TEST_CASE("M35: the empty hand travels in a straight line within the caps, and no slower than a carried slab",
+          "[view][rig]") {
+  // The hand goes from one grip to another along the chord: peak speed 1.875 d/T, peak acceleration
+  // 5.774 d/T^2 and peak rise speed all stay within the hand's limits.
+  for (const auto& [h, v] : std::vector<std::pair<float, float>>{{0, 0}, {10, 0}, {20, 5}, {20.6f, 5}, {0, 20}, {40, 8}}) {
+    const float d = std::hypot(h, v) / 20.0f, rise = std::abs(v) / 20.0f;
+    const float t = relayoutHandSeconds(h, v);
+    CAPTURE(h, v, t);
+    CHECK(t >= .5f);
+    if (d > 1e-4f) {
+      CHECK(1.875f * d / t <= kRelayoutHandSpeed + 1e-4f);
+      CHECK(5.774f * d / (t * t) <= kRelayoutHandAccel + 1e-3f);
+      CHECK(1.875f * rise / t <= kRelayoutHandRise + 1e-4f);
+    }
+    CHECK(t <= relayoutTravelSeconds(h, v) + 1e-4f);
+  }
+  // A longer way takes longer.
+  CHECK(relayoutHandSeconds(30, 0) > relayoutHandSeconds(20, 0));
+}
+
 TEST_CASE("slabs are matched across a layout change by their cells",
           "[unit][view][rig]") {
   // One 4x4 board; the new layout swaps its axes (a quarter turn) and moves it.

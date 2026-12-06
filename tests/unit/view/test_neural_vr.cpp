@@ -95,6 +95,21 @@ TEST_CASE("neural vr: the rack holds eight boards, the ninth crosses into VR",
   CHECK(deployedSlabCount(layout(v.dims, ViewConfig::forBoard(v.dims))) > kRackBays);
 }
 
+TEST_CASE("neural vr: a view that adds or removes slabs leaves the rack, one that only moves them does not",
+          "[unit][view][vr][m35]") {
+  // The rack's one robot cannot fetch or return a slab within the time a relayout may take (M35):
+  // a game on the rack whose view changes its slab count crosses into VR, as the ninth board does.
+  const int started = deployedSlabCount(boards(4));
+  CHECK_FALSE(changesSlabCount(started, boards(4)));
+  CHECK(changesSlabCount(started, boards(8)));
+  CHECK(changesSlabCount(started, boards(2)));
+  CHECK(changesSlabCount(deployedSlabCount(boards(1)), boards(2)));
+  // The same boards in other places are the same count.
+  auto moved = boards(4);
+  for (auto& p : moved) p.x += 7;
+  CHECK_FALSE(changesSlabCount(started, moved));
+}
+
 TEST_CASE("neural vr: entering - deploy, code, handshake, eyes close, the horizon",
           "[unit][view][vr]") {
   // The one slab deploys exactly as a standard game's (one departure slot).

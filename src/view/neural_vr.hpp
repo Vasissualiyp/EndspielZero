@@ -24,6 +24,12 @@ inline constexpr int kRackBays = 8;
 /// game crosses into VR when it appends its ninth board.
 [[nodiscard]] bool needsVr(const std::vector<Placement>& placements,
                            int rackBays = kRackBays);
+/// M35: the number of slabs a game was deployed with (`deployedSlabCount` of its placements at the
+/// start) against the layout now. The rack's one robot carries the slabs it has; fetching a new one
+/// from a bay or returning one to it takes longer than a relayout may (15 s), so a game on the rack
+/// whose view adds or removes slabs (an axes change that splits or merges boards) crosses into the
+/// implant's space, as a ninth board does.
+[[nodiscard]] bool changesSlabCount(int deployedAtStart, const std::vector<Placement>& placements);
 /// M25.7 whether the variant's rules can create boards during a game: any temporal or
 /// multiverse axis (time travel appends boards and timelines). Such a game starts in VR.
 [[nodiscard]] bool canAddSlabs(const VariantSpec& variant);

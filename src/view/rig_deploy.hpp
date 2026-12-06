@@ -230,8 +230,8 @@ inline constexpr float kRigUnformSeconds = 0.8f;
 /// M24.6: a layout change moves the hardware. One slab from its old pose to its new one,
 /// in lab-world cells: lift, travel along the rails (turning to the new yaw on the way),
 /// lower and settle with the deploy's overshoot.
-inline constexpr float kRelayoutLiftSeconds = 1.0f;
-inline constexpr float kRelayoutLowerSeconds = 1.0f;
+inline constexpr float kRelayoutLiftSeconds = 0.8f;
+inline constexpr float kRelayoutLowerSeconds = 0.8f;
 inline constexpr float kRelayoutSettleSeconds = 0.3f;
 struct RelayoutSpec {
   Vec3 from{}, to{};           ///< slab centre
@@ -249,10 +249,17 @@ struct RelayoutPose {
 /// What a relayout's travel may ask of a slab and of the hand carrying it (M35, within the M25.3b
 /// caps of 0.8 m/s, 0.5 m/s vertical and 1.5 m/s^2, which the tests hold the whole machine to):
 /// peak speed, peak vertical speed (the lift's own rise rides on top) and peak acceleration.
-inline constexpr float kRelayoutPeakSpeed = 0.72f;
-inline constexpr float kRelayoutPeakRise = 0.40f;
+inline constexpr float kRelayoutPeakSpeed = 0.79f;
+inline constexpr float kRelayoutPeakRise = 0.48f;
 inline constexpr float kRelayoutPeakAccel = 1.0f;
 inline constexpr float kRelayoutCornerOverlap = 0.3f;
+/// The empty hand between two grips (M35 round 1): it carries nothing, so it goes in a straight line
+/// (not the slab's rounded corner) at its own peaks, still inside the caps above.
+inline constexpr float kRelayoutHandSpeed = 0.79f;
+inline constexpr float kRelayoutHandRise = 0.48f;
+inline constexpr float kRelayoutHandAccel = 1.4f;
+/// Seconds for the empty hand to go `horizontalCells` across and `riseCells` up or down.
+[[nodiscard]] float relayoutHandSeconds(float horizontalCells, float riseCells = 0) noexcept;
 /// How long a relayout's travel takes, lab cells: the horizontal distance and the rise (vertical
 /// distance). A slab that rises and travels rises first and then slides in over the others, one that
 /// sinks slides out first and then sinks (a rounded corner, `kRelayoutCornerOverlap` of the shorter

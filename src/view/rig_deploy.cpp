@@ -504,6 +504,14 @@ TravelLegs travelLegs(float horizontalCells, float riseCells) noexcept {
 }
 }  // namespace
 
+float relayoutHandSeconds(float horizontalCells, float riseCells) noexcept {
+  const float d = std::hypot(horizontalCells, riseCells) / kCellsPerLabMetre;
+  const float rise = std::abs(riseCells) / kCellsPerLabMetre;
+  if (d <= 1e-5f) return .5f;
+  return std::max({.5f, 1.875f * d / kRelayoutHandSpeed, std::sqrt(5.774f * d / kRelayoutHandAccel),
+                   1.875f * rise / kRelayoutHandRise});
+}
+
 float relayoutTravelSeconds(float horizontalCells, float riseCells) noexcept {
   return travelLegs(horizontalCells, riseCells).total;
 }

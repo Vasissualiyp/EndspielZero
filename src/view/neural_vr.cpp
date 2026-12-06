@@ -37,6 +37,10 @@ bool needsVr(const std::vector<Placement>& placements, int rackBays) {
   return deployedSlabCount(placements) > rackBays;
 }
 
+bool changesSlabCount(int deployedAtStart, const std::vector<Placement>& placements) {
+  return deployedSlabCount(placements) != deployedAtStart;
+}
+
 bool canAddSlabs(const VariantSpec& variant) {
   for (std::size_t a = 0; a < variant.dims.dims(); ++a)
     if (variant.dims.kind(a) != AxisKind::Spatial) return true;
