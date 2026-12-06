@@ -63,13 +63,17 @@ struct DockLayout {
 /// the variant panel (`left`) and the status panel (`right`), `px(16)` clear of each and
 /// at most `px(560)` wide; when that gap is under `px(320)` it docks under the status
 /// panel instead, right-aligned (`docked`), and the ledger starts below it. `height` is
-/// the measured height.
+/// the measured height. It docks as well when, top centre, it would reach below 30% of
+/// the viewport's height (M31.6 round 2): the board is framed on the screen's centre, and
+/// a tall panel on top leaves no centred area. `forceDock` docks it whatever the gap and
+/// height.
 struct CoachPlacement {
   HudRect rect;
   bool docked{false};
 };
 [[nodiscard]] CoachPlacement coachRect(HudRect viewport, HudRect left, HudRect right,
-                                       float height, float scale) noexcept;
+                                       float height, float scale,
+                                       bool forceDock = false) noexcept;
 
 /// The coach's line after a wrong move. With the dock's icons on there is no UNDO word to
 /// look for, so it points at the ringed button and its key (M29 review); with the words

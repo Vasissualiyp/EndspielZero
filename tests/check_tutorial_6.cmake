@@ -79,6 +79,8 @@ endif()
 #   - a curated row's last success card (PLAY A GAME in place of NEXT, the "Next: a game on"
 #     line, the torus's second-pawn-row sentence) differs from a plain solved lesson's card in
 #     the coach's text and button band, and the torus card from the standard card;
+#   - at 3x (round 2) a finished game's card keeps the board on the screen: the coach docks
+#     instead of taking the top, so a box on the centre of the board is wood, not background;
 #   - the row's game starts clean: no coach, the top-centre band is the plain standard board's.
 shot(l11vr3 --tutorial 11 --tutorial-hint 3 --theme manifold --lab 1 --vr-t 30)
 shot(l2solved --tutorial 2 --tutorial-solved --hud-framing 0)
@@ -113,3 +115,22 @@ message(STATUS "row game vs plain standard, the coach band: ${rowgameband}")
 if(NOT rowgameband EQUAL 0)
   message(FATAL_ERROR "the row's game still draws a coach (${rowgameband})")
 endif()
+# Everything below the status panel (which names the computer as the opponent), not only the
+# coach band: the opening array, nothing played, no panel moved.
+ppm_diff(rowgame plainstd 0 100 1920 1080 6 rowgameframe)
+message(STATUS "row game vs plain standard, below the status panel: ${rowgameframe}")
+if(NOT rowgameframe EQUAL 0)
+  message(FATAL_ERROR "the row's game is not the plain opening array (${rowgameframe})")
+endif()
+
+# M31.6 round 2: the success card at 3x. The status panel shrank to "WHITE WINS", the gap
+# passed the old test and the 580 px coach went on top, leaving no board to centre.
+shot(l2solved3 --tutorial 2 --tutorial-solved --hud-framing 0 --ui-scale 3)
+shot(rowstd3 --tutorial-row standard --hud-framing 0 --ui-scale 3)
+foreach(name l2solved3 rowstd3)
+  ppm_luma(${name} 700 420 900 620 4 boardLuma_${name})
+  message(STATUS "${name}: luma of a box on the board, in thousandths: ${boardLuma_${name}}")
+  if(boardLuma_${name} LESS 55000)
+    message(FATAL_ERROR "${name}: no board in the middle of the screen (luma ${boardLuma_${name}})")
+  endif()
+endforeach()

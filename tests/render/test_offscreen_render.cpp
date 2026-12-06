@@ -13,9 +13,9 @@
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>
 
-#include <chrono>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -5827,8 +5827,10 @@ TEST_CASE("the tutor coach, ring and hub sit inside the screen and take clicks (
   }
 }
 
-TEST_CASE("the time lesson, the first game, a row's last lesson and the first-run offer (M31.6)",
-          "[render][gpu][tutorial]") {
+TEST_CASE(
+    "the time lesson, the first game, a row's last lesson and the first-run offer "
+    "(M31.6)",
+    "[render][gpu][tutorial]") {
   if (!gpu().available) SKIP("no Vulkan device: " + gpu().reason);
   SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
   REQUIRE(SDL_Init(SDL_INIT_VIDEO));
@@ -5861,10 +5863,11 @@ TEST_CASE("the time lesson, the first game, a row's last lesson and the first-ru
       auto ui = Ui::create(gpu().ctx, window, theme);
       REQUIRE(ui.has_value());
       REQUIRE((*ui)->setScale(scale).has_value());
+      UiRequest lastRequest;
       const auto frame = [&](float dt = 0.1f) {
         (*ui)->tick(dt);
         (*ui)->newFrame();
-        (void)(*ui)->build(*shell, 60);
+        lastRequest = (*ui)->build(*shell, 60);
         (*ui)->endFrame();
       };
       const auto settle = [&] {
@@ -5878,11 +5881,23 @@ TEST_CASE("the time lesson, the first game, a row's last lesson and the first-ru
         CHECK(coach->Pos.y >= 0);
         CHECK(coach->Pos.x + coach->Size.x <= 1920.5f);
         CHECK(coach->Pos.y + coach->Size.y <= 1080.5f);
+        {
+          // The board is framed on the screen's centre (M31.6 round 2): the stage must
+          // keep a centred area, or a tall coach on top (a finished game's card at 3x)
+          // leaves no board at all.
+          const float* st = lastRequest.stageRect;
+          const float halfW = std::min(960.0f - st[0], st[0] + st[2] - 960.0f);
+          const float halfH = std::min(540.0f - st[1], st[1] + st[3] - 540.0f);
+          INFO("stage " << st[0] << "," << st[1] << " " << st[2] << "x" << st[3]);
+          CHECK(halfW >= 1920.0f * 0.12f);
+          CHECK(halfH >= 1080.0f * 0.17f);
+        }
         const auto* dockWin = ImGui::FindWindowByName("##controls");
         REQUIRE(dockWin != nullptr);
         CHECK(coach->Pos.y + coach->Size.y <= dockWin->Pos.y + 0.5f);
         for (const ImGuiWindow* c : coach->DC.ChildWindows)
-          if (std::strstr(c->Name, "##tutortext") != nullptr) CHECK(c->ScrollMax.y <= 0.5f);
+          if (std::strstr(c->Name, "##tutortext") != nullptr)
+            CHECK(c->ScrollMax.y <= 0.5f);
         for (const char* other : {"##status", "##controls", "##variant"}) {
           const auto* w = ImGui::FindWindowByName(other);
           REQUIRE(w != nullptr);
@@ -5898,7 +5913,8 @@ TEST_CASE("the time lesson, the first game, a row's last lesson and the first-ru
         settle();
         checkCoach();
       }
-      // Lesson 12 at ply 2 (the player moved, the computer answered), HINT asks the search.
+      // Lesson 12 at ply 2 (the player moved, the computer answered), HINT asks the
+      // search.
       REQUIRE(shell->startLevel(11).has_value());
       {
         app::Session& s = *shell->session();
@@ -6009,7 +6025,8 @@ TEST_CASE("the time lesson, the first game, a row's last lesson and the first-ru
           offered = std::max(offered, w->ContentSize.y);
       CHECK(offered > 0);
       {
-        // The Tutorial row has the keyboard focus (the first-run offer, never a takeover).
+        // The Tutorial row has the keyboard focus (the first-run offer, never a
+        // takeover).
         const ImGuiID tutorialRow = ImGui::GetCurrentContext()->NavId;
         ImGuiWindow* navWindow = ImGui::GetCurrentContext()->NavWindow;
         INFO("nav window " << (navWindow != nullptr ? navWindow->Name : "none"));

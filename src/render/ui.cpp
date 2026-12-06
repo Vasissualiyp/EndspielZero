@@ -3610,86 +3610,100 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
     auto* actionF = actionFont();
     const HudRect viewport{vp->Pos.x, vp->Pos.y, vp->Size.x, vp->Size.y};
     const float sc = px(1.0f);
-    const CoachPlacement probe = coachRect(viewport, variantRect, statusRect, 0, sc);
-    // A narrow docked column keeps the eyebrow to one line: the variant is on the dock's
-    // own panel anyway.
-    const std::string eyebrow =
-        "LESSON " + std::to_string(tutor.current().value_or(0) + 1) + " OF " +
-        std::to_string(tutor.levels().size()) +
-        (probe.docked ? std::string() : " - " + upper(doc.variant));
+    // A panel too tall for the top (its height is measured below) docks, and its text was
+    // measured for the wide panel: measure again for the column (`forceDock`).
+    bool forceDock = false;
+    CoachPlacement probe;
+    std::string eyebrow;
     std::string body;
     std::string gloss;
     std::string hintLine;
-    const bool rowEnd = shell.rowEndsHere();
-    // A puzzle is solved; the course's game is complete and goes on.
-    const std::string doneWord =
-        phase == app::TutorPhase::Complete ? "Course complete." : "Solved.";
-    if (done) {
-      body = doc.solved;
-      // The last lesson of a curated row hands over to a game on that board (M30 2.8).
-      if (rowEnd) {
-        gloss = "Next: a game on " + doc.variant + " against the computer.";
-        if (doc.variant == "torus")
-          gloss += " Each army has a second pawn row that marches the other way.";
-      }
-    } else if (phase == app::TutorPhase::Wrong) {
-      body = coachWrongText(controlIconsOn_);
-    } else {
-      body = step.text;
-      if (tutor.step() == 0)
-        for (const std::string& term : doc.terms)
-          for (const app::GlossaryEntry& g : app::glossary())
-            if (g.term == term)
-              gloss += (gloss.empty() ? "" : "  ") + std::string(g.term) + ": " +
-                       std::string(g.definition);
-      if (tutor.rung() >= 1 && !step.hint.empty()) {
-        // A game's hint is a search: until its answer is marked the line says so.
-        hintLine = (step.goal == io::TutorGoal::Play && tutor.rung() < 3)
-                       ? std::string("Looking for a good move...")
-                       : step.hint;
-        // Docked, the hint is what the player asked for: it takes the gloss's place.
-        if (probe.docked) gloss.clear();
-      }
-    }
-    // Place first with the width alone, measure the text in that width, then place again.
-    const float wrap = probe.rect.width - 2 * hudPad;
-    auto* bodyF = static_cast<ImFont*>(fontBody_);
-    const float gapY = ImGui::GetStyle().ItemSpacing.y;
-    const bool pieceLink = tutor.current() == std::optional<std::size_t>(0) && !done;
-    const float buttonH = std::ceil(controlHeight());
-    // The instruction is set in the body font; the gloss and the hint are captions. When
-    // the docked column cannot hold it all at full size the type steps down (to 60%)
-    // until it fits, so no word is ever behind a scrollbar.
-    constexpr const char* kPieceLink = "New to chess? How the pieces move";
+    float wrap = 0;
     float k = 1.0f;
     float headH = 0, textH = 0, h = 0;
     CoachPlacement place;
     float room = 0;
     bool scrolls = false;
-    for (;; k -= .05f) {
-      const auto lines = [&](ImFont* f, const std::string& text) {
-        return text.empty()
-                   ? 0.0f
-                   : f->CalcTextSizeA(f->FontSize * k, FLT_MAX, wrap, text.c_str()).y;
-      };
-      headH = lines(label, eyebrow) + lines(actionF, doc.title) + 2 * gapY;
-      textH = lines(small, done ? doneWord : std::string()) +
-              lines(bodyF, body) + lines(small, gloss) + lines(small, hintLine) +
-              (pieceLink ? lines(label, kPieceLink) : 0.0f) +
-              gapY * static_cast<float>(1 + (gloss.empty() ? 0 : 1) +
-                                        (hintLine.empty() ? 0 : 1) + (pieceLink ? 1 : 0) +
-                                        (done ? 1 : 0));
-      h = headH + textH + buttonH + 2 * hudPad + px(4.0f);
-      place = coachRect(viewport, variantRect, statusRect, h, sc);
-      // Never run into the dock.
-      room = dockRect.y - margin - place.rect.y;
-      scrolls = h > room;
-      if (!scrolls || !place.docked || k <= .6f) break;
+    const bool rowEnd = shell.rowEndsHere();
+    // A puzzle is solved; the course's game is complete and goes on.
+    const std::string doneWord =
+        phase == app::TutorPhase::Complete ? "Course complete." : "Solved.";
+    auto* bodyF = static_cast<ImFont*>(fontBody_);
+    const float gapY = ImGui::GetStyle().ItemSpacing.y;
+    const bool pieceLink = tutor.current() == std::optional<std::size_t>(0) && !done;
+    const float buttonH = std::ceil(controlHeight());
+    constexpr const char* kPieceLink = "New to chess? How the pieces move";
+    for (;; forceDock = true) {
+      probe = coachRect(viewport, variantRect, statusRect, 0, sc, forceDock);
+      // A narrow docked column keeps the eyebrow to one line: the variant is on the
+      // dock's own panel anyway.
+      eyebrow = "LESSON " + std::to_string(tutor.current().value_or(0) + 1) + " OF " +
+                std::to_string(tutor.levels().size()) +
+                (probe.docked ? std::string() : " - " + upper(doc.variant));
+      body.clear();
+      gloss.clear();
+      hintLine.clear();
+      if (done) {
+        body = doc.solved;
+        // The last lesson of a curated row hands over to a game on that board (M30 2.8).
+        if (rowEnd) {
+          gloss = "Next: a game on " + doc.variant + " against the computer.";
+          if (doc.variant == "torus")
+            gloss += " Each army has a second pawn row that marches the other way.";
+        }
+      } else if (phase == app::TutorPhase::Wrong) {
+        body = coachWrongText(controlIconsOn_);
+      } else {
+        body = step.text;
+        if (tutor.step() == 0)
+          for (const std::string& term : doc.terms)
+            for (const app::GlossaryEntry& g : app::glossary())
+              if (g.term == term)
+                gloss += (gloss.empty() ? "" : "  ") + std::string(g.term) + ": " +
+                         std::string(g.definition);
+        if (tutor.rung() >= 1 && !step.hint.empty()) {
+          // A game's hint is a search: until its answer is marked the line says so.
+          hintLine = (step.goal == io::TutorGoal::Play && tutor.rung() < 3)
+                         ? std::string("Looking for a good move...")
+                         : step.hint;
+          // Docked, the hint is what the player asked for: it takes the gloss's place.
+          if (probe.docked) gloss.clear();
+        }
+      }
+      // Place first with the width alone, measure the text in that width, then place
+      // again.
+      wrap = probe.rect.width - 2 * hudPad;
+      // The instruction is set in the body font; the gloss and the hint are captions.
+      // When the docked column cannot hold it all at full size the type steps down (to
+      // 60%) until it fits, so no word is ever behind a scrollbar.
+      k = 1.0f;
+      for (;; k -= .05f) {
+        const auto lines = [&](ImFont* f, const std::string& text) {
+          return text.empty()
+                     ? 0.0f
+                     : f->CalcTextSizeA(f->FontSize * k, FLT_MAX, wrap, text.c_str()).y;
+        };
+        headH = lines(label, eyebrow) + lines(actionF, doc.title) + 2 * gapY;
+        textH = lines(small, done ? doneWord : std::string()) + lines(bodyF, body) +
+                lines(small, gloss) + lines(small, hintLine) +
+                (pieceLink ? lines(label, kPieceLink) : 0.0f) +
+                gapY * static_cast<float>(1 + (gloss.empty() ? 0 : 1) +
+                                          (hintLine.empty() ? 0 : 1) +
+                                          (pieceLink ? 1 : 0) + (done ? 1 : 0));
+        h = headH + textH + buttonH + 2 * hudPad + px(4.0f);
+        place = coachRect(viewport, variantRect, statusRect, h, sc, forceDock);
+        // Never run into the dock.
+        room = dockRect.y - margin - place.rect.y;
+        scrolls = h > room;
+        if (!scrolls || !place.docked || k <= .6f) break;
+      }
+      // A panel that docked only for its height is measured again as the column.
+      if (forceDock || probe.docked || !place.docked) break;
     }
     if (scrolls) {
       // Past the smallest type the text scrolls inside the panel.
       h = std::max(room, headH + buttonH + 2 * hudPad + px(44.0f));
-      place = coachRect(viewport, variantRect, statusRect, h, sc);
+      place = coachRect(viewport, variantRect, statusRect, h, sc, forceDock);
     }
     const float viewH = scrolls ? h - (headH + buttonH + 2 * hudPad + px(4.0f)) : textH;
     // The two buttons share the panel's width: narrower than the pair wants, both shrink.
@@ -3786,9 +3800,10 @@ UiRequest Ui::buildGameHud(app::Shell& shell, float fps) {
         const auto w = rowEnd ? pair(150, 100) : pair(90, 100);
         // The row's last lesson has no next lesson: its NEXT starts the game (a word, the
         // one control that is a destination).
-        next = rowEnd ? widgets::button("PLAY A GAME", t, w.first, true, false, true, actionF)
-                      : coachControl("NEXT", "next", "Next lesson", "N", true, false, true,
-                                     w.first);
+        next = rowEnd ? widgets::button("PLAY A GAME", t, w.first, true, false, true,
+                                        actionF)
+                      : coachControl("NEXT", "next", "Next lesson", "N", true, false,
+                                     true, w.first);
         ImGui::SameLine();
         again = coachControl("REPLAY", "reset", "Replay the lesson", nullptr, false,
                              false, true, w.second);

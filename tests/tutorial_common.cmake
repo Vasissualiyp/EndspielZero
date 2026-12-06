@@ -6,8 +6,6 @@
 include("${CMAKE_CURRENT_LIST_DIR}/ppm_region.cmake")
 set(DIR "${OUT_DIR}/tutorial")
 file(MAKE_DIRECTORY "${DIR}")
-set(DIR "${OUT_DIR}/tutorial")
-file(MAKE_DIRECTORY "${DIR}")
 function(shot name)
   foreach(take a b)
     execute_process(COMMAND "${GUI}" standard ${ARGN} --shot "${DIR}/${name}_${take}.ppm"

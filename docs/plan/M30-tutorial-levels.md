@@ -1321,3 +1321,40 @@ focus on the Tutorial row is invisible in a capture (no nav highlight is drawn u
 pressed; for the playtest), and at 3x a settled mate frame (`--tutorial 2 --tutorial-solved
 --ui-scale 3`, and so the standard row's card) shows no board at all (not investigated: the game-end
 power-down or the framing; M31.7's readability pass). Gates: see the commit message.
+
+**M31.6 review fixes, round 2, 2026-12-05 (Claude Sonnet 5.5).** Defect 1 was right and is fixed;
+the minor ones are answered below. (1) At 3x the success card removed the board. Root cause as the
+review found: a finished game shrinks the status panel to "WHITE WINS", the gap between the panels
+passed `320 * scale` and `coachRect` put the 580 px coach on top, and the board, framed on the
+screen's centre, had no centred area left. `coachRect` now also docks when, on top, the panel
+would reach below 30% of the viewport's height (or when the caller forces it, `forceDock`); the
+coach no longer jumps by phase at 3x for the same reason (it is docked whenever it is that tall).
+`Ui::buildGameHud` measures the text for the docked column when the height alone docked it (the
+eyebrow, the wrap width, the gloss), by running its measuring loop again with `forceDock`. Tests:
+`coachRect` (a 580 px coach in a wide gap at 3x docks, a short one stays on top at 1x and 3x,
+`forceDock`); the M31.6 render case now keeps the last request and asserts, for every coach it
+checks (lessons 11 and 12, the result at a game end, the standard and torus rows' last cards) at
+scales 1 and 3, that the stage keeps a centred half-width of 12% and a half-height of 17% of the
+screen; `gui-tutorial-6` captures `--tutorial 2 --tutorial-solved` and `--tutorial-row standard` at
+`--ui-scale 3` and asserts a box on the middle of the board is wood (luma 75, the old frames 32
+and 25; the check needs 55). Sheets `out/m31/6r2/` (`rowstd3`, `l2solved3`, `rowtorus3`, `rowstd1`),
+all looked at: the board is drawn at 3x with the docked card beside it (the card covers the
+board's far right edge, as the unsolved coach does at 3x, which the stage framing accepts). (2) The
+three timeouts (`property`, `gui-lab-multislab`, `gui-neural-vr`, 900 to 1500 s) were not part of
+the slice: see the gates line for whether they stayed. (3) The advisory hint's two gaps are
+recorded for the playtest and M31.7, not changed: once the hinted piece is picked up the hinted
+cell is one of the lit targets, and a Ctrl-hover peek replaces the advisory marks (`setPeekMoves`).
+(4) `RowOpponent::restoreInto` guessing the player's changes from values is acceptable as the
+review says; a dirty flag set by the Settings path would be exact, left to a later slice. (5) The
+duplicated `DIR` lines in `tests/tutorial_common.cmake` are gone; the `rowgame` check now compares
+the whole frame with the plain standard opening (opening array, no coach, nothing moved), the
+unit case keeps the computer-as-opponent assertion; round 1's "Gates: see the commit message" was
+wrong, the gates are recorded here. AGENTS.md's tutorial row names the new docking rule.
+The `rowgame` whole-frame check starts below the status panel (it names the computer as the
+opponent, 27 levels apart from the plain board's). The three timeouts stay at 1500 s: `gui-tutorial-6`
+alone took 1,421 s on this loaded machine in its last run (870 s in another), so 900 would not hold
+for the GUI tests that run captures; `property` took 424 s and could go back to 900, left as
+it was. Gates: `tools/precommit.sh` prints `precommit: OK`; `[render],[app],[view]` 981 cases /
+21,725,636 assertions pass; `[tutorial]` 50 cases / 2,967 assertions; `ctest -L gui` 85/85
+(`gui-tutorial-6` passed alone on the final tree; in the full run it failed once on the
+whole-frame box above, fixed).

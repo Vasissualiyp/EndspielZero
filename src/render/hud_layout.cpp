@@ -105,13 +105,15 @@ ResultPanelFx resultPanelFx(float age, view::EndKind kind, int maxDistance,
           calm ? content * content * (3 - 2 * content) : 1};
 }
 CoachPlacement coachRect(HudRect viewport, HudRect left, HudRect right, float height,
-                         float scale) noexcept {
+                         float scale, bool forceDock) noexcept {
   const float margin = 16 * scale;
   const float from = left.x + left.width + margin;
   const float gap = right.x - margin - from;
-  if (gap >= 320 * scale) {
+  const float top = std::min(left.y, right.y);
+  // On top the panel must leave the centred stage a share of the screen's height.
+  const bool leavesStage = top + height <= viewport.y + viewport.height * .3f;
+  if (gap >= 320 * scale && leavesStage && !forceDock) {
     const float width = std::min(560 * scale, gap);
-    const float top = std::min(left.y, right.y);
     return {{from + (gap - width) * .5f, top, width, height}, false};
   }
   // Docked it is a column of the right edge, and the board stays framed on the screen's

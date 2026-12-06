@@ -242,6 +242,17 @@ TEST_CASE(
   CHECK(big.docked);
   CHECK(big.rect.x > 960.0f + 100.0f);
   CHECK(big.rect.x + big.rect.width <= 1920.0f);
+  // M31.6 round 2: a finished game shrinks the status panel, the gap passes 320 * scale
+  // and the coach used to jump to the top, 580 px tall, with no board left in the middle.
+  // A panel that tall docks whatever the gap, so the centre stays free.
+  const auto solved = coachRect(wide, {48, 48, 427, 141}, {1572, 48, 300, 171}, 580, 3);
+  CHECK(solved.docked);
+  CHECK(solved.rect.x > 960.0f + 100.0f);
+  // ...and a short coach in the same gap stays on top, at 1x and at 3x.
+  CHECK_FALSE(coachRect(wide, {48, 48, 427, 141}, {1572, 48, 300, 171}, 200, 3).docked);
+  CHECK_FALSE(coachRect(wide, {16, 16, 190, 70}, {1650, 16, 220, 60}, 260, 1).docked);
+  // The caller can force the dock (its text was measured for the docked width).
+  CHECK(coachRect(wide, {16, 16, 190, 70}, {1650, 16, 220, 60}, 100, 1, true).docked);
 }
 
 TEST_CASE("the coach never names a control the dock no longer labels (M29 review)",
