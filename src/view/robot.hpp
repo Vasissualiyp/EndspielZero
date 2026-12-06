@@ -140,42 +140,58 @@ struct ArmPoints {
 /// their slab's handle for the rest of the move and in play, and retract only in a stow.
 /// A bracket's length is the one thing that is allowed to change (a rod telescopes).
 inline constexpr float kBracketPitch = 0.03f;       ///< metres between neighbouring clips on the palm
+/// The clips share this much of the palm bar and its end brackets (unchanged).
+inline constexpr float kBracketSpanMetres = 0.10f;
 inline constexpr float kBracketRootDrop = 0.008f;   ///< the clip hangs this far under the palm bar
 inline constexpr float kBracketReachStart = -0.90f;  ///< path time the rod starts out
 inline constexpr float kBracketReachEnd = -0.10f;    ///< ... and has closed on the handle
 /// The climb stands this far behind the handle, along the slab's own back direction, so it
 /// is outside every slab's back edge (a stack's lower slabs included).
 inline constexpr float kBracketBehindMetres = 0.05f;
-/// The head's telescope range: the longest a bracket's run along its route may be, metres. The
-/// rod stows along the robot's two-link arm (0.50 m + 0.48 m = 0.98 m) less the palm's 0.12 m,
-/// so it may stand out 0.86 m (taken as 0.85); a rod beyond this would be a wire, not a bracket.
-/// A slab whose route is longer is on a floor stand instead (M26.5b round 2): the rod retracts as
-/// the route grows through `kBracketTaperMetres` .. `kBracketMaxMetres` while the stand rises.
-inline constexpr float kBracketMaxMetres = 0.85f;
-inline constexpr float kBracketTaperMetres = 0.70f;
-/// What the head can lend a bracket: the floor under it (a stand is possible only with one)
-/// and how much of its support is out (a relayout hands a slab over to and from the jaws).
+/// Each rod's lane behind the slabs is this much farther back than the next clip's (M35).
+inline constexpr float kBracketLaneMetres = 0.018f;
+/// The head's telescope range (M35): the longest a rod's run along its route may be, metres.
+/// A rod is three nested sections of 0.53 m: it stows folded along the robot's two-link arm
+/// (0.50 m + 0.48 m) and stands out to 1.60 m. A *moving* slab is held by a rod alone, so no
+/// route it needs may exceed `kBracketMaxMetres - kBracketBandMetres` (1.55 m): the longest any
+/// shipped rack needs is hyper4_8x8's second mast group at 1.43 m, in a deploy and a stow. A
+/// slab *set down* whose route is longer stands on a floor post instead, and is not moved from
+/// there until its route is short again.
+inline constexpr float kBracketMaxMetres = 1.60f;
+/// The last band of the range: a rod this close to its limit gives way to the post under its
+/// slab (which is fully down before the rod starts to draw in), and is back out before the post
+/// retracts.
+inline constexpr float kBracketBandMetres = 0.05f;
+/// What the head can lend a bracket: the floor under it (a post is possible only with one), how
+/// much of its support is out (a relayout hands a slab over to and from the jaws) and how far its
+/// post is down (`< 0`: by itself, the slab's state - a settled slab whose route is beyond the
+/// range stands on its post, any other has none).
 struct BracketHold {
   float floorZ{-1e9f};
   float support{1};
+  float stand{-1};
 };
 struct Bracket {
   Vec3 root{};  ///< the clip on the palm
-  Vec3 out{};   ///< straight out from the clip, clear of the primary slab's back edge
+  Vec3 out{};   ///< out and down from the clip to the rod's own level, clear of the primary slab's back edge, clear of the primary slab's back edge
   Vec3 foot{};  ///< the low run ends here, behind the handle
   Vec3 head{};  ///< ... the climb ends here, at the handle's height
   Vec3 tip{};   ///< the foot of the slab's handle once reached (the rod's end before)
   float reach{0};  ///< 0 retracted into the clip .. 1 closed on the handle
   float length{0};  ///< the rod's run along its route so far: root, foot, head, tip (board units)
-  /// 0 .. 1: how far the floor stand under the handle has risen (a slab beyond the rod's
-  /// range stands on it: a post from the floor to the handle's height, then in to the handle).
+  float route{0};   ///< the whole route's length, root to handle: what the rod would need (board units)
+  /// 0 .. 1: how far the post under the handle is down. At 1 it stands on the floor
+  /// (`post.z == floorZ`), its top holds the handle (`in == tip's tab`) and nothing of it moves
+  /// while it stands; before that it telescopes down from the handle's height and the rod holds.
   float stand{0};
-  Vec3 climb{};  ///< the top of the stand's post, at the handle's height (the rod's `head` once reached)
-  Vec3 post{};   ///< the stand's lowest point so far: the post telescopes down from `climb` to the floor
-  /// Whether the bracket and the stand together hold the handle in full (the rod gives way to
-  /// the stand as the route grows through the taper: they always sum to one).
+  Vec3 climb{};  ///< the top of the post's upright, at the handle's height (the rod's `head` once reached)
+  Vec3 post{};   ///< the post's lowest point so far: the upright telescopes down from `climb` to the floor
+  Vec3 in{};     ///< the post's arm in to the handle: `climb` to the handle's foot as the post comes down
+  /// The rod's tip is on the handle's foot (to a hair).
   [[nodiscard]] bool attached() const noexcept { return reach >= 1.0f; }
-  [[nodiscard]] bool held() const noexcept { return reach + stand >= 1.0f - 1e-4f; }
+  /// The slab is held by this bracket: its rod is on the handle, or its post stands. A rod gives
+  /// way to a post only once the post is fully down (`stand` 1), never before.
+  [[nodiscard]] bool held() const noexcept { return reach >= 1.0f || stand >= 1.0f; }
 };
 /// The foot of a slab's handle (the tab's underside): where its bracket ends.
 [[nodiscard]] Vec3 tabBottom(const std::array<float, 4>& bayQuat, float bayDepth, float depth,

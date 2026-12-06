@@ -59,6 +59,9 @@ struct RigLayout {
   /// Per slab, how much of its rod and stand is out (the head hands a slab over to and from
   /// its jaws). Empty: all out.
   std::vector<float> support;
+  /// Per slab, how far its post is down (a staged relayout plans every post; M35). Empty: by
+  /// the slab's own state (`view::BracketHold::stand`).
+  std::vector<float> stand;
   std::string bayPrefix;
   float bayWidth{0},
       bayDepth{0};  ///< a parked slab's face, board units (edge-on in its bay)
@@ -184,8 +187,19 @@ struct Relayout {
     int slab{-1};    ///< Travel: the slab it goes to; Carry: the slab carried
     float start{0}, end{0};
   };
+  /// A window of age, before `timeScale`; `+-1e9` is open.
+  struct Window {
+    float from{0}, to{0};
+  };
   bool staged{false};
+  /// M35: the jaws are on `slab` from `start` to `end` for a Carry (the slab itself moves in its
+  /// own window `startAt`, and several may move at once, each on its rod); a Travel is the empty
+  /// hand going from `origin` to `slab`.
   std::vector<Step> steps;
+  /// Per new slab (staged): when its post stands fully down. It comes down over `kHandSeconds`
+  /// before the window, while the rod holds, and goes up over `kHandSeconds` after it, once
+  /// the rod is back.
+  std::vector<std::vector<Window>> posts;
   std::vector<float> startAt;  ///< per new slab (staged): when its carry begins
   int headFrom{-1}, headTo{-1};  ///< the new slab the jaws hold at the start and at the end
 };

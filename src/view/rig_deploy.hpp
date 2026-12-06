@@ -244,10 +244,20 @@ struct RelayoutPose {
   bool settled{false};  ///< the move is over (or never moves it): clamped at `to`
 };
 /// The velocity profile of a relayout's travel (0 .. 1): a staged relayout's empty hand moves
-/// with the same profile as a carried slab.
+/// with the same profile as a carried slab (M35: smootherstep, peak speed 1.875 x the mean).
 [[nodiscard]] float relayoutEase(float x) noexcept;
-/// Distance-limited rail travel in lab cells; longer paths take longer, without a cap.
-[[nodiscard]] float relayoutTravelSeconds(float distanceCells) noexcept;
+/// What a relayout's travel may ask of a slab and of the hand carrying it (M35, within the M25.3b
+/// caps of 0.8 m/s, 0.5 m/s vertical and 1.5 m/s^2, which the tests hold the whole machine to):
+/// peak speed, peak vertical speed (the lift's own rise rides on top) and peak acceleration.
+inline constexpr float kRelayoutPeakSpeed = 0.72f;
+inline constexpr float kRelayoutPeakRise = 0.40f;
+inline constexpr float kRelayoutPeakAccel = 1.0f;
+inline constexpr float kRelayoutCornerOverlap = 0.3f;
+/// How long a relayout's travel takes, lab cells: the horizontal distance and the rise (vertical
+/// distance). A slab that rises and travels rises first and then slides in over the others, one that
+/// sinks slides out first and then sinks (a rounded corner, `kRelayoutCornerOverlap` of the shorter
+/// part shared); longer paths take longer, without a cap.
+[[nodiscard]] float relayoutTravelSeconds(float horizontalCells, float riseCells = 0) noexcept;
 [[nodiscard]] float relayoutSeconds(const RelayoutSpec& s) noexcept;
 /// The pose `t` seconds into the move; calm (intensity < 0.5) is the final pose. A slab
 /// whose pose does not change does not move at all.

@@ -62,6 +62,25 @@ if(NOT hash_relayout-9 STREQUAL hash_relayout-snap)
   message(FATAL_ERROR "a finished relayout differs from the snapped layout")
 endif()
 
+# M35: a physical relayout (cube5, the stack taken apart to a row by the robot's head) runs in at most
+# 15 s: two ages in the middle of it reproduce and differ, and a relayout finished at 16 s is the
+# snapped layout. cube5 stays on the physical rig (5 slabs).
+set(rowAxes "axes file,level")
+shot(cube5-relayout-2 cube5 ${rig} --script "${rowAxes}" --relayout-t 2.0)
+shot(cube5-relayout-2-again cube5 ${rig} --script "${rowAxes}" --relayout-t 2.0)
+shot(cube5-relayout-4 cube5 ${rig} --script "${rowAxes}" --relayout-t 4.0)
+shot(cube5-relayout-16 cube5 ${rig} --script "${rowAxes}" --relayout-t 16)
+shot(cube5-relayout-snap cube5 ${rig} --script "${rowAxes}")
+if(NOT hash_cube5-relayout-2 STREQUAL hash_cube5-relayout-2-again)
+  message(FATAL_ERROR "two cube5 relayout captures at 2 s differ")
+endif()
+if(hash_cube5-relayout-2 STREQUAL hash_cube5-relayout-4)
+  message(FATAL_ERROR "the cube5 relayout does not move between 2 s and 4 s")
+endif()
+if(NOT hash_cube5-relayout-16 STREQUAL hash_cube5-relayout-snap)
+  message(FATAL_ERROR "a cube5 relayout finished at 16 s differs from the snapped layout")
+endif()
+
 # The 5D arrival: in flight, then booted.
 shot(arrive-0.8 5d --lab 1 --script "${move5d}" --relayout-t 0.8)
 shot(arrive-9 5d --lab 1 --script "${move5d}" --relayout-t 9)

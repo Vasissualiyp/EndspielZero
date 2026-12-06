@@ -149,7 +149,7 @@ Vec3 tabBottom(const std::array<float, 4>& bayQuat, float bayDepth, float depth,
 
 Vec3 bracketRoot(const RobotPose& robot, int index, int count, float metre) noexcept {
   // The palm bar is 0.12 m wide: the clips share the central 0.10 m.
-  const float pitch = count > 1 ? std::min(kBracketPitch, 0.10f / static_cast<float>(count - 1)) : 0.0f;
+  const float pitch = count > 1 ? std::min(kBracketPitch, kBracketSpanMetres / static_cast<float>(count - 1)) : 0.0f;
   const float x = (static_cast<float>(index) - static_cast<float>(count - 1) * .5f) * pitch;
   const Vec3 local{x * metre, 0.04f * metre,
                    (-0.069f - kBracketRootDrop) * metre};
@@ -173,30 +173,43 @@ Bracket bracketOf(const RobotPose& robot, const SlabPose& slab, const Vec3& tab,
   // half-reached rod is still on the route, never cutting across the slabs between.
   // Each rod keeps to its own lane (the clip's offset across the palm), so the climbs of a
   // stack, which stand at one place, run side by side instead of through each other.
-  const float pitch = count > 1 ? std::min(kBracketPitch, 0.10f / static_cast<float>(count - 1)) : 0.0f;
+  const float pitch = count > 1 ? std::min(kBracketPitch, kBracketSpanMetres / static_cast<float>(count - 1)) : 0.0f;
   const float lane = (static_cast<float>(index) - static_cast<float>(count - 1) * .5f) * pitch;
-  const Vec3 behind = qrot(slab.quat, {lane * metre, kBracketBehindMetres * metre, 0});
+  // Each rod runs along a lane of its own behind the slabs, a rod's width farther in than the
+  // clip to its right (the clips run along the palm in the order of the slabs across it), so
+  // the low runs of a rack's rods, which all head the same way, never meet or cross (M35).
+  const float back = kBracketBehindMetres + static_cast<float>(count - 1 - index) * kBracketLaneMetres;
+  const Vec3 behind = qrot(slab.quat, {lane * metre, back * metre, 0});
   const Vec3 f{tab.x + behind.x, tab.y + behind.y, b.root.z};
   const Vec3 h{f.x, f.y, tab.z};
   // First straight out from the clip, away from the primary slab's back edge that the palm
   // holds, so the low run never grazes it.
-  const Vec3 o = b.root + qrot(slab.quat, {0, kBracketBehindMetres * metre, 0});
+  const Vec3 o = b.root + qrot(slab.quat, {0, back * metre, 0});
   const std::array<Vec3, 5> route{b.root, o, f, h, tab};
   float run[4];
   float total = 0;
   for (int i = 0; i < 4; ++i) total += run[i] = view::length(route[static_cast<std::size_t>(i) + 1] - route[static_cast<std::size_t>(i)]);
-  // A route beyond the head's telescope is carried by a floor stand: the rod retracts as the
-  // route grows through the taper and the stand rises in its place. Only a slab that is out of
-  // the rack has one (a slab in its bay is reached into, never stood).
+  // A post: only a slab that is out of the rack has one (a slab in its bay is reached into,
+  // never stood). Left to itself a settled slab stands on its post exactly when its route is
+  // beyond the head's range; a relayout says how far down each post is (`hold.stand`).
   const bool standable = hold.floorZ > -1e8f && (slab.tracked || slab.pathTime >= kBracketReachEnd);
-  const float taper =
-      standable ? F(sm((D(total) / D(metre) - D(kBracketTaperMetres)) /
-                       D(kBracketMaxMetres - kBracketTaperMetres)))
-                : 0.0f;
-  b.reach *= 1.0f - taper;
-  b.stand = taper * support;
+  const float rangeLimit = (kBracketMaxMetres - kBracketBandMetres) * metre;
+  b.route = total;
+  float down = 0;
+  if (standable) {
+    if (hold.stand >= 0.0f)
+      down = std::clamp(hold.stand, 0.0f, 1.0f);
+    else
+      down = slab.clamped && !slab.tracked && total > rangeLimit ? 1.0f : 0.0f;
+  }
+  b.stand = down;
+  // With the post fully down the rod may let go as the route nears its range: it draws in along
+  // the route (the post holds the handle meanwhile). Before that the rod holds, whatever.
+  if (down >= 1.0f)
+    b.reach *= 1.0f - F(sm((D(total) - D(rangeLimit)) / D(kBracketBandMetres * metre)));
   b.climb = h;
-  b.post = standable ? h + (Vec3{h.x, h.y, hold.floorZ} - h) * b.stand : h;
+  b.post = h + (Vec3{h.x, h.y, hold.floorZ} - h) * b.stand;
+  b.in = h + (tab - h) * b.stand;
   float at = std::min(b.reach, 1.0f) * total;
   b.length = at;
   std::array<Vec3, 4> point{b.root, b.root, b.root, b.root};  // out, foot, head, tip

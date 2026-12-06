@@ -397,9 +397,20 @@ TEST_CASE("a relayout lifts, travels, turns, lowers and settles", "[unit][view][
   const float end = relayoutSeconds(s);
   CHECK(end ==
         Approx(.5f * (kRelayoutLiftSeconds + kRelayoutLowerSeconds) +
-               relayoutTravelSeconds(length(s.to - s.from)) + kRelayoutSettleSeconds));
+               relayoutTravelSeconds(std::hypot(s.to.x - s.from.x, s.to.y - s.from.y), s.to.z - s.from.z) + kRelayoutSettleSeconds));
   CHECK(relayoutTravelSeconds(0) == Approx(.7f));
-  CHECK(relayoutTravelSeconds(200) == Approx(40.f));
+  // 10 m at the peak speed: smootherstep's peak is 1.875 times its mean (M35).
+  CHECK(relayoutTravelSeconds(200) == Approx(1.875f * 10 / kRelayoutPeakSpeed));
+  // A tall move is limited by its rise, a long flat one by its speed.
+  CHECK(relayoutTravelSeconds(0, 20) == Approx(1.875f / kRelayoutPeakRise));
+  // Rising and travelling: the two parts overlap a little, and the slab rises first.
+  const float up = relayoutTravelSeconds(0, 20), across = relayoutTravelSeconds(20, 0);
+  CHECK(relayoutTravelSeconds(20, 20) == Approx(up + across - kRelayoutCornerOverlap * std::min(up, across)));
+  // A slab that is not lifted has no lift or lower to wait for (M35).
+  RelayoutSpec flat = s;
+  flat.lift = 0;
+  CHECK(relayoutSeconds(flat) ==
+        Approx(relayoutTravelSeconds(std::hypot(s.to.x - s.from.x, s.to.y - s.from.y), s.to.z - s.from.z) + kRelayoutSettleSeconds));
   // Exact endpoints.
   const auto a = slabRelayout(s, 0, 1);
   CHECK(a.centre.x == s.from.x);

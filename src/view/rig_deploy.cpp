@@ -479,16 +479,46 @@ float relayoutFormGate(float age, float lead, float seconds, float intensity) no
   return ramp(age - lead - seconds, kRigFormSeconds);
 }
 
-float relayoutEase(float x) noexcept { return heavyEase(x); }
+float relayoutEase(float x) noexcept { return smoother(x); }
 
-float relayoutTravelSeconds(float distanceCells) noexcept {
-  const float metres = std::abs(distanceCells) / kCellsPerLabMetre;
-  return std::max({.7f, 1.4f * metres / .35f, std::sqrt(11.81f * metres / .85f)});
+namespace {
+/// One leg of a relayout's travel: how long the horizontal and the vertical part each take on their
+/// own (smootherstep: peak speed 1.875 d/T, peak acceleration 5.774 d/T^2).
+struct TravelLegs {
+  float xy{0}, z{0}, total{0}, xyStart{0}, zStart{0};
+};
+TravelLegs travelLegs(float horizontalCells, float riseCells) noexcept {
+  const float metres = std::abs(horizontalCells) / kCellsPerLabMetre;
+  const float rise = std::abs(riseCells) / kCellsPerLabMetre;
+  TravelLegs l;
+  if (metres > 1e-5f)
+    l.xy = std::max(1.875f * metres / kRelayoutPeakSpeed, std::sqrt(5.774f * metres / kRelayoutPeakAccel));
+  if (rise > 1e-5f)
+    l.z = std::max(1.875f * rise / kRelayoutPeakRise, std::sqrt(5.774f * rise / kRelayoutPeakAccel));
+  // A slab that rises and travels rises first and then slides in over the others; one that sinks
+  // slides out first and then sinks. The two overlap a little, so the path is a rounded corner
+  // and not a diagonal through whatever stands in the corner.
+  const float overlap = kRelayoutCornerOverlap * std::min(l.xy, l.z);
+  l.total = std::max(.7f, l.xy + l.z - overlap);
+  return l;
+}
+}  // namespace
+
+float relayoutTravelSeconds(float horizontalCells, float riseCells) noexcept {
+  return travelLegs(horizontalCells, riseCells).total;
 }
 
+namespace {
+/// A slab that is lifted for its move is lifted and lowered over half of each of these; one that
+/// is not lifted (it slides out flat, or sinks) has no lift or lower to wait for.
+float liftPad(const RelayoutSpec& s) noexcept {
+  return s.lift > 1e-6f ? .5f * (kRelayoutLiftSeconds + kRelayoutLowerSeconds) : 0.0f;
+}
+}  // namespace
+
 float relayoutSeconds(const RelayoutSpec& s) noexcept {
-  return relayoutTravelSeconds(length(s.to - s.from)) +
-         .5f * (kRelayoutLiftSeconds + kRelayoutLowerSeconds) + kRelayoutSettleSeconds;
+  return relayoutTravelSeconds(std::hypot(s.to.x - s.from.x, s.to.y - s.from.y), s.to.z - s.from.z) +
+         liftPad(s) + kRelayoutSettleSeconds;
 }
 
 RelayoutPose slabRelayout(const RelayoutSpec& s, float t, float intensity) noexcept {
@@ -497,13 +527,20 @@ RelayoutPose slabRelayout(const RelayoutSpec& s, float t, float intensity) noexc
       length(s.to - s.from) < 1e-6f && std::abs(s.toYaw - s.fromYaw) < 1e-6f;
   if (intensity < .5f || t >= end || still) return {s.to, s.toYaw, true};
   if (t <= 0) return {s.from, s.fromYaw, false};
-  const float travel = relayoutTravelSeconds(length(s.to - s.from));
-  const float start = .5f * kRelayoutLiftSeconds;
-  const float f = heavyEase((t - start) / travel);
+  const float rise = s.to.z - s.from.z;
+  const auto legs = travelLegs(std::hypot(s.to.x - s.from.x, s.to.y - s.from.y), rise);
+  const float travel = legs.total;
+  const float start = s.lift > 1e-6f ? .5f * kRelayoutLiftSeconds : 0.0f;
+  // Each part has its own window inside the travel: the rising one first, the sinking one last.
+  const float xyAt = rise > 1e-5f ? travel - legs.xy : 0.0f, zAt = rise > 1e-5f ? 0.0f : travel - legs.z;
+  const float f = legs.xy > 0 ? relayoutEase((t - start - xyAt) / legs.xy) : relayoutEase((t - start) / travel);
+  const float fz = legs.z > 0 && legs.xy > 0 ? relayoutEase((t - start - zAt) / legs.z) : f;
   RelayoutPose p;
-  p.centre = lerp3(s.from, s.to, f);
-  p.centre.z += s.lift * (smoother(t / kRelayoutLiftSeconds) -
-                          smoother((t - travel) / kRelayoutLowerSeconds));
+  p.centre = {s.from.x + (s.to.x - s.from.x) * f, s.from.y + (s.to.y - s.from.y) * f,
+              s.from.z + (s.to.z - s.from.z) * fz};
+  if (s.lift > 1e-6f)
+    p.centre.z += s.lift * (smoother(t / kRelayoutLiftSeconds) -
+                            smoother((t - travel) / kRelayoutLowerSeconds));
   const float settleStart = end - kRelayoutSettleSeconds - .1f;
   if (t > settleStart) {
     const float dip =
