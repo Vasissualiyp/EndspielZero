@@ -445,6 +445,50 @@ TEST_CASE("a relayout lifts, travels, turns, lowers and settles", "[unit][view][
   CHECK(slabRelayout(s, .1f, .3f).settled);
 }
 
+TEST_CASE("M35 round 2: a routed relayout slides to its corner, rests there and slides on, within the caps",
+          "[unit][view][rig]") {
+  RelayoutSpec s;
+  s.from = {0, 0, 0};
+  s.to = {30, -20, 0};
+  s.lift = 0;
+  const auto straight = relayoutSeconds(s);
+  s.routed = true;
+  s.via = {30, 0, 0};  // the way round: along x, then along y
+  const float end = relayoutSeconds(s);
+  // Two legs, each from rest to rest: longer than the diagonal, and about the two legs apart.
+  CHECK(end > straight);
+  CHECK(relayoutTravelSeconds(s) >= relayoutTravelSeconds(30.0f) + relayoutTravelSeconds(20.0f) - .7f);
+  const auto a = slabRelayout(s, 0, 1);
+  CHECK(a.centre.x == s.from.x);
+  CHECK(a.centre.y == s.from.y);
+  const auto b = slabRelayout(s, end, 1);
+  CHECK(b.centre.x == s.to.x);
+  CHECK(b.centre.y == s.to.y);
+  // It really goes by way of the corner: every pose is on one of the two legs, it stands still at the
+  // corner, and its speed and acceleration stay under the relayout's caps.
+  const float dt = 1.0f / 240;
+  const float metre = 20.0f;
+  Vec3 last = a.centre, lastV{};
+  bool atCorner = false;
+  float peak = 0, peakAccel = 0;
+  for (float t = dt; t <= end; t += dt) {
+    const auto p = slabRelayout(s, t, 1).centre;
+    CAPTURE(t);
+    const bool onFirst = std::abs(p.y - s.from.y) < 1e-3f && p.x >= s.from.x - 1e-3f && p.x <= s.via.x + 1e-3f;
+    const bool onSecond = std::abs(p.x - s.via.x) < 1e-3f && p.y <= s.via.y + 1e-3f && p.y >= s.to.y - 1e-3f;
+    CHECK((onFirst || onSecond));
+    const auto v = (p - last) * (1 / dt / metre);
+    peak = std::max(peak, length(v));
+    peakAccel = std::max(peakAccel, length(v - lastV) / dt);
+    if (length(p - s.via) < 1e-3f && length(v) < 0.02f) atCorner = true;
+    last = p;
+    lastV = v;
+  }
+  CHECK(atCorner);
+  CHECK(peak <= kRelayoutPeakSpeed + 1e-2f);
+  CHECK(peakAccel <= 1.5f);
+}
+
 TEST_CASE("M35: the empty hand travels in a straight line within the caps, and no slower than a carried slab",
           "[view][rig]") {
   // The hand goes from one grip to another along the chord: peak speed 1.875 d/T, peak acceleration

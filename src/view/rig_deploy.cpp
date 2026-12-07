@@ -487,20 +487,38 @@ namespace {
 struct TravelLegs {
   float xy{0}, z{0}, total{0}, xyStart{0}, zStart{0};
 };
-TravelLegs travelLegs(float horizontalCells, float riseCells) noexcept {
+float horizontalLegSeconds(float horizontalCells) noexcept {
   const float metres = std::abs(horizontalCells) / kCellsPerLabMetre;
+  if (metres <= 1e-5f) return 0.0f;
+  return std::max(1.875f * metres / kRelayoutPeakSpeed, std::sqrt(5.774f * metres / kRelayoutPeakAccel));
+}
+/// `second` is the length of a route's second leg (0 for a straight one): each leg runs from rest to rest.
+TravelLegs travelLegs(float horizontalCells, float riseCells, float second = 0.0f) noexcept {
   const float rise = std::abs(riseCells) / kCellsPerLabMetre;
   TravelLegs l;
-  if (metres > 1e-5f)
-    l.xy = std::max(1.875f * metres / kRelayoutPeakSpeed, std::sqrt(5.774f * metres / kRelayoutPeakAccel));
+  l.xy = horizontalLegSeconds(horizontalCells) + horizontalLegSeconds(second);
   if (rise > 1e-5f)
-    l.z = std::max(1.875f * rise / kRelayoutPeakRise, std::sqrt(5.774f * rise / kRelayoutPeakAccel));
+    l.z = std::max(1.875f * rise / kRelayoutPeakRise, std::sqrt(5.774f * rise / kRelayoutRiseAccel));
   // A slab that rises and travels rises first and then slides in over the others; one that sinks
   // slides out first and then sinks. The two overlap a little, so the path is a rounded corner
   // and not a diagonal through whatever stands in the corner.
   const float overlap = kRelayoutCornerOverlap * std::min(l.xy, l.z);
   l.total = std::max(.7f, l.xy + l.z - overlap);
   return l;
+}
+/// How far a spec's turn swings its handle, lab cells.
+float turnCells(const RelayoutSpec& s) noexcept {
+  return s.turnRadius * std::abs(std::remainder(s.toYaw - s.fromYaw, 2 * std::numbers::pi_v<float>));
+}
+/// A spec's two horizontal legs as the handle travels them, cells: the way along the floor and its
+/// share of the turn (a straight route has the one).
+std::pair<float, float> routeLegs(const RelayoutSpec& s) noexcept {
+  const float turn = turnCells(s);
+  if (!s.routed) return {std::hypot(s.to.x - s.from.x, s.to.y - s.from.y) + turn, 0.0f};
+  const float a = std::hypot(s.via.x - s.from.x, s.via.y - s.from.y),
+              b = std::hypot(s.to.x - s.via.x, s.to.y - s.via.y);
+  const float share = a / std::max(1e-6f, a + b);
+  return {a + turn * share, b + turn * (1 - share)};
 }
 }  // namespace
 
@@ -516,6 +534,11 @@ float relayoutTravelSeconds(float horizontalCells, float riseCells) noexcept {
   return travelLegs(horizontalCells, riseCells).total;
 }
 
+float relayoutTravelSeconds(const RelayoutSpec& s) noexcept {
+  const auto [a, b] = routeLegs(s);
+  return travelLegs(a, s.to.z - s.from.z, b).total;
+}
+
 namespace {
 /// A slab that is lifted for its move is lifted and lowered over half of each of these; one that
 /// is not lifted (it slides out flat, or sinks) has no lift or lower to wait for.
@@ -525,8 +548,7 @@ float liftPad(const RelayoutSpec& s) noexcept {
 }  // namespace
 
 float relayoutSeconds(const RelayoutSpec& s) noexcept {
-  return relayoutTravelSeconds(std::hypot(s.to.x - s.from.x, s.to.y - s.from.y), s.to.z - s.from.z) +
-         liftPad(s) + kRelayoutSettleSeconds;
+  return relayoutTravelSeconds(s) + liftPad(s) + kRelayoutSettleSeconds;
 }
 
 RelayoutPose slabRelayout(const RelayoutSpec& s, float t, float intensity) noexcept {
@@ -536,7 +558,8 @@ RelayoutPose slabRelayout(const RelayoutSpec& s, float t, float intensity) noexc
   if (intensity < .5f || t >= end || still) return {s.to, s.toYaw, true};
   if (t <= 0) return {s.from, s.fromYaw, false};
   const float rise = s.to.z - s.from.z;
-  const auto legs = travelLegs(std::hypot(s.to.x - s.from.x, s.to.y - s.from.y), rise);
+  const auto [first, second] = routeLegs(s);
+  const auto legs = travelLegs(first, rise, second);
   const float travel = legs.total;
   const float start = s.lift > 1e-6f ? .5f * kRelayoutLiftSeconds : 0.0f;
   // Each part has its own window inside the travel: the rising one first, the sinking one last.
@@ -546,6 +569,18 @@ RelayoutPose slabRelayout(const RelayoutSpec& s, float t, float intensity) noexc
   RelayoutPose p;
   p.centre = {s.from.x + (s.to.x - s.from.x) * f, s.from.y + (s.to.y - s.from.y) * f,
               s.from.z + (s.to.z - s.from.z) * fz};
+  float along = f;  // how far along the whole way the slab is (the turn follows it)
+  if (s.routed && legs.xy > horizontalLegSeconds(first) && horizontalLegSeconds(first) > 0) {
+    // Two legs, each from rest to rest: the first to the corner, then on.
+    const float t1 = horizontalLegSeconds(first), tau = t - start - xyAt;
+    const float g = tau < t1 ? relayoutEase(tau / t1) : 1.0f, h = tau < t1 ? 0.0f : relayoutEase((tau - t1) / (legs.xy - t1));
+    p.centre.x = tau < t1 ? s.from.x + (s.via.x - s.from.x) * g : s.via.x + (s.to.x - s.via.x) * h;
+    p.centre.y = tau < t1 ? s.from.y + (s.via.y - s.from.y) * g : s.via.y + (s.to.y - s.via.y) * h;
+    const float a = std::hypot(s.via.x - s.from.x, s.via.y - s.from.y),
+                b = std::hypot(s.to.x - s.via.x, s.to.y - s.via.y);
+    const float share = a / std::max(1e-6f, a + b);
+    along = tau < t1 ? share * g : share + (1 - share) * h;
+  }
   if (s.lift > 1e-6f)
     p.centre.z += s.lift * (smoother(t / kRelayoutLiftSeconds) -
                             smoother((t - travel) / kRelayoutLowerSeconds));
@@ -556,7 +591,7 @@ RelayoutPose slabRelayout(const RelayoutSpec& s, float t, float intensity) noexc
     p.centre.z -= kSlabOvershoot * dip * dip * dip * dip;
   }
   p.yaw =
-      s.fromYaw + std::remainder(s.toYaw - s.fromYaw, 2 * std::numbers::pi_v<float>) * f;
+      s.fromYaw + std::remainder(s.toYaw - s.fromYaw, 2 * std::numbers::pi_v<float>) * along;
   return p;
 }
 

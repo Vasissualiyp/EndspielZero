@@ -178,6 +178,14 @@ struct SlabPose {
   float pathTime{kSlabLockSeconds};
   /// Moved by a relayout rather than by the path: the robot follows the slab (`robotPose`).
   bool tracked{false};
+  /// A tracked slab's chassis stands this much farther back than the working standoff (board units), as
+  /// the front end sets it for a whole relayout (M35 round 2: the chassis moves out and back at its own
+  /// pace, with the hand at rest, and follows the grip in between). Negative: by the grip's height, the
+  /// elbow rule of `robotPose`.
+  float standBack{-1.0f};
+  /// The chassis keeps to the side of the slab at rest (`true`), the arm reaching under a turned slab to
+  /// its handle, instead of swinging round behind it as it turns (M35 round 2).
+  bool fixedSide{false};
 };
 /// How far the slab has slid out of its bay (0..1) and how far along its rail (0..1) at
 /// `u` seconds after it leaves: the ground track of whatever tows it.
@@ -237,6 +245,14 @@ struct RelayoutSpec {
   Vec3 from{}, to{};           ///< slab centre
   float fromYaw{0}, toYaw{0};  ///< radians about +Z
   float lift{0.08f * 20};      ///< 0.08 m
+  /// M35 round 2: a slab whose straight way meets a neighbour goes round the corner: it slides to
+  /// `via` (x and y; z is `from.z` to `to.z` as ever), comes to rest there and slides on to `to`.
+  bool routed{false};
+  Vec3 via{};
+  /// The distance of the slab's grip (its handle, on the back edge) from its centre, lab cells: a slab
+  /// that turns swings its handle round it, so the turn counts as that much travel for the handle's
+  /// speed and acceleration caps (M35 round 2). 0 where nothing is held by it.
+  float turnRadius{0};
 };
 struct RelayoutPose {
   Vec3 centre{};
@@ -253,6 +269,9 @@ inline constexpr float kRelayoutPeakSpeed = 0.79f;
 inline constexpr float kRelayoutPeakRise = 0.48f;
 inline constexpr float kRelayoutPeakAccel = 1.0f;
 inline constexpr float kRelayoutCornerOverlap = 0.3f;
+/// The vertical leg's own peak acceleration: the lift and lower ride on top of it (0.72 m/s^2 at their
+/// peak), so the two together stay inside the 1.5 m/s^2 cap (M35 round 2; they were 1.0 + 0.72).
+inline constexpr float kRelayoutRiseAccel = 0.75f;
 /// The empty hand between two grips (M35 round 1): it carries nothing, so it goes in a straight line
 /// (not the slab's rounded corner) at its own peaks, still inside the caps above.
 inline constexpr float kRelayoutHandSpeed = 0.79f;
@@ -265,6 +284,8 @@ inline constexpr float kRelayoutHandAccel = 1.4f;
 /// sinks slides out first and then sinks (a rounded corner, `kRelayoutCornerOverlap` of the shorter
 /// part shared); longer paths take longer, without a cap.
 [[nodiscard]] float relayoutTravelSeconds(float horizontalCells, float riseCells = 0) noexcept;
+/// The same for a spec's own route (its two legs when it goes by way of `via`, each from rest to rest).
+[[nodiscard]] float relayoutTravelSeconds(const RelayoutSpec& s) noexcept;
 [[nodiscard]] float relayoutSeconds(const RelayoutSpec& s) noexcept;
 /// The pose `t` seconds into the move; calm (intensity < 0.5) is the final pose. A slab
 /// whose pose does not change does not move at all.

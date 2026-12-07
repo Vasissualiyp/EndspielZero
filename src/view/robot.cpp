@@ -13,6 +13,7 @@ constexpr double D(float v) noexcept { return static_cast<double>(v); }
 constexpr float F(double v) noexcept { return static_cast<float>(v); }
 /// How far the chassis stands off to one side of the line from the arm to the grip.
 constexpr double kLateralMax = 0.28;
+
 /// The docked pose of the wrist, metres in the chassis' frame (forward, left, above the
 /// floor): the arm folded in a Z over the chassis - the upper arm forward and a little down,
 /// the forearm back up to a hand held just above the shoulder - so the whole machine stands
@@ -339,6 +340,27 @@ double trackedStandoff(double height, double metre) noexcept {
 }
 }  // namespace
 
+float trackedStand(const RobotPlan& plan, const SlabPose& slab) noexcept {
+  const float m = plan.metre;
+  const Vec3 gripSlab = slab.centre + qrot(slab.quat, gripLocal(gripDepth(plan, slab.quat), m));
+  const Vec3 wristHold = gripSlab + qrot(slab.quat, wristLocal(m));
+  const Vec3 playWrist = plan.path.hangCentre + gripLocal(plan.depth, m) + wristLocal(m);
+  const double rise = D(wristHold.z) - D(playWrist.z);
+  const double need = trackedStandoff(D(wristHold.z) - D(plan.floorZ) - D(kRobotShoulderZ) * D(m), D(m));
+  const double base = D(kRobotStandoff) * D(m);
+  return F(base + (need - base) * sm(rise / (0.12 * D(m))));
+}
+
+float trackedReach(const RobotPlan& plan, const SlabPose& slab) noexcept {
+  const float m = plan.metre;
+  const Vec3 gripSlab = slab.centre + qrot(slab.quat, gripLocal(gripDepth(plan, slab.quat), m));
+  const Vec3 wristHold = gripSlab + qrot(slab.quat, wristLocal(m));
+  const double h = D(wristHold.z) - D(plan.floorZ) - D(kRobotShoulderZ) * D(m);
+  const double reach = 0.97 * (D(kRobotUpperArm) + D(kRobotForearm)) * D(m);
+  const double rho = reach > std::abs(h) ? std::sqrt(reach * reach - h * h) : 0.0;
+  return F(std::max(D(kRobotTurretX) * D(m) + rho, 0.0));
+}
+
 RobotPose robotPose(const RobotPlan& plan, const SlabPose& slab) noexcept {
   RobotPose r;
   const bool track = slab.tracked;
@@ -349,10 +371,12 @@ RobotPose robotPose(const RobotPlan& plan, const SlabPose& slab) noexcept {
   const double tabW = D(kRobotTabWidth) * D(m);
   const double wheel = D(kRobotWheelRadius) * D(m);
   if (track) {
-    // A relayout moves the slab; the robot stands behind its back edge facing it.
+    // A relayout moves the slab; the robot stands behind the slab's place at rest, facing the board.
+    // M35 round 2: a relayout may keep it to the side of the slab at rest (`SlabPose::fixedSide`; the arm reaches
+    // under a turned slab to its handle), so a hand that turns does not whip the chassis round it.
     Vec3 e = qrot(slab.quat, {0, 1, 0});
     e.z = 0;
-    const P2 dir = len({D(e.x), D(e.y)}) > .2 ? unit({D(e.x), D(e.y)}) : P2{0, 1};
+    const P2 dir = !slab.fixedSide && len({D(e.x), D(e.y)}) > .2 ? unit({D(e.x), D(e.y)}) : P2{0, 1};
     // At the play height (a single slab, or the lowest of a stack) the working standoff, with the
     // elbow reaching under the slab; a hand raised over the stack's lower slabs stands back until the
     // elbow is behind its grip, blending in over the first 0.12 m of the rise.
@@ -361,7 +385,23 @@ RobotPose robotPose(const RobotPlan& plan, const SlabPose& slab) noexcept {
     const double need =
         trackedStandoff(D(wristHold.z) - D(plan.floorZ) - D(kRobotShoulderZ) * D(m), D(m));
     const double base = D(kRobotStandoff) * D(m);
-    const double stand = base + (need - base) * sm(rise / (0.12 * D(m)));
+    // M35 round 2: a relayout sets the stand-back for its whole length (`SlabPose::standBack`), the chassis
+    // moving out and back at its own pace with the hand at rest, so it never has to whip back as the grip rises.
+    double stand = base + (need - base) * sm(rise / (0.12 * D(m)));
+    if (slab.standBack >= 0) {
+      // Held back as far as the relayout asks (`SlabPose::standBack`), but the arm cannot reach farther than
+      // its links allow at the grip's height: the stand gives way to the reach, softly (no kink in the
+      // chassis' speed where the two meet).
+      const double h = D(wristHold.z) - D(plan.floorZ) - D(kRobotShoulderZ) * D(m);
+      const double limit = 0.97 * (D(kRobotUpperArm) + D(kRobotForearm)) * D(m);
+      const double far = D(kRobotTurretX) * D(m) + (limit > std::abs(h) ? std::sqrt(limit * limit - h * h) : 0.0);
+      // A wish that would pass `far` less `eps` is bent down to it over the last `eps`: identity below, then a
+      // parabola into a straight run (C1, so no step in the chassis' speed).
+      const double wish = base + D(slab.standBack), eps = 0.15 * D(m);
+      const double x = wish - far + eps;
+      const double bend = x <= 0 ? 0.0 : (x < eps ? x * x / (2 * eps) : x - 0.5 * eps);
+      stand = std::max(base, wish - bend);
+    }
     r.chassis = {F(D(wristHold.x) + dir.x * stand), F(D(wristHold.y) + dir.y * stand), plan.floorZ};
     r.heading = F(std::atan2(-dir.y, -dir.x));
     r.wheelRoll = F(len(xy(r.chassis) - xy(plan.play)) / wheel);

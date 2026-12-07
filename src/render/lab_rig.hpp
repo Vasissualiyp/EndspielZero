@@ -163,6 +163,10 @@ void carryBoard(InstanceSet& set, const RigLayout& layout,
 /// lab world while the lab eases from the old placement to the new over 1 s) or arrives
 /// from the rack (`view::slabDeploy`); old slabs with no new one go back to the rack.
 inline constexpr float kLabScaleEaseSeconds = 1.0f;
+/// M35 round 2: a slab whose two layouts hang it within this (lab cells, 5 mm) and the same way up
+/// stays where it is: the hand does not make a trip to it (two views that hang a slab alike differ
+/// by a millimetre or two in the tilt's rounding).
+inline constexpr float kRelayoutStillCells = 0.1f;
 struct Relayout {
   RigLayout from, to;
   std::vector<view::SlabMatch> matches;   ///< `view::matchSlabs`: new slabs, then leaving
@@ -204,6 +208,20 @@ struct Relayout {
   std::vector<std::vector<Window>> posts;
   std::vector<float> startAt;  ///< per new slab (staged): when its carry begins
   int headFrom{-1}, headTo{-1};  ///< the new slab the jaws hold at the start and at the end
+  /// M35 round 2: a hand raised over a stack needs the chassis standing farther back for the whole
+  /// relayout (the elbow stays behind the grip). The chassis eases out over `pre` seconds with the hand
+  /// at rest, follows the grip, and eases back over `post` seconds once the plan has ended: `seconds`
+  /// is `pre + planSeconds + post` (times `timeScale`). `standMetres` is the extra stand-back in
+  /// robot metres, negative where the elbow rule of `view::robotPose` alone decides (unstaged).
+  float standMetres{-1.0f};
+  float pre{0}, post{0}, planSeconds{0};
+  /// The chassis swings round behind a turned slab (`false`: it keeps to its side at rest, within the
+  /// chassis' speed and acceleration caps; a relayout whose arm cannot clear the stack that way swings).
+  bool swing{false};
+  /// No plan of the rack's one robot carries this change out within 15 seconds without a slab passing
+  /// through another or the arm through a stack (slabs that swap places, a quarter turn of a tall stack):
+  /// the front end takes the game into the implant's space for it, as for a view that adds or removes slabs.
+  bool needsVr{false};
 };
 [[nodiscard]] Relayout relayoutOf(const LabScene& lab, const RigLayout& from,
                                   const std::vector<view::Placement>& fromPlacements,

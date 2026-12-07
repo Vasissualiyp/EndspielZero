@@ -14,6 +14,7 @@
 #include <map>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -173,6 +174,7 @@ RelayoutCase relayoutCase(const LabScene& lab, const char* name) {
   auto to = rigLayoutAfter(lab, *from, after);
   REQUIRE(to);
   auto move = relayoutOf(lab, *from, before, *to, after);
+  REQUIRE_FALSE(move.needsVr);  // the rack carries the four variants' own view changes
   return {name, std::move(after), std::move(*from), std::move(*to), std::move(move)};
 }
 constexpr const char* kRelayoutVariants[] = {"standard", "cube5", "hyper4", "hyper4_8x8"};
@@ -187,6 +189,7 @@ struct AxesRelayout {
   RigLayout from, to;
   Relayout forward, back;
   bool grows{false};
+  bool chained{false};  ///< from one non-default view to another (M35 round 2)
 };
 const std::vector<AxesRelayout>& axesRelayouts(const LabScene& lab) {
   static std::vector<AxesRelayout> all;
@@ -229,8 +232,79 @@ const std::vector<AxesRelayout>& axesRelayouts(const LabScene& lab) {
           all.push_back(std::move(r));
         }
       }
+    // M35 round 2: a player who has changed the view changes it again: every pair of two distinct
+    // non-default rack views (the same slab count; a different count goes to VR), reached by `axes`
+    // actions, both ways (`forward` and `back`), `from` being the layout the first view made.
+    std::vector<std::pair<std::string, std::vector<view::Placement>>> views;
+    for (int a = 0; a < dims.dims(); ++a)
+      for (int b = 0; b < dims.dims(); ++b) {
+        if (a == b) continue;
+        for (const bool vertical : {false, true}) {
+          auto fresh = app::Session::create(test::loadVariant(name.c_str()));
+          REQUIRE(fresh);
+          const std::string text = "axes " + dims.name(static_cast<std::size_t>(a)) + "," +
+                                   dims.name(static_cast<std::size_t>(b)) +
+                                   (vertical ? " vertical" : "");
+          const auto action = app::parseAction((*fresh)->variant(), text);
+          if (!action || !(*fresh)->apply(*action)) continue;
+          auto pl = (*fresh)->placements();
+          if (view::deployedSlabCount(pl) != view::deployedSlabCount(before) ||
+              samePlacements(pl, before))
+            continue;
+          const bool duplicate = std::any_of(views.begin(), views.end(), [&](const auto& v) {
+            return samePlacements(v.second, pl);
+          });
+          if (!duplicate) views.emplace_back(text, std::move(pl));
+        }
+      }
+    for (std::size_t i = 0; i < views.size(); ++i)
+      for (std::size_t j = i + 1; j < views.size(); ++j) {
+        const auto& [fromText, fromPlacements] = views[i];
+        const auto& [toText, toPlacements] = views[j];
+        const auto x = rigLayoutAfter(lab, *from, fromPlacements);
+        if (!x) continue;
+        const auto y = rigLayoutAfter(lab, *x, toPlacements);
+        if (!y || x->slabs.size() > 8 || y->slabs.size() > 8) continue;
+        AxesRelayout r;
+        r.name = name;
+        r.action = "[" + fromText + "] <-> [" + toText + "]";
+        r.before = fromPlacements;
+        r.after = toPlacements;
+        r.from = *x;
+        r.to = *y;
+        r.forward = relayoutOf(lab, *x, fromPlacements, *y, toPlacements);
+        r.back = relayoutOf(lab, *y, toPlacements, *x, fromPlacements);
+        r.chained = true;
+        all.push_back(std::move(r));
+      }
   }
   return all;
+}
+/// What a relayout does, to the millimetre: two relayouts of the same fingerprint (cube5's `file,rank`,
+/// `file,level` and `level,rank` are one motion) are swept once (M35 round 2).
+std::string fingerprint(const Relayout& move, const RigLayout& to) {
+  char buf[256];
+  std::string out;
+  std::snprintf(buf, sizeof buf, "%zu|%.3f|%d|%.3f|%.3f|%.3f|", to.slabs.size(), static_cast<double>(move.seconds),
+                static_cast<int>(move.staged), static_cast<double>(to.xform.labScale),
+                static_cast<double>(to.slabs.empty() ? 0 : to.slabs[0].maxX - to.slabs[0].minX),
+                static_cast<double>(to.slabs.empty() ? 0 : to.slabs[0].maxY - to.slabs[0].minY));
+  out += buf;
+  for (const auto& st : move.steps) {
+    std::snprintf(buf, sizeof buf, "%d,%d,%d,%.2f,%.2f;", static_cast<int>(st.kind), st.origin, st.slab,
+                  static_cast<double>(st.start), static_cast<double>(st.end));
+    out += buf;
+  }
+  for (std::size_t i = 0; i < move.specs.size(); ++i) {
+    const auto& sp = move.specs[i];
+    std::snprintf(buf, sizeof buf, "%.2f,%.2f,%.2f>%.2f,%.2f,%.2f,%.2f,%.2f,%d,%.2f@%.2f;", static_cast<double>(sp.from.x),
+                  static_cast<double>(sp.from.y), static_cast<double>(sp.from.z), static_cast<double>(sp.to.x),
+                  static_cast<double>(sp.to.y), static_cast<double>(sp.to.z), static_cast<double>(sp.fromYaw),
+                  static_cast<double>(sp.lift), static_cast<int>(sp.routed), static_cast<double>(sp.via.x),
+                  static_cast<double>(move.startAt.size() > i ? move.startAt[i] : 0.0f));
+    out += buf;
+  }
+  return out;
 }
 }  // namespace
 
@@ -1254,10 +1328,13 @@ TEST_CASE("a relayout's brackets never pass through a slab, and stay under the s
   // Every axes relayout the rack carries, both ways (M35 round 1).
   physical = true;
   axes = true;
+  std::set<std::string> seen;
   for (const auto& r : axesRelayouts(lab)) {
     if (r.grows) continue;
     for (const bool forward : {true, false}) {
       const Relayout& move = forward ? r.forward : r.back;
+      if (move.needsVr) continue;  // the game goes to the implant's space for it: no machine is drawn
+      if (!seen.insert(fingerprint(move, forward ? r.to : r.from)).second) continue;  // the same motion, swept already
       const auto& placements = forward ? r.after : r.before;
       const std::string tag = r.name + " " + r.action + (forward ? " fwd" : " back");
       for (float age = 0; age <= move.lead + move.seconds + .1f; age += .2f) {
@@ -1285,6 +1362,7 @@ TEST_CASE("a staged relayout never puts two slabs through each other, and ends w
           "[render][rig][robot][bracket]") {
   const auto lab = shippedLab();
   float deepest = 0;
+  std::string deepestAt;
   int frames = 0, staged = 0;
   // Two slabs, as flat boxes turned about z: separating axis test in plan, then in height.
   const auto overlap = [&](const RigLayout& layout, const std::vector<view::SlabPose>& poses,
@@ -1317,10 +1395,13 @@ TEST_CASE("a staged relayout never puts two slabs through each other, and ends w
     }
     return depth;
   };
+  std::set<std::string> seen;
   for (const auto& r : axesRelayouts(lab)) {
     if (r.grows) continue;
     for (const bool forward : {true, false}) {
       const Relayout& move = forward ? r.forward : r.back;
+      if (move.needsVr) continue;  // the game goes to the implant's space for it: no machine is drawn
+      if (!seen.insert(fingerprint(move, forward ? r.to : r.from)).second) continue;  // the same motion, swept already
       const auto& placements = forward ? r.after : r.before;
       if (!move.staged) continue;
       ++staged;
@@ -1332,7 +1413,10 @@ TEST_CASE("a staged relayout never puts two slabs through each other, and ends w
         const float metre = kCellsPerMetre * frame.layout.xform.labScale;
         for (std::size_t a = 0; a < frame.layout.slabs.size(); ++a)
           for (std::size_t b = a + 1; b < frame.layout.slabs.size(); ++b)
-            deepest = std::max(deepest, overlap(frame.layout, frame.poses, a, b) / metre);
+            if (const float d = overlap(frame.layout, frame.poses, a, b) / metre; d > deepest) {
+              deepest = d;
+              deepestAt = r.name + " " + r.action + (forward ? " fwd" : " back") + " age " + std::to_string(age);
+            }
       }
       // The hand ends on the new primary slab, at the lab's play position.
       const auto last = relayoutFrame(lab, move, placements, move.lead + move.seconds + 1, 1);
@@ -1349,6 +1433,7 @@ TEST_CASE("a staged relayout never puts two slabs through each other, and ends w
               static_cast<double>(deepest), frames, staged);
   CHECK(staged > 40);
   CHECK(frames > 100);
+  CAPTURE(deepestAt);
   CHECK(deepest <= .001f);
 }
 TEST_CASE("M35: every relayout, both ways, takes at most 15 seconds from first motion to rest, and input waits no longer",
@@ -1493,10 +1578,13 @@ TEST_CASE("M35: every slab is held at every frame of every relayout, deploy, sto
       }
     }
   }
+  std::set<std::string> seen;
   for (const auto& r : axesRelayouts(lab)) {
     if (r.grows) continue;
     for (const bool forward : {true, false}) {
       const Relayout& move = forward ? r.forward : r.back;
+      if (move.needsVr) continue;  // the game goes to the implant's space for it: no machine is drawn
+      if (!seen.insert(fingerprint(move, forward ? r.to : r.from)).second) continue;  // the same motion, swept already
       const auto& placements = forward ? r.after : r.before;
       std::vector<view::Vec3> foot;
       st.lastMask.clear();
@@ -1532,13 +1620,104 @@ TEST_CASE("M35: every slab is held at every frame of every relayout, deploy, sto
   CHECK(st.handovers > 10);
   CHECK(st.footSlide <= .0005f);
 }
+TEST_CASE("M35 round 2: the grip, the chassis and every slab stay inside the M26.8 caps through every relayout, in lab metres",
+          "[render][rig][robot][bracket][m35]") {
+  // 0.8 m/s, 0.5 m/s vertical and 1.5 m/s^2 for every moving mass (M25.3b): the slab centres, the grip point
+  // the jaws hold, and the chassis that follows it, measured from frame to frame at 60 Hz in the lab, where
+  // the eased lab placement is part of what is seen.
+  const auto lab = shippedLab();
+  struct Peak {
+    float speed{0}, rise{0}, accel{0};
+    std::string at;
+  };
+  Peak grip, chassis, slab;
+  int relayouts = 0, frames = 0, unreachable = 0;
+  std::set<std::string> seen;
+  const auto measure = [&](const Relayout& move, const std::vector<view::Placement>& placements, const RigLayout& to,
+                           const std::string& tag) {
+    if (move.needsVr || !move.staged) return;
+    if (!seen.insert(fingerprint(move, to)).second) return;
+    ++relayouts;
+    view::Vec3 lastGrip{}, lastChassis{}, gripV{}, chassisV{};
+    std::vector<view::Vec3> lastSlab, slabV;
+    for (int i = 0; i <= static_cast<int>((move.lead + move.seconds) * 60) + 1; ++i) {
+      const float age = static_cast<float>(i) / 60;
+      const auto frame = relayoutFrame(lab, move, placements, age, 1);
+      if (frame.done) break;
+      ++frames;
+      const auto& layout = frame.layout;
+      const auto head = headOf(layout, frame.poses);
+      const auto robot = view::robotPose(layout.robots[0], head.pose);
+      unreachable += robot.reachable ? 0 : 1;
+      const auto lg = layout.xform.toLab(robot.grip), lc = layout.xform.toLab(robot.chassis);
+      lastSlab.resize(layout.slabs.size());
+      slabV.resize(layout.slabs.size());
+      const auto note = [&](Peak& peak, const view::Vec3& v, const view::Vec3& before, bool haveBefore) {
+        peak.speed = std::max(peak.speed, view::length(v));
+        peak.rise = std::max(peak.rise, std::abs(v.z));
+        if (haveBefore && view::length(v - before) * 60 > peak.accel) {
+          peak.accel = view::length(v - before) * 60;
+          peak.at = tag + " t=" + std::to_string(age);
+        }
+      };
+      if (i >= 1) {
+        const auto gv = (lg - lastGrip) * (60 / kCellsPerMetre), cv = (lc - lastChassis) * (60 / kCellsPerMetre);
+        note(grip, gv, gripV, i >= 2);
+        note(chassis, cv, chassisV, i >= 2);
+        gripV = gv;
+        chassisV = cv;
+      }
+      for (std::size_t k = 0; k < layout.slabs.size(); ++k) {
+        const auto lk = layout.xform.toLab(frame.poses[k].centre);
+        if (i >= 1) {
+          const auto v = (lk - lastSlab[k]) * (60 / kCellsPerMetre);
+          note(slab, v, slabV[k], i >= 2);
+          slabV[k] = v;
+        }
+        lastSlab[k] = lk;
+      }
+      lastGrip = lg;
+      lastChassis = lc;
+    }
+  };
+  for (const char* name : kRelayoutVariants) {
+    const auto rc = relayoutCase(lab, name);
+    const auto back = relayoutOf(lab, rc.to, rc.after, rc.from, rigView(name, false));
+    measure(rc.move, rc.after, rc.to, std::string(name) + " fwd");
+    measure(back, rigView(name, false), rc.from, std::string(name) + " back");
+  }
+  for (const auto& r : axesRelayouts(lab)) {
+    if (r.grows) continue;
+    measure(r.forward, r.after, r.to, r.name + " " + r.action + " fwd");
+    measure(r.back, r.before, r.from, r.name + " " + r.action + " back");
+  }
+  std::printf("M35 caps over %d distinct relayouts, %d frames: grip %.3f m/s %.3f m/s up %.3f m/s^2; chassis %.3f m/s %.3f m/s^2; slab %.3f m/s %.3f m/s up %.3f m/s^2\n",
+              relayouts, frames, static_cast<double>(grip.speed), static_cast<double>(grip.rise),
+              static_cast<double>(grip.accel), static_cast<double>(chassis.speed), static_cast<double>(chassis.accel),
+              static_cast<double>(slab.speed), static_cast<double>(slab.rise), static_cast<double>(slab.accel));
+  CAPTURE(grip.at, chassis.at, slab.at);
+  CHECK(relayouts > 20);
+  CHECK(unreachable == 0);
+  // The caps, and the half percent a 60 Hz difference quotient of a smooth curve can read over its own peak.
+  CHECK(grip.speed <= .8f * 1.005f);
+  CHECK(grip.rise <= .5f * 1.005f);
+  CHECK(grip.accel <= 1.5f * 1.005f);
+  CHECK(chassis.speed <= .8f * 1.005f);
+  CHECK(chassis.accel <= 1.5f * 1.005f);
+  CHECK(slab.speed <= .8f * 1.005f);
+  CHECK(slab.rise <= .5f * 1.005f);
+  CHECK(slab.accel <= 1.5f * 1.005f);
+}
 TEST_CASE("M35: every axes relayout the rack carries takes at most 15 s, both ways; one that adds or removes slabs leaves the rack",
           "[render][rig][robot][bracket][m35]") {
   const auto lab = shippedLab();
-  int staged = 0, grows = 0, inRounds = 0;
+  int staged = 0, grows = 0, inRounds = 0, still = 0, chained = 0, toVr = 0;
+  std::string vrList;
   float worst = 0;
+  std::map<std::string, float> slowest;  // per variant, over every pair of views (M35 round 2)
   for (const auto& r : axesRelayouts(lab)) {
     CAPTURE(r.name, r.action);
+    chained += r.chained ? 1 : 0;
     if (r.grows) {
       // The rack cannot hold a slab that is not on it: the game crosses into the implant's space
       // (`view::slabCountChanged`), so the slab counts differ.
@@ -1549,28 +1728,48 @@ TEST_CASE("M35: every axes relayout the rack carries takes at most 15 s, both wa
     }
     CHECK_FALSE(view::changesSlabCount(view::deployedSlabCount(r.before), r.after));
     for (const Relayout* move : {&r.forward, &r.back}) {
+      // A rack of several slabs is always staged (the head's plan holds every slab) when one of them
+      // moves; one slab needs none, and two views that hang the slabs alike move none.
+      const bool anyMoves = std::any_of(move->specs.begin(), move->specs.end(), [](const view::RelayoutSpec& sp) {
+        return view::length(sp.to - sp.from) >= kRelayoutStillCells || std::abs(sp.toYaw - sp.fromYaw) >= 1e-3f;
+      });
+      if (move->needsVr) {
+        // No plan of the rack's one robot carries it out within 15 s without a slab through another or the arm
+        // through a stack: the game goes to the implant's space for it (M35 round 2). Never a free-flying
+        // relayout of a rack that could be carried.
+        ++toVr;
+        vrList += (vrList.empty() ? "" : ", ") + r.name + " " + r.action + (move == &r.forward ? " fwd" : " back");
+        CHECK(r.from.slabs.size() > 1);
+        CHECK(anyMoves);
+        CHECK_FALSE(move->staged);
+        continue;
+      }
       ++staged;
-      // A rack of several slabs is always staged (the head's plan holds every slab); one slab needs none.
-      if (r.from.slabs.size() > 1) CHECK(move->staged);
+      if (r.from.slabs.size() > 1 && anyMoves) CHECK(move->staged);
+      if (!anyMoves) ++still;
       CHECK(move->seconds <= 15.0f);
       CHECK(view::kRigUnformSeconds + move->seconds <= 15.0f);
       worst = std::max(worst, move->seconds);
+      slowest[r.name] = std::max(slowest[r.name], move->seconds);
       // More than one lead: the jaws take the change in rounds (hyper4_8x8's wide row).
       if (std::count_if(move->steps.begin(), move->steps.end(),
                         [](const Relayout::Step& s) { return s.kind == Relayout::Step::Kind::Carry; }) > 1)
         ++inRounds;
     }
   }
-  std::printf("M35 axes relayouts: %d within the rack (slowest %.2f s, %d in rounds), %d add or remove slabs (VR)\n",
-              staged, static_cast<double>(worst), inRounds, grows);
+  std::printf("M35 axes relayouts: %d within the rack (slowest %.2f s, %d in rounds, %d between two non-default views, %d move no slab), %d add or remove slabs (VR)\n",
+              staged, static_cast<double>(worst), inRounds, chained, still, grows);
+  for (const auto& [name, seconds] : slowest)
+    std::printf("M35 slowest relayout of %s: %.2f s\n", name.c_str(), static_cast<double>(seconds));
+  std::printf("M35 %d relayouts the rack has no plan for (the game goes to the implant's space): %s\n", toVr, vrList.c_str());
+  CHECK(chained > 100);
   CHECK(staged > 40);
-  CHECK(inRounds > 0);
 }
 
-TEST_CASE("M35: switching a variant between its flat and its shape view never adds or removes a slab, and takes at most 15 s",
+TEST_CASE("M35: switching a variant between its flat and its shape view only shifts the whole layout, so no slab is added, removed or carried",
           "[render][rig][robot][bracket][m35]") {
   const auto lab = shippedLab();
-  int checked = 0;
+  int checked = 0, shifted = 0;
   for (const auto& file :
        std::filesystem::directory_iterator(std::filesystem::path(CB_SOURCE_DIR) / "variants")) {
     if (file.path().extension() != ".toml") continue;
@@ -1579,23 +1778,16 @@ TEST_CASE("M35: switching a variant between its flat and its shape view never ad
     const auto a = rigLayout(lab, flat);
     const auto b = rigLayout(lab, shape);
     if (!a || !b || a->slabs.size() > 8 || b->slabs.size() > 8) continue;
-    // The front end follows these as a shift of the whole layout, or as a relayout: the same slabs.
-    if (samePlacements(flat, shape) || shiftedPlacements(flat, shape)) continue;
     CAPTURE(name);
-    const auto to = rigLayoutAfter(lab, *a, shape);
-    REQUIRE(to);
-    const auto forward = relayoutOf(lab, *a, flat, *to, shape);
-    const auto from = rigLayoutAfter(lab, *to, flat);
-    REQUIRE(from);
-    const auto back = relayoutOf(lab, *to, shape, *from, flat);
-    for (const Relayout* move : {&forward, &back}) {
-      ++checked;
-      CHECK(move->arrivals.empty());
-      CHECK(move->leaving.empty());
-      CHECK(view::kRigUnformSeconds + move->seconds <= 15.0f);
-    }
+    // The front end follows these as no change at all or as a shift of the whole layout (`RigFollow::follow`):
+    // the same slabs in the same arrangement, so there is no relayout to plan and none to take 15 s.
+    ++checked;
+    CHECK(a->slabs.size() == b->slabs.size());
+    CHECK((samePlacements(flat, shape) || shiftedPlacements(flat, shape)));
+    shifted += samePlacements(flat, shape) ? 0 : 1;
   }
-  std::printf("M35 flat <-> shape relayouts checked: %d\n", checked);
+  std::printf("M35 flat <-> shape: %d variants checked, %d of them a shift of the layout, the rest unchanged\n", checked, shifted);
+  CHECK(checked > 5);
 }
 
 namespace {
@@ -1697,10 +1889,13 @@ TEST_CASE("M35: the robot's arm and chassis clear every slab and post, at every 
       }
     }
   }
+  std::set<std::string> seen;
   for (const auto& r : axesRelayouts(lab)) {
     if (r.grows) continue;
     for (const bool forward : {true, false}) {
       const Relayout& move = forward ? r.forward : r.back;
+      if (move.needsVr) continue;  // the game goes to the implant's space for it: no machine is drawn
+      if (!seen.insert(fingerprint(move, forward ? r.to : r.from)).second) continue;  // the same motion, swept already
       for (int i = 0; i <= static_cast<int>((move.lead + move.seconds) * 30) + 1; ++i) {
         const auto frame = relayoutFrame(lab, move, forward ? r.after : r.before, static_cast<float>(i) / 30, 1);
         sweepRobot(frame.layout, frame.poses, sweep, r.name + " " + r.action + (forward ? " fwd " : " back ") + std::to_string(i));

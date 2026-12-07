@@ -1355,10 +1355,12 @@ bool vrWanted(const app::Shell& shell, const render::Ui* ui) {
   // M25.7: a variant that can add boards starts in VR; the live count is the fallback. M35: so
   // does a game on the rack whose view adds or removes slabs (the robot cannot fetch or return one
   // within a relayout's 15 s).
+  // M35 round 2: so does a view change the rack's one robot has no plan for inside 15 seconds (`Relayout::needsVr`).
   return view::canAddSlabs(session->variant()) ||
          view::needsVr(session->placements(), gRackBays) ||
          (gVrTrack.session == session->id() &&
-          view::changesSlabCount(gVrTrack.rackSlabs, session->placements()));
+          view::changesSlabCount(gVrTrack.rackSlabs, session->placements())) ||
+         (gRigTrack.session == session->id() && gRigTrack.move && gRigTrack.move->needsVr);
 }
 
 /// The session's VR state, before its first frame has been followed (a deploy is being

@@ -154,6 +154,38 @@ TEST_CASE("M35: a carried slab held high never has the arm's elbow ahead of the 
   }
 }
 
+TEST_CASE("M35 round 2: a tracked chassis can keep to its side of a turned slab and stand back as the relayout asks",
+          "[unit][view][robot]") {
+  const float m = 20;
+  const auto p = path();
+  const auto plan = planRobot(p, {38.f, 22.f, p.floorZ}, std::numbers::pi_v<float>, 4.4f, 9.f, m);
+  const float half = std::numbers::pi_v<float> / 4;  // a quarter turn about +z
+  SlabPose slab;
+  slab.quat = {0, 0, std::sin(half), std::cos(half)};
+  slab.centre = p.hangCentre;
+  slab.tracked = true;
+  // Following the slab: the chassis stands behind its turned back edge, that is along the x axis.
+  const auto follows = robotPose(plan, slab);
+  CHECK(std::abs(follows.chassis.x - follows.wristAt.x) > 0.3f * m);
+  // Keeping to its side: it stays behind the slab's place at rest, along +y, whatever the turn.
+  slab.fixedSide = true;
+  const auto keeps = robotPose(plan, slab);
+  CHECK(std::abs(keeps.chassis.x - keeps.wristAt.x) < 0.1f * m);
+  CHECK(keeps.chassis.y - keeps.wristAt.y == Approx(kRobotStandoff * m).margin(0.05 * static_cast<double>(m)));
+  CHECK(keeps.reachable);
+  // The stand-back a relayout sets is added to the working standoff, and held back by the reach where the arm
+  // cannot go so far (the grip high over the shoulder): never an unreachable pose.
+  slab.standBack = 0.2f * m;
+  const auto back = robotPose(plan, slab);
+  CHECK(back.chassis.y - back.wristAt.y == Approx((kRobotStandoff + 0.2f) * m).margin(0.05 * static_cast<double>(m)));
+  CHECK(back.reachable);
+  slab.centre.z += 0.5f * m;
+  slab.standBack = 0.6f * m;
+  const auto high = robotPose(plan, slab);
+  CHECK(high.reachable);
+  CHECK(high.chassis.y - high.wristAt.y < (kRobotStandoff + 0.6f) * m);
+}
+
 TEST_CASE("a bracket telescopes out before the grip, ends on its slab's handle and stays there",
           "[unit][view][robot][bracket]") {
   const float m = 20;

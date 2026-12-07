@@ -115,6 +115,12 @@ struct RobotPose {
 /// A `tracked` slab is being moved by a relayout rather than by its path: the chassis
 /// stands behind the grip, facing it.
 [[nodiscard]] RobotPose robotPose(const RobotPlan& plan, const SlabPose& slab) noexcept;
+/// How far behind the grip of a tracked slab the chassis stands by the elbow rule alone (`standBack` < 0),
+/// board units: the working standoff, farther as the grip rises over the play height.
+[[nodiscard]] float trackedStand(const RobotPlan& plan, const SlabPose& slab) noexcept;
+/// The farthest the chassis can stand behind that grip with the arm still within the reach `trackedStand`
+/// allows itself (97 % of the two links), board units: it shrinks as the grip rises over the shoulder.
+[[nodiscard]] float trackedReach(const RobotPlan& plan, const SlabPose& slab) noexcept;
 
 /// The two-link arm: where the shoulder is for a chassis pose, and the joint angles that
 /// put the wrist at `wrist` (elbow below the line shoulder-wrist). `ok` is false when the

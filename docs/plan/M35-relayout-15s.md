@@ -66,8 +66,8 @@ Planned 2026-12-05.
   of its own (`kBracketLaneMetres`), so the low runs of a rack's rods, which all head the same way, never meet or cross at rest.
 
 *Measured relayout times (seconds from first motion to the last slab at rest; the unform lead of 0.8 s is extra, input
-waits <= 15 s in all)*: standard 2.00 / 2.00 (one slab), cube5 stack->row 7.96, row->stack 8.02, hyper4 5.15 / 5.15 (16 slabs,
-no machine in play), hyper4_8x8 11.82 / 10.04 (64 slabs, VR). Every `axes a,b [vertical]` relayout of every shipped rack variant (112
+waits <= 15 s in all)*: standard 1.80 / 1.80 (one slab), cube5 stack->row 9.42, row->stack 9.38, hyper4 4.70 / 4.70 (16 slabs,
+no machine in play), hyper4_8x8 11.82 / 10.04 (64 slabs, VR). *(Round 1 printed 7.96 / 8.02, 2.00 and 5.15; round 2's numbers above are what the code prints now, with the chassis' stand-back time in cube5's.)* Every `axes a,b [vertical]` relayout of every shipped rack variant (112
 of them) is checked too: all <= 15 s except hyper4_8x8's eight-slab ones (`M35 hyper4_8x8: 2 axes relayouts ... longer than 15 s`,
 38 s one slab at a time, see Deviations 2).
 
@@ -162,3 +162,49 @@ play, with no staged machine). Lab-off: standard, torus, cube5, hyper4, menu and
 
 Deviations / open after round 1: (1) the 1.6 m range and (6) the fixed camera need the user's yes; the rod pairs and the 9.2 mm clip above are recorded, not fixed;
 the empty hand and the slabs run at 98 % of the 0.8 m/s cap and 1.4 of 1.5 m/s^2.
+
+**2026-12-06: review fixes, round 2 (Claude Sonnet 5.5).** The reviewer's points (`m35.r2.review.md`), in its order. Tests: `[render],[app],[view]` together 1001 cases / 22,049,434 assertions (the new round-2 cases included: the caps
+test, the chained relayouts in the 15 s, held, rod, robot and overlap sweeps, the routed-slab and tracked-chassis unit tests; `[m35]` is 8 cases of them), `precommit: OK`,
+`ctest -L gui` 86 / 86 (serial, 68 min).
+
+1. **"15 s max" from a non-default view (fixed for every pair the rack can carry; 8 relayouts go to VR instead).** `axesRelayouts` now also builds every pair of two distinct
+   non-default rack views of a variant with the same slab count (213 chained relayouts, both ways), and the 15 s test, the held sweep, the rod, robot and overlap sweeps and
+   the new caps test run over all of them (a motion that two views share, cube5's `file,rank`, `file,level` and `level,rank`, is swept once: `fingerprint`). The 16 failing
+   pairs were two different things. *torus3d_8x8's row <-> column* (19.8 / 20.6 s): a slab's straight diagonal met a neighbour that stays where it is, and two slabs each stood
+   where the other was going. Fixed in the planner, now **10.6 s** (a stack-of-four's stand-back and the caps included): a slab may go round a corner (`RelayoutSpec::routed`, `via`: two legs, each from rest to rest, caps
+   unit-tested), and two slabs that leave each other's way are placed together (the second against the first over the whole round); the margin round a slab in plan is
+   narrower where two slabs stand closer than 0.2 cells (hyper4_8x8's vertical views leave 0.05). *hyper4_8x8's row <-> stack* (37 s): two slabs exchange places in a block of
+   four with no free place to set one down and no room to lift one over the other (the arm lifts 8 cm, a slab is 37 cm thick), so no collision-free plan exists at all (round 1's
+   one-at-a-time fallback passed one slab through the other: `staged overlap` only ran on default <-> X). Those (hyper4_8x8's four pairs, both ways: 8), hyper4_8x8's two default <-> wide-row relayouts (point 2), and two cube5 rows -> stack relayouts that turn through a quarter
+   (`axes rank,file` / `level,file`, back) whose arm cannot clear the stack inside the caps, are not played by the machine: `Relayout::needsVr`, and `vrWanted`
+   (`src/gui/main.cpp`) takes the game into the implant's space for them, as it does for a view that adds or removes slabs. The test lists them: 12 of 602 (names in its output);
+   it asserts that each is a multi-slab, moving, unstaged change and that every other relayout is staged and <= 15 s with its lead. The 15 s is held in the planner too:
+   a plan whose time, stand-back time and unform lead exceed 15 s is not accepted (`fits`), and the search stops at the first plan that cannot fit. Slowest per variant
+   (every pair, both ways, with the stand-back's time): hyper4_8x8 13.2 s, cube5 10.7 s, torus3d_8x8 10.6 s, torus3d / torus3d_twist 10.4 s, klein / torus / mobius / atomic_torus 5.5 s, the one-slab ones 1.8 s.
+   The planner also samples a move's clearance every 0.025 s now (0.05 s was stepping a slab past a neighbour's corner by 18 mm in hyper4_8x8's `axes file,rank` back; the staged-overlap
+   test, which now covers every relayout, reads 0.0000 m).
+2. **Caps (fixed; one honest conflict).** Measured in lab metres at 60 Hz over all 65 distinct staged relayouts (`M35 round 2: ... stay inside the M26.8 caps`), the maxima
+   are now grip 0.790 m/s, 0.462 m/s up, 1.413 m/s^2; chassis 0.790 m/s, 1.402 m/s^2; slab 0.790 m/s, 0.478 m/s up, 1.447 m/s^2 (before: chassis 5.14 m/s and 63.6 m/s^2,
+   grip 0.888 / 2.2, klein's quarter turn 1.198 / 3.65, slab 1.715). Causes and fixes: (a) the chassis orbited the slab's back edge at the hand's yaw rate and stood back
+   by a step as the grip rose: it now keeps to the side of the slab at rest (`SlabPose::fixedSide`) and stands back for the whole relayout, easing out before the plan and
+   back after it with the hand at rest (`Relayout::standMetres`, `pre`, `post`: +2.6 s for cube5's stacks, none for a rack at one height; `robotPose` bends the stand to the
+   arm's reach, C1), unit-tested; (b) the empty hand's travel was timed from the slabs' centres, not from the handle on the back edge or the wrist the chassis follows, nor
+   the turn between them: `travelSeconds` takes the larger of the grip's and the wrist's way, plus the wrist's arc; (c) a slab that turns swings its handle (and the wrist)
+   round its centre: `RelayoutSpec::turnRadius` counts that as travel (klein's quarter turn takes 5.5 s instead of 2.2); (d) the vertical leg's own acceleration is 0.75 m/s^2
+   (`kRelayoutRiseAccel`) because the lift and lower ride on top of it. The hand's peak acceleration is 1.4 m/s^2 as before. *Conflict:* where the arm cannot clear a stack
+   with the chassis keeping to its side, it swings round behind a turned slab, which the caps then make slower (`kChassisTurnMetres`); two cube5 relayouts and hyper4_8x8's
+   wide row (default <-> `axes file,rank`) have no plan inside 15 s under the caps (round 1's 14.19 s plan for the wide row passed only because slabs ran at 1.7 m/s^2 against
+   the 1.5 cap and its margin was 0.01 s; with the caps held it takes 14.4 s, +0.8 s lead): they go to VR as above. The caps were not loosened.
+3. **The dead test (fixed).** `M35: switching a variant between its flat and its shape view` now asserts what the Status claimed in the only way it is true: of 16 variants,
+   5 switch by a shift of the whole layout and 11 not at all (`samePlacements` / `shiftedPlacements`), none by a relayout; it cannot pass with zero variants.
+4. **Numbers (updated).** The "Measured relayout times" line above and round 1's point 1 now carry the figures the code prints; the caps are the sweep's maxima (point 2).
+   The count-changing and new `needsVr` views go to VR by the same rule (`vrWanted`); there is still no GUI capture of the blink itself (a capture ages a crossing from 0,
+   where it shows the rig) and that is recorded, not covered. Planning cost: a relayout that fails every plan costs the search, 18 s in this -O0 build for the worst
+   (hyper4_8x8's row <-> stack, 8 slabs) after pruning every plan that cannot fit 15 s and every pass that cannot differ (a plan that holds is found in the first passes, which were not timed separately); a release build
+   is not part of the gates here and was not measured, so the player-facing cost is unmeasured; this stays open (a worker thread or a table of the unplannable views would remove it).
+5. **Needs the user's yes, unchanged:** the 1.6 m rod range, the fixed or follow cameras, the 9.2 mm rod clip and the 0.1 mm / 1.3 mm rod pairs. New: the eight relayouts
+   that leave the rack for the implant's space (point 1), and the arm clearance asserted at 2.5 cm from a slab it does not hold (the tube is 6 cm thick: unchanged from round 1).
+6. **Pictures and lab-off (round 2).** `out/m35/cube5-relayout-r2.png`: cube5 `axes file,level`, eight moments (t = 0.4 .. 8.1 s, `--cam-follow -0.5,-1.4,0.6`, `--room-light 2 --focus 1`, 1600 px wide,
+   8 frames looked at one by one): the chassis backs away from the stack with the hand at rest, the stack comes apart into a row with the jaws on one slab and the rest on their rods, the far slab
+   on a post, the chassis returns, the row at rest. hyper4_8x8's wide row is no longer a physical relayout (point 2), so `hyper4_8x8-relayout*.png` of round 1 show a plan the code no longer plays
+   and are kept as history only. Lab-off: the six default-size captures are byte-identical to the commit before M35 (`out/m35/lab-off-sha256-r2.txt`, `lab-off-cmp-r2.txt`).

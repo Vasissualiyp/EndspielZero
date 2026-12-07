@@ -813,6 +813,11 @@ namespace {
 /// go, or as its post comes down or goes up.
 constexpr float kHandSeconds = 0.3f;
 constexpr float kNever = 1e9f;
+/// The longest a relayout may keep the player waiting, with the unform lead of a formed shape (M35).
+constexpr float kRelayoutBudgetSeconds = 15.0f;
+/// How far behind a slab's handle the chassis is counted to stand where it swings round behind a turning slab
+/// (`Relayout::swing`), metres: the turn counts as that much more travel for the chassis' own caps.
+constexpr float kChassisTurnMetres = 0.5f;
 /// The least a planned arm may be from a slab it does not hold, metres (the tests assert 2.5 cm, a sampling step looser).
 constexpr float kArmClearMetres = 0.03f;
 /// A rod is fully out this long before the jaws let go of its slab (and a post fully down before the
@@ -889,8 +894,10 @@ std::vector<std::vector<Relayout::Window>> jawWindows(const Relayout& move) {
 /// A staged relayout's candidate plan.
 struct StagePlan {
   std::vector<Relayout::Step> steps;
+  std::vector<view::RelayoutSpec> specs;  ///< the slabs' moves, each by the route the plan chose
   std::vector<float> startAt;
   float seconds{0};
+  float standMetres{0};  ///< the chassis' extra stand-back for the whole relayout (`Relayout::standMetres`)
 };
 
 /// M26.5b round 2 and M35: the staged plan of a physical relayout (see `Relayout::Step`). The
@@ -926,7 +933,7 @@ void stageRelayout(Relayout& r, const LabScene& lab,
   };
   const auto moves = [&](int t) {
     const auto& sp = at(t);
-    return view::length(sp.to - sp.from) >= 1e-6f || std::abs(sp.toYaw - sp.fromYaw) >= 1e-6f;
+    return view::length(sp.to - sp.from) >= kRelayoutStillCells || std::abs(sp.toYaw - sp.fromYaw) >= 1e-3f;
   };
   std::vector<int> pending;
   for (const auto& m : r.matches)
@@ -982,19 +989,71 @@ void stageRelayout(Relayout& r, const LabScene& lab,
     }
     return false;
   };
-  const auto travelSeconds = [&](const view::Vec3& a, const view::Vec3& b) {
-    return view::relayoutHandSeconds(std::hypot(b.x - a.x, b.y - a.y), b.z - a.z);
+  // The empty hand goes from the grip of slab `a` (as it stands at its start, or at its end: `aEnd`) to the
+  // grip of slab `b`: the grips are on the slabs' back edges, so two slabs that stand turned differently
+  // are further apart than their centres (M35 round 2).
+  const float labScaleOf = r.to.xform.labScale;
+  const auto gripLab = [&](int t, bool end, bool withWrist) {
+    const auto ti = static_cast<std::size_t>(t);
+    const auto& slab = r.to.slabs[ti];
+    const float depth = slab.maxY - slab.minY;
+    const float bayD = r.to.bayDepth > 0 ? r.to.bayDepth : depth;
+    const float yaw = end ? at(t).toYaw : at(t).fromYaw;
+    const auto q4 = yawQuat(yaw);
+    const float metreOf = kCellsPerMetre * labScaleOf;
+    auto local = view::gripLocal(view::gripDepth(r.to.paths[ti].bayQuat, bayD, depth, q4), metreOf);
+    // The chassis stands behind the wrist, a few centimetres off the grip: both are held to the caps (the wrist
+    // turns about the handle as the hand turns).
+    if (withWrist) local = local + view::Vec3{view::kRobotWristLocal[0] * metreOf, view::kRobotWristLocal[1] * metreOf,
+                                              view::kRobotWristLocal[2] * metreOf};
+    return (end ? at(t).to : at(t).from) + rotate(q4, local) * (1.0f / labScaleOf);
+  };
+  const auto travelSeconds = [&](int a, bool aEnd, int b, bool bEnd) {
+    const auto ga = gripLab(a, aEnd, false), gb = gripLab(b, bEnd, false);
+    const auto wa = gripLab(a, aEnd, true), wb = gripLab(b, bEnd, true);
+    // Where the chassis swings round behind the hand, the turn between the two grips is travel for it too.
+    const float swung = r.swing ? kChassisTurnMetres * kCellsPerMetre *
+                                      std::abs(std::remainder((bEnd ? at(b).toYaw : at(b).fromYaw) -
+                                                                  (aEnd ? at(a).toYaw : at(a).fromYaw),
+                                                              2 * std::numbers::pi_v<float>))
+                                : 0.0f;
+    // (and the wrist swings about the handle through the turn between the two: its arc counts as travel)
+    const float arc = view::kRobotWristLocal[1] * kCellsPerMetre *
+                      std::abs(std::remainder((bEnd ? at(b).toYaw : at(b).fromYaw) - (aEnd ? at(a).toYaw : at(a).fromYaw),
+                                              2 * std::numbers::pi_v<float>));
+    return view::relayoutHandSeconds(std::max(std::hypot(gb.x - ga.x, gb.y - ga.y), std::hypot(wb.x - wa.x, wb.y - wa.y)) + swung + arc,
+                                     gb.z - ga.z);
   };
   // A slab is a box a hair larger than its body (its handle, a tab under the back edge, is
   // not part of it: the staged plan has never tested one against the slab below it).
   using Box = std::array<float, 6>;
   const float halfThick = view::kSlabHalfThickness / labScale;
   // The slab at `c` turned by `yaw`: the box round its turned rectangle.
+  // The margin round a slab in plan: 0.1 cell, less where two slabs of one level stand closer than
+  // 0.2 cells apart in either layout (the vertical views of the wide racks leave 0.05), so a slab can
+  // still be set down beside its neighbour (M35 round 2).
+  bool extended = false;  // round 2: routes round a corner, pairs that leave each other's way, tight margins
+  float padTight = .1f;  // the margin where two slabs of a level stand closer than 0.2 cells
+  float pad = .1f;
+  {
+    const auto gap = [&](int a, const view::Vec3& pa, int b, const view::Vec3& pb) {
+      const auto [ax, ay] = half(a);
+      const auto [bx, by] = half(b);
+      if (std::abs(pa.z - pb.z) >= 2 * view::kSlabHalfThickness / r.to.xform.labScale) return 1e9f;
+      return std::max(std::abs(pa.x - pb.x) - ax - bx, std::abs(pa.y - pb.y) - ay - by);
+    };
+    for (std::size_t a = 0; a < r.to.slabs.size(); ++a)
+      for (std::size_t b = a + 1; b < r.to.slabs.size(); ++b) {
+        const float g = std::min(gap(static_cast<int>(a), r.specs[a].from, static_cast<int>(b), r.specs[b].from),
+                                 gap(static_cast<int>(a), r.specs[a].to, static_cast<int>(b), r.specs[b].to));
+        if (g > 0) padTight = std::min(padTight, std::max(.005f, .4f * g));
+      }
+  }
   const auto boxOf = [&](int t, const view::Vec3& c, float yaw = 0.0f) {
     const auto [bx, by] = half(t);
     const float cs = std::abs(std::cos(yaw)), sn = std::abs(std::sin(yaw));
     const float hx = bx * cs + by * sn, hy = bx * sn + by * cs;
-    return Box{c.x - hx - .1f, c.x + hx + .1f, c.y - hy - .1f, c.y + hy + .1f,
+    return Box{c.x - hx - pad, c.x + hx + pad, c.y - hy - pad, c.y + hy + pad,
                c.z - halfThick - .15f, c.z + halfThick + .1f};
   };
   const auto touch = [](const Box& a, const Box& b) {
@@ -1011,19 +1070,33 @@ void stageRelayout(Relayout& r, const LabScene& lab,
   const auto inside = [](const Box& b, const view::Vec3& p) {
     return p.x > b[0] && p.x < b[1] && p.y > b[2] && p.y < b[3] && p.z > b[4] && p.z < b[5];
   };
+  // Slab `k`'s way: 0 straight, 1 along x then y, 2 along y then x (a corner at rest in between).
+  // A slab that shares an x or a y with its destination has only the straight way (routed stays false).
+  const auto routeOf = [](view::RelayoutSpec sp, int route) {
+    sp.routed = false;
+    if (route == 0 || std::abs(sp.to.x - sp.from.x) < 1e-3f || std::abs(sp.to.y - sp.from.y) < 1e-3f) return sp;
+    sp.routed = true;
+    sp.via = route == 1 ? view::Vec3{sp.to.x, sp.from.y, sp.from.z} : view::Vec3{sp.from.x, sp.to.y, sp.from.z};
+    return sp;
+  };
+  const auto setRoute = [&](int k, int route) {
+    auto& sp = r.specs[static_cast<std::size_t>(k)];
+    sp = routeOf(sp, route);
+  };
   // Slab `k` can be taken now: its whole move (in the lift it would have) meets no slab that
   // is standing still where it is (moved ones at their end, the others at their start).
   const auto pathClear = [&](int k) {
     const auto& sp = at(k);
     const float dur = view::relayoutSeconds(sp);
-    for (float u = 0; u <= dur + 1e-4f; u += .1f) {
+    for (float u = 0; u <= dur + 1e-4f; u += .05f) {
       const auto pk = view::slabRelayout(sp, u, 1.0f);
       const auto bk = boxOf(k, pk.centre, pk.yaw);
       for (int o = 0; o < static_cast<int>(r.to.slabs.size()); ++o) {
         if (o == k) continue;
         const auto bo = boxOf(o, where(o), moved[static_cast<std::size_t>(o)] ? at(o).toYaw : at(o).fromYaw);
-        if (touch(bk, bo) || inside(bo, tabFoot(k, pk.centre)) || inside(bk, tabFoot(o, where(o))))
+        if (touch(bk, bo) || inside(bo, tabFoot(k, pk.centre)) || inside(bk, tabFoot(o, where(o)))) {
           return false;
+        }
       }
     }
     return true;
@@ -1032,8 +1105,14 @@ void stageRelayout(Relayout& r, const LabScene& lab,
   // when its way is clear of every slab that stands where it is, and so that the slabs after it
   // can still go (a search with back-tracking). A slab with another over it slides out flat
   // instead of lifting.
+  const auto specsInitial = r.specs;
   std::vector<int> order;
-  {
+  // The order for the slabs' straight ways, or (`routes`) with each allowed to go round a corner where its straight
+  // way is blocked (M35 round 2); the specs it settles (lifts, routes) are left in `r.specs`.
+  const auto computeOrder = [&](bool routes) {
+    r.specs = specsInitial;
+    std::fill(moved.begin(), moved.end(), false);
+    order.clear();
     std::vector<int> picked;
     const std::function<bool(int, std::vector<int>&)> search = [&](int current,
                                                                    std::vector<int>& left) {
@@ -1050,7 +1129,11 @@ void stageRelayout(Relayout& r, const LabScene& lab,
         const auto ki = static_cast<std::size_t>(k);
         const float lift = r.specs[ki].lift;
         if (above(k) || underNeighbour(k)) r.specs[ki].lift = 0;
-        if (pathClear(k)) {
+        // Its straight way, then round a corner either way (M35 round 2).
+        for (int route = 0; route < (routes ? 3 : 1); ++route) {
+          setRoute(k, route);
+          if (route > 0 && !r.specs[ki].routed) break;
+          if (!pathClear(k)) continue;
           moved[ki] = true;
           std::vector<int> rest = left;
           rest.erase(std::find(rest.begin(), rest.end(), k));
@@ -1059,6 +1142,7 @@ void stageRelayout(Relayout& r, const LabScene& lab,
           picked.pop_back();
           moved[ki] = false;
         }
+        setRoute(k, 0);
         r.specs[ki].lift = lift;
       }
       return false;
@@ -1095,7 +1179,16 @@ void stageRelayout(Relayout& r, const LabScene& lab,
         moved[static_cast<std::size_t>(k)] = true;
       }
     }
-  }
+  };
+  computeOrder(false);
+  const auto orderPlain = order;
+  const auto specsPlain = r.specs;
+  pad = padTight;  // the ways round corners are found with the tight margins
+  computeOrder(true);
+  pad = .1f;
+  const auto orderRouted = order;
+  const auto specsRouted = r.specs;
+
   if (order.empty()) return;
   const std::size_t n = r.to.slabs.size();
 
@@ -1103,13 +1196,14 @@ void stageRelayout(Relayout& r, const LabScene& lab,
   // The hand carries one slab at a time, nearest first.
   const auto sequential = [&]() {
     StagePlan p;
+    p.specs = r.specs;
     p.startAt.assign(n, 0.0f);
     float clock = order.front() == q ? 0.0f : kHandSeconds;  // the jaws let go of the first slab
     int current = q;
-    view::Vec3 pos = at(q).from;
+    bool currentEnd = false;  // the hand is at the slab's start (the first) or its end
     for (const int k : order) {
       if (k != current) {
-        const float s = travelSeconds(pos, at(k).from);
+        const float s = travelSeconds(current, currentEnd, k, false);
         p.steps.push_back({Relayout::Step::Kind::Travel, current, k, clock, clock + s});
         clock += s;
       }
@@ -1118,10 +1212,10 @@ void stageRelayout(Relayout& r, const LabScene& lab,
       p.startAt[static_cast<std::size_t>(k)] = clock;
       clock += d;
       current = k;
-      pos = at(k).to;
+      currentEnd = true;
     }
     if (current != tp) {
-      const float s = travelSeconds(pos, at(tp).to);
+      const float s = travelSeconds(current, currentEnd, tp, true);
       p.steps.push_back({Relayout::Step::Kind::Travel, current, tp, clock, clock + s});
       clock += s + kHandSeconds;  // ... and the jaws take the slab and its rod lets go
     }
@@ -1168,7 +1262,9 @@ void stageRelayout(Relayout& r, const LabScene& lab,
   struct Sched {
     std::vector<bool> placed;
     std::vector<float> startAt;
+    std::vector<view::RelayoutSpec> spec;  ///< each slab's move, by the route it was placed with
   };
+  const auto freshSched = [&]() { return Sched{std::vector<bool>(n, false), std::vector<float>(n, 0.0f), r.specs}; };
   // Schedule `members` (in order) for one round, the jaws on slab `lead`, no earlier than `base` and
   // `minStart`, each at the first moment its whole move is clear of every other slab and its rod
   // stays in range of the jaws. Returns when the round's last slab is at rest; a member that
@@ -1180,39 +1276,102 @@ void stageRelayout(Relayout& r, const LabScene& lab,
                                  bool strict, float& rest) -> std::optional<float> {
     float end = base;
     rest = base;
-    for (const int k : members) {
+    // The first moment slab `k` can run by `sp`: its whole move clear of every other slab and its rod
+    // in range of the jaws. `ignore`: slabs not yet placed that are left out (a pair that leaves each
+    // other's way at once); `whole`: the slabs placed are met over the whole round, not only while `k`
+    // moves (so `k` is no obstacle to a slab that stands where it is until its own start).
+    const auto firstStart = [&](const Sched& sc, int k, const view::RelayoutSpec& sp, const std::vector<int>& ignore,
+                                bool whole) -> std::optional<float> {
       const auto ki = static_cast<std::size_t>(k);
-      const float dur = view::relayoutSeconds(at(k));
-      bool found = false;
-      for (float s = std::max(base, minStart[ki]); s < base + window && !found; s += .05f) {
-        found = true;
-        for (float u = 0; u <= dur + 1e-4f && found; u += .05f) {
-          const auto pk = view::slabRelayout(at(k), u, 1.0f);
+      const float dur = view::relayoutSeconds(sp);
+      for (float s = std::max(base, minStart[ki]); s < base + window; s += .05f) {
+        float horizon = s + dur;
+        if (whole)
+          for (std::size_t o = 0; o < n; ++o)
+            if (sc.placed[o]) horizon = std::max(horizon, sc.startAt[o] + view::relayoutSeconds(sc.spec[o]));
+        bool ok = true;
+        for (float u = whole ? -s : 0; s + u <= horizon + 1e-4f && ok; u += (extended ? .05f : .025f)) {
+          const auto pk = view::slabRelayout(sp, u, 1.0f);
           const auto bk = boxOf(k, pk.centre, pk.yaw);
-          for (int o = 0; o < static_cast<int>(n) && found; ++o) {
-            if (o == k) continue;
+          for (int o = 0; o < static_cast<int>(n) && ok; ++o) {
+            if (o == k || std::find(ignore.begin(), ignore.end(), o) != ignore.end()) continue;
             const auto oi = static_cast<std::size_t>(o);
-            const auto po = st.placed[oi] ? view::slabRelayout(at(o), s + u - st.startAt[oi], 1.0f)
-                                          : view::RelayoutPose{at(o).from, at(o).fromYaw, false};
+            const auto po = sc.placed[oi] ? view::slabRelayout(sc.spec[oi], s + u - sc.startAt[oi], 1.0f)
+                                          : view::RelayoutPose{sc.spec[oi].from, sc.spec[oi].fromYaw, false};
             const auto bo = boxOf(o, po.centre, po.yaw);
-            if (touch(bk, bo) || inside(bo, tabFoot(k, pk.centre)) || inside(bk, tabFoot(o, po.centre)))
-              found = false;
+            if (touch(bk, bo) || inside(bo, tabFoot(k, pk.centre)) || inside(bk, tabFoot(o, po.centre))) ok = false;
           }
           // A slab on its rod moves only while the rod is in range of the jaws.
-          if (found && k != lead &&
-              routeMetres(k, pk.centre, lead, view::slabRelayout(at(lead), s + u - leadGuess, 1.0f).centre) >
+          if (ok && k != lead && u >= 0 && u <= dur &&
+              routeMetres(k, pk.centre, lead,
+                          view::slabRelayout(sc.spec[static_cast<std::size_t>(lead)], s + u - leadGuess, 1.0f).centre) >
                   limitMetres - 0.12f)
-            found = false;
+            ok = false;
         }
-        if (found) st.startAt[ki] = s;
+        if (ok) return s;
       }
-      if (!found) {
+      return std::nullopt;
+    };
+    // Slab `k`'s ways in the order they are tried: the one it has, then the others.
+    const auto waysOf = [&](const Sched& sc, int k) {
+      const auto ki = static_cast<std::size_t>(k);
+      std::vector<view::RelayoutSpec> ways{sc.spec[ki]};
+      for (int route = 0; route < 3 && extended; ++route) {
+        const auto sp = routeOf(r.specs[ki], route);
+        if (route > 0 && !sp.routed) break;
+        if (sp.routed == ways[0].routed && (!sp.routed || view::length(sp.via - ways[0].via) < 1e-4f)) continue;
+        ways.push_back(sp);
+      }
+      return ways;
+    };
+    const auto put = [&](Sched& sc, int k, const view::RelayoutSpec& sp, float start) {
+      const auto ki = static_cast<std::size_t>(k);
+      sc.spec[ki] = sp;
+      sc.startAt[ki] = start;
+      sc.placed[ki] = true;
+      const float dur = view::relayoutSeconds(sp);
+      end = std::max(end, start + dur - view::kRelayoutSettleSeconds);
+      rest = std::max(rest, start + dur);
+    };
+    for (const int k : members) {
+      const auto ki = static_cast<std::size_t>(k);
+      if (st.placed[ki]) continue;
+      bool done = false;
+      for (const auto& sp : waysOf(st, k)) {
+        if (const auto start = firstStart(st, k, sp, {}, false)) {
+          put(st, k, sp, *start);
+          done = true;
+          break;
+        }
+      }
+      // Two slabs that each stand where the other is going (a row turned into a column) leave each
+      // other's way at once, each round its own corner: place `k` with the other left out, then the
+      // other against `k` over the whole round.
+      // (only for a small rack: the search is quadratic in the slabs, and a wide rack leaves room to go round)
+      for (const int o : members) {
+        if (!extended || members.size() > 5 || done || o == k || st.placed[static_cast<std::size_t>(o)]) continue;
+        for (const auto& spk : waysOf(st, k)) {
+          const auto sk = firstStart(st, k, spk, {o}, false);
+          if (!sk) continue;
+          Sched trial = st;
+          float keepEnd = end, keepRest = rest;
+          put(trial, k, spk, *sk);
+          for (const auto& spo : waysOf(trial, o)) {
+            if (const auto so = firstStart(trial, o, spo, {}, true)) {
+              put(trial, o, spo, *so);
+              st = std::move(trial);
+              done = true;
+              break;
+            }
+          }
+          if (done) break;
+          end = keepEnd;
+          rest = keepRest;
+        }
+      }
+      if (!done) {
         if (strict) return std::nullopt;
-        continue;
       }
-      st.placed[ki] = true;
-      end = std::max(end, st.startAt[ki] + dur - view::kRelayoutSettleSeconds);
-      rest = std::max(rest, st.startAt[ki] + dur);
     }
     return end;
   };
@@ -1220,19 +1379,20 @@ void stageRelayout(Relayout& r, const LabScene& lab,
   const auto concurrentOnce = [&](int lead, const std::vector<float>& minStart,
                                   float leadGuess) -> std::optional<StagePlan> {
     StagePlan p;
-    Sched st{std::vector<bool>(n, false), std::vector<float>(n, 0.0f)};
+    Sched st = freshSched();
     const float handsOff = lead == q ? 0.0f : kHandSeconds;  // the jaws let go of q first
-    const float arrive = lead == q ? 0.0f : handsOff + travelSeconds(at(q).from, at(lead).from);
+    const float arrive = lead == q ? 0.0f : handsOff + travelSeconds(q, false, lead, false);
     const float base = arrive;
     float rest = 0.0f;
     const auto all = scheduleRound(st, lead, order, base, minStart, leadGuess, 40.0f, true, rest);
     if (!all) return std::nullopt;
     p.startAt = st.startAt;
+    p.specs = st.spec;
     if (lead != q) p.steps.push_back({Relayout::Step::Kind::Travel, q, lead, handsOff, arrive});
     p.steps.push_back({Relayout::Step::Kind::Carry, -1, lead, arrive, *all});
     p.seconds = rest;
     if (lead != tp) {
-      const float s = travelSeconds(at(lead).to, at(tp).to);
+      const float s = travelSeconds(lead, true, tp, true);
       p.steps.push_back({Relayout::Step::Kind::Travel, lead, tp, *all, *all + s});
       p.seconds = std::max(rest, *all + s + kHandSeconds);
     }
@@ -1241,7 +1401,7 @@ void stageRelayout(Relayout& r, const LabScene& lab,
 
   // The lead slab's own start decides where the hand is while the others ride: settle it.
   const auto concurrent = [&](int lead, const std::vector<float>& minStart) -> std::optional<StagePlan> {
-    float guess = lead == q ? 0.0f : kHandSeconds + travelSeconds(at(q).from, at(lead).from);
+    float guess = lead == q ? 0.0f : kHandSeconds + travelSeconds(q, false, lead, false);
     std::optional<StagePlan> plan;
     for (int i = 0; i < 5; ++i) {
       plan = concurrentOnce(lead, minStart, guess);
@@ -1257,7 +1417,7 @@ void stageRelayout(Relayout& r, const LabScene& lab,
   // route is beyond a rod's range), and so on, then to the new primary slab.
   const auto rounds = [&](const std::vector<float>& minStart, int firstLead) -> std::optional<StagePlan> {
     StagePlan p;
-    Sched st{std::vector<bool>(n, false), std::vector<float>(n, 0.0f)};
+    Sched st = freshSched();
     std::vector<int> left = order;
     int previous = q;
     float free = 0.0f;  // when the jaws are free of the last round's lead
@@ -1275,7 +1435,7 @@ void stageRelayout(Relayout& r, const LabScene& lab,
         if (first && lead != firstLead) continue;
         const bool atQ = first && lead == q;
         const float handsOff = first ? (atQ ? 0.0f : kHandSeconds) : free;
-        const float arrive = atQ ? 0.0f : handsOff + travelSeconds(first ? at(q).from : at(previous).to, at(lead).from);
+        const float arrive = atQ ? 0.0f : handsOff + travelSeconds(first ? q : previous, !first, lead, false);
         const float base = arrive;
         float guess = base;
         std::optional<Trial> trial;
@@ -1298,14 +1458,14 @@ void stageRelayout(Relayout& r, const LabScene& lab,
         // The round that carries the rest ends where the new primary slab is wanted: a lead there
         // saves the hand's last trip.
         if (trial->count == left.size())
-          trial->end += lead == tp ? 0.0f : travelSeconds(at(lead).to, at(tp).to) + kHandSeconds;
+          trial->end += lead == tp ? 0.0f : travelSeconds(lead, true, tp, true) + kHandSeconds;
         if (!best || trial->count > best->count ||
             (trial->count == best->count && trial->end < best->end))
           best = std::move(trial);
       }
       if (!best) return std::nullopt;
       if (best->count == left.size() && best->lead != tp)
-        best->end -= travelSeconds(at(best->lead).to, at(tp).to) + kHandSeconds;
+        best->end -= travelSeconds(best->lead, true, tp, true) + kHandSeconds;
       const bool atQ = first && best->lead == q;
       if (!atQ)
         p.steps.push_back({Relayout::Step::Kind::Travel, previous, best->lead,
@@ -1322,9 +1482,10 @@ void stageRelayout(Relayout& r, const LabScene& lab,
       first = false;
     }
     p.startAt = st.startAt;
+    p.specs = st.spec;
     p.seconds = rest;
     if (previous != tp) {
-      const float s = travelSeconds(at(previous).to, at(tp).to);
+      const float s = travelSeconds(previous, true, tp, true);
       p.steps.push_back({Relayout::Step::Kind::Travel, previous, tp, free, free + s});
       p.seconds = std::max(rest, free + s + kHandSeconds);
     }
@@ -1336,10 +1497,13 @@ void stageRelayout(Relayout& r, const LabScene& lab,
   // may be: its post must be down for all of it, down before it begins, and up only after, and it
   // may not be moving through any of that (a post does not slide). Returns false when a plan cannot
   // be held that way; `retry` raises the start of a slab that has to wait for its post to go up.
+  bool askedStandBack = false;  // some plan needed the chassis to stand back (`standMetres` > 0)
+  bool autoStand = false;  // last resort: the chassis stands by the elbow rule at every height (no pre or post)
   const auto finish = [&](StagePlan& p, std::vector<float>& minStart) -> bool {
     Relayout c = r;
     c.staged = true;
     c.steps = p.steps;
+    c.specs = p.specs;
     c.startAt = p.startAt;
     c.headFrom = q;
     c.headTo = tp;
@@ -1349,6 +1513,24 @@ void stageRelayout(Relayout& r, const LabScene& lab,
     c.posts.assign(n, {});
     constexpr float kDt = 0.05f;
     const int frames = static_cast<int>(p.seconds / kDt) + 1;
+    // The chassis' stand-back for the whole relayout: as far back as the elbow rule asks at the highest the
+    // hand goes (M35 round 2).
+    if (autoStand) {
+      c.standMetres = p.standMetres = -1.0f;
+    } else {
+      c.standMetres = -1.0f;
+      float extra = 0.0f;
+      for (int i = 0; i <= frames; ++i) {
+        const auto frame = relayoutFrame(lab, c, toPlacements, std::min(static_cast<float>(i) * kDt, p.seconds - 1e-3f), 1);
+        if (frame.layout.robots.empty() || !frame.layout.head) return false;
+        const float metre = kCellsPerMetre * frame.layout.xform.labScale;
+        const auto& plan = frame.layout.robots[0];
+        extra = std::max(extra, (view::trackedStand(plan, frame.layout.head->pose) - view::kRobotStandoff * metre) / metre);
+      }
+      p.standMetres = extra < 0.01f ? 0.0f : extra;
+      askedStandBack = askedStandBack || p.standMetres > 0;
+      c.standMetres = p.standMetres;
+    }
     std::vector<std::vector<bool>> need(n, std::vector<bool>(static_cast<std::size_t>(frames) + 1, false));
     for (int i = 0; i <= frames; ++i) {
       const float age = std::min(static_cast<float>(i) * kDt, p.seconds - 1e-3f);
@@ -1370,12 +1552,8 @@ void stageRelayout(Relayout& r, const LabScene& lab,
     for (std::size_t s = 0; s < n; ++s) {
       // The window of its xy travel: a post may not stand through it.
       const bool slabMoves = moves(static_cast<int>(s));
-      const float lift = at(static_cast<int>(s)).lift > 1e-6f ? .5f * view::kRelayoutLiftSeconds : 0.0f;
-      const float m0 = p.startAt[s] + lift,
-                  m1 = m0 + view::relayoutTravelSeconds(
-                                std::hypot(at(static_cast<int>(s)).to.x - at(static_cast<int>(s)).from.x,
-                                           at(static_cast<int>(s)).to.y - at(static_cast<int>(s)).from.y),
-                                at(static_cast<int>(s)).to.z - at(static_cast<int>(s)).from.z);
+      const float lift = p.specs[s].lift > 1e-6f ? .5f * view::kRelayoutLiftSeconds : 0.0f;
+      const float m0 = p.startAt[s] + lift, m1 = m0 + view::relayoutTravelSeconds(p.specs[s]);
       int i = 0;
       while (i <= frames) {
         if (!need[s][static_cast<std::size_t>(i)]) {
@@ -1409,63 +1587,129 @@ void stageRelayout(Relayout& r, const LabScene& lab,
     return true;
   };
 
+  // A plan the rack can play: with the stand-back's own time before and after it, and the unform lead of a
+  // formed shape, inside the 15 seconds the player may be kept waiting (M35).
+  const auto transition = [](float metres) {
+    return metres > 0 ? std::max(1.875f * metres / 0.7f, std::sqrt(5.774f * metres / 1.3f)) : 0.0f;
+  };
+  const auto fits = [&](const StagePlan& p) {
+    return p.seconds + 2 * transition(p.standMetres) + view::kRigUnformSeconds <= kRelayoutBudgetSeconds;
+  };
   const auto accept = [&](const StagePlan& p) {
     r.staged = true;
     r.steps = p.steps;
+    r.specs = p.specs;
     r.startAt = p.startAt;
     r.headFrom = q;
     r.headTo = tp;
-    r.seconds = p.seconds;
+    r.planSeconds = p.seconds;
+    // The chassis stands back before the plan and returns after it, at a pace of its own with the hand at rest.
+    r.standMetres = p.standMetres;
+    r.pre = r.post = transition(p.standMetres);
+    r.seconds = r.pre + p.seconds + r.post;
   };
-  // The jaws on each slab in turn; the quickest plan whose posts and rods all hold wins.
-  std::vector<std::pair<float, int>> candidates;
-  std::vector<std::vector<float>> mins(n, std::vector<float>(n, 0.0f));
-  for (const auto& m : r.matches) {
-    if (m.from < 0 || m.to < 0) continue;
-    if (const auto p = concurrent(m.to, mins[static_cast<std::size_t>(m.to)]))
-      candidates.emplace_back(p->seconds, m.to);
-  }
-  std::sort(candidates.begin(), candidates.end());
-  for (const auto& [seconds, lead] : candidates) {
-    (void)seconds;
-    auto& minStart = mins[static_cast<std::size_t>(lead)];
-    for (int attempt = 0; attempt < 10; ++attempt) {
-      auto p = concurrent(lead, minStart);
-      if (!p) break;
-      const auto before = minStart;
-      if (finish(*p, minStart)) {
-        accept(*p);
-        return;
-      }
-      if (minStart == before) break;  // the same plan again
+  // The jaws on each slab in turn; the quickest plan whose posts and rods all hold wins. The chassis keeps to
+  // its side of a turned slab (within its caps) where the arm clears the stack that way, else it swings round
+  // behind the slab as before (M35 round 2).
+  const auto searchPlans = [&]() -> bool {
+    // The jaws on each slab in turn; the quickest plan whose posts and rods all hold wins.
+    std::vector<std::pair<float, int>> candidates;
+    std::vector<std::vector<float>> mins(n, std::vector<float>(n, 0.0f));
+    for (const auto& m : r.matches) {
+      if (m.from < 0 || m.to < 0) continue;
+      if (const auto p = concurrent(m.to, mins[static_cast<std::size_t>(m.to)]))
+        candidates.emplace_back(p->seconds, m.to);
     }
-  }
-  // No single lead: the jaws take the change in rounds. Every first lead gives a plan; the quickest
-  // whose posts, rods and arm all hold wins.
-  {
-    std::vector<std::pair<float, int>> byTime;
-    const std::vector<float> fresh(n, 0.0f);
-    for (const int firstLead : order)
-      if (const auto p = rounds(fresh, firstLead)) byTime.emplace_back(p->seconds, firstLead);
-    std::sort(byTime.begin(), byTime.end());
-    for (const auto& [seconds, firstLead] : byTime) {
-      (void)seconds;
-      std::vector<float> minStart(n, 0.0f);
+    std::sort(candidates.begin(), candidates.end());
+    for (const auto& [seconds, lead] : candidates) {
+      // Sorted by time: no later plan fits the budget either (planning must not cost more than a plan is worth).
+      if (seconds + view::kRigUnformSeconds > kRelayoutBudgetSeconds) break;
+      auto& minStart = mins[static_cast<std::size_t>(lead)];
       for (int attempt = 0; attempt < 10; ++attempt) {
-        auto p = rounds(minStart, firstLead);
+        auto p = concurrent(lead, minStart);
         if (!p) break;
         const auto before = minStart;
-        if (finish(*p, minStart)) {
+        if (finish(*p, minStart) && fits(*p)) {
           accept(*p);
-          return;
+          return true;
         }
         if (minStart == before) break;  // the same plan again
       }
     }
+    // No single lead: the jaws take the change in rounds. Every first lead gives a plan; the quickest
+    // whose posts, rods and arm all hold wins.
+    {
+      std::vector<std::pair<float, int>> byTime;
+      const std::vector<float> fresh(n, 0.0f);
+      for (const int firstLead : order)
+        if (const auto p = rounds(fresh, firstLead)) byTime.emplace_back(p->seconds, firstLead);
+      std::sort(byTime.begin(), byTime.end());
+      for (const auto& [seconds, firstLead] : byTime) {
+        if (seconds + view::kRigUnformSeconds > kRelayoutBudgetSeconds) break;
+        std::vector<float> minStart(n, 0.0f);
+        for (int attempt = 0; attempt < 10; ++attempt) {
+          auto p = rounds(minStart, firstLead);
+          if (!p) break;
+          const auto before = minStart;
+          if (finish(*p, minStart) && fits(*p)) {
+            accept(*p);
+            return true;
+          }
+          if (minStart == before) break;  // the same plan again
+        }
+      }
+    }
+    return false;
+  };
+  const auto handleRadius = [&] {
+    std::vector<float> v;
+    for (const auto& sp : r.specs) v.push_back(sp.turnRadius);
+    return v;
+  }();
+  // The chassis keeps to its side where the arm clears the stack that way; else it swings round behind a turned
+  // slab, which costs the turn more time.
+  const auto setSwing = [&](bool swing) {
+    r.swing = swing;
+    for (std::size_t k = 0; k < r.specs.size(); ++k)
+      r.specs[k].turnRadius = handleRadius[k] + (swing ? kChassisTurnMetres * kCellsPerMetre : 0.0f);
+  };
+  // Passes: the straight ways first, then the ways round corners, pairs placed together and tighter margins; the
+  // chassis keeping to its side, then swinging, only where a slab turns; the stand-back for the whole relayout, then
+  // (last resort) the plan of round 1, the chassis standing by the elbow rule at every height, only where a stand-back
+  // was asked at all. Planning must stay cheap where nothing holds: each pass is a full search.
+  const bool anyTurn = std::any_of(specsInitial.begin(), specsInitial.end(), [](const view::RelayoutSpec& sp) {
+    return std::abs(sp.toYaw - sp.fromYaw) >= 1e-3f;
+  });
+  for (const bool byHeight : {false, true}) {
+    if (byHeight && !askedStandBack) break;
+    autoStand = byHeight;
+    for (const bool wider : {false, true}) {
+      extended = wider;
+      pad = wider ? padTight : .1f;
+      order = wider ? orderRouted : orderPlain;
+      r.specs = wider ? specsRouted : specsPlain;
+      for (const bool swing : {false, true}) {
+        if (swing && !anyTurn) continue;
+        if (byHeight && !swing && anyTurn) continue;
+        setSwing(swing);
+        if (searchPlans()) return;
+      }
+    }
   }
+  autoStand = false;
+  order = orderPlain;
+  r.specs = specsPlain;
   std::vector<float> none(n, 0.0f);
-  auto p = sequential();
-  if (finish(p, none)) accept(p);
+  for (const bool swing : {false, true}) {
+    if (swing && !anyTurn) continue;
+    setSwing(swing);
+    auto p = sequential();
+    if (fits(p) && finish(p, none) && fits(p)) {
+      accept(p);
+      return;
+    }
+  }
+  setSwing(false);
 }
 }  // namespace
 
@@ -1495,8 +1739,19 @@ Relayout relayoutOf(const LabScene& lab, const RigLayout& from,
     auto& spec = out.specs[t];
     spec.from = from.xform.toLab(from.paths[static_cast<std::size_t>(m.from)].hangCentre);
     spec.to = to.xform.toLab(to.paths[t].hangCentre);
-    spec.fromYaw = -m.yaw;
+    // A fit that is a hair off zero is no turn: a slab that stays where it is is not carried
+    // (round 2: two views that hang a slab alike must not cost the hand a trip to it).
+    spec.fromYaw = std::abs(m.yaw) < 1e-3f ? 0.0f : -m.yaw;
     spec.toYaw = 0;
+    {
+      const auto& slab = to.slabs[t];
+      const float depth = slab.maxY - slab.minY;
+      // The handle swings round the slab's centre as it turns: its place on the back edge, in lab cells.
+      // (the chassis stands behind the wrist, `kRobotWristLocal[1]` further along the back edge)
+      spec.turnRadius = std::max(0.0f, depth * .5f - view::kRobotTabInset * kCellsPerMetre * to.xform.labScale) /
+                            to.xform.labScale +
+                        view::kRobotWristLocal[1] * kCellsPerMetre;
+    }
     spec.lift = 0.08f * kCellsPerMetre;
     {
       // The arm reaches its slab's grip to a height (the shoulder, and 0.985 of its two
@@ -1517,6 +1772,20 @@ Relayout relayoutOf(const LabScene& lab, const RigLayout& from,
   const float rest = out.seconds;  // the lab's ease, the arrivals and the leaving slabs
   stageRelayout(out, lab, toPlacements);
   out.seconds = std::max(rest, out.staged ? out.seconds : together);
+  // M35 round 2: a rack of several slabs whose machine has no plan inside 15 seconds (two slabs that swap
+  // places with no free place to set one down, a quarter turn whose arm cannot clear a stack) is not carried
+  // out by it at all: the game goes to the implant's space, as it does for a view that adds or removes slabs.
+  {
+    bool anyMoves = false;
+    for (const auto& m : out.matches)
+      if (m.from >= 0 && m.to >= 0) {
+        const auto& sp = out.specs[static_cast<std::size_t>(m.to)];
+        anyMoves = anyMoves || view::length(sp.to - sp.from) >= kRelayoutStillCells || std::abs(sp.toYaw - sp.fromYaw) >= 1e-3f;
+      }
+    // (a layout beyond the rack's eight bays is in the implant's space already, and so is one that adds or removes slabs)
+    out.needsVr = to.slabs.size() > 1 && to.slabs.size() <= 8 && from.slabs.size() <= 8 && anyMoves &&
+                  out.arrivals.empty() && out.leaving.empty() && !out.staged;
+  }
   for (int i : out.arrivals)
     out.timeScale =
         std::max(out.timeScale, rackTimeScale(to.paths[static_cast<std::size_t>(i)]));
@@ -1528,13 +1797,15 @@ Relayout relayoutOf(const LabScene& lab, const RigLayout& from,
 }
 
 namespace {
-/// The staged relayout's hand at `age`: what the jaws hold and the virtual slab pose
-/// their grip point belongs to, and how much of each slab's rod and stand is out around
-/// it.
-void stageHead(RelayoutFrame& f, const Relayout& move, float age) {
-  auto& layout = f.layout;
-  const float metre = kCellsPerMetre * layout.xform.labScale;
-  const auto& plan = layout.robots[0];
+/// What the staged relayout's hand holds at `age`, and where its grip point is and how it is turned.
+struct HeadState {
+  int held{-1};
+  view::Vec3 grip{};
+  std::array<float, 4> quat{0, 0, 0, 1};
+};
+/// The hand at `age`: `poseOf(s)` is slab `s`'s pose then.
+template <class PoseOf>
+HeadState headState(const RigLayout& layout, const Relayout& move, float age, float metre, PoseOf&& poseOf) {
   const auto gripOf = [&](int s, const view::SlabPose& pose) {
     const auto i = static_cast<std::size_t>(s);
     const auto& slab = layout.slabs[i];
@@ -1548,42 +1819,71 @@ void stageHead(RelayoutFrame& f, const Relayout& move, float age) {
   const auto yawOf = [](const std::array<float, 4>& q) {
     return 2 * std::atan2(q[2], q[3]);
   };
-  int held = move.headFrom;
-  view::Vec3 grip;
-  std::array<float, 4> quat = f.poses[static_cast<std::size_t>(held)].quat;
-  grip = gripOf(held, f.poses[static_cast<std::size_t>(held)]);
+  HeadState h;
+  h.held = move.headFrom;
+  {
+    const auto pose = poseOf(h.held);
+    h.quat = pose.quat;
+    h.grip = gripOf(h.held, pose);
+  }
   for (const auto& step : move.steps) {
     if (age < step.start) break;
     if (step.kind == Relayout::Step::Kind::Carry) {
-      held = step.slab;
-      const auto& pose = f.poses[static_cast<std::size_t>(step.slab)];
-      grip = gripOf(step.slab, pose);
-      quat = pose.quat;
+      h.held = step.slab;
+      const auto pose = poseOf(step.slab);
+      h.grip = gripOf(step.slab, pose);
+      h.quat = pose.quat;
       if (age < step.end) break;
       continue;
     }
     // Empty-handed: from where the last slab was set down to the next one's start.
-    held = -1;
-    const auto& a = f.poses[static_cast<std::size_t>(step.origin)];
-    const auto& b = f.poses[static_cast<std::size_t>(step.slab)];
+    h.held = -1;
+    const auto a = poseOf(step.origin);
+    const auto b = poseOf(step.slab);
     const float u = view::relayoutEase((age - step.start) / (step.end - step.start));
     const auto ga = gripOf(step.origin, a), gb = gripOf(step.slab, b);
-    grip = ga + (gb - ga) * u;
+    h.grip = ga + (gb - ga) * u;
     const float ya = yawOf(a.quat);
-    quat = yawQuat(ya +
-                   std::remainder(yawOf(b.quat) - ya, 2 * std::numbers::pi_v<float>) * u);
+    h.quat = yawQuat(ya + std::remainder(yawOf(b.quat) - ya, 2 * std::numbers::pi_v<float>) * u);
     if (age < step.end) break;
-    held = step.slab == move.headTo ? step.slab : -1;
-    grip = gb;
-    quat = b.quat;
+    h.held = step.slab == move.headTo ? step.slab : -1;
+    h.grip = gb;
+    h.quat = b.quat;
   }
-  view::SlabPose pose;
-  pose.quat = quat;
-  pose.centre = grip - rotate(quat, view::gripLocal(view::gripDepth(plan, quat), metre));
-  pose.clamped = false;
-  pose.inBay = false;
-  pose.tracked = true;
-  layout.head = RigLayout::Head{held, pose};
+  return h;
+}
+
+/// The staged relayout's hand at `age`: what the jaws hold and the virtual slab pose
+/// their grip point belongs to, and how much of each slab's rod and stand is out around
+/// it.
+void stageHead(RelayoutFrame& f, const Relayout& move, float age) {
+  auto& layout = f.layout;
+  const float metre = kCellsPerMetre * layout.xform.labScale;
+  const auto& plan = layout.robots[0];
+  const auto poseNow = [&](int s) { return f.poses[static_cast<std::size_t>(s)]; };
+  const auto hand = headState(layout, move, age, metre, poseNow);
+  const auto headPose = [&](const HeadState& state) {
+    view::SlabPose pose;
+    pose.quat = state.quat;
+    pose.centre = state.grip - rotate(state.quat, view::gripLocal(view::gripDepth(plan, state.quat), metre));
+    pose.clamped = false;
+    pose.inBay = false;
+    pose.tracked = true;
+    pose.fixedSide = !move.swing;
+    return pose;
+  };
+  auto pose = headPose(hand);
+  if (move.standMetres >= 0) {
+    // The chassis eases out before the plan starts and back after it ends, with the hand at rest.
+    const auto ease = [](float x) {
+      x = std::clamp(x, 0.0f, 1.0f);
+      return x * x * x * (x * (6 * x - 15) + 10);
+    };
+    const float in = move.pre > 0 ? ease((age + move.pre) / move.pre) : 1.0f;
+    const float out = move.post > 0 ? 1.0f - ease((age - move.planSeconds) / move.post) : 1.0f;
+    pose.standBack = move.standMetres * metre * in * out;
+  }
+  layout.head = RigLayout::Head{hand.held, pose};
   // Rods and posts (M35). A rod is out except around the jaws: it draws in over `kHandSeconds`
   // after the jaws have the slab, and is out again by the moment they let go, so the slab always
   // has a holder. A post is down over the windows `Relayout::posts` planned: it comes down over
@@ -1618,7 +1918,8 @@ RelayoutFrame relayoutFrame(const LabScene& lab, const Relayout& move,
   const bool calm = intensity < .5f;
   // M25.3: nothing moves while the shape unforms; the slabs then move from age 0.
   const float elapsed = std::max(0.0f, sinceStart - move.lead);
-  const float age = elapsed / move.timeScale;
+  // The plan's own age: negative while the chassis eases out before it (M35 round 2).
+  const float age = (elapsed - move.pre * move.timeScale) / move.timeScale;
   const bool holding = !calm && sinceStart < move.lead;
   f.done = calm || elapsed >= move.seconds;
   const float ease = calm ? 1.0f : view::rigEase(age / kLabScaleEaseSeconds);
