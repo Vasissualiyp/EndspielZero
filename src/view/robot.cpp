@@ -110,20 +110,55 @@ struct Track {
     if (p < D(kSlabTravelStart)) return std::atan2(-slideDir.y, -slideDir.x);
     return D(plan.playHeading);
   }
-  [[nodiscard]] double distance(double p) const noexcept {
+  /// What one pass along the track from the dock to `p` gives: the distance rolled (the
+  /// wheels' roll), the ground acceleration now, and the body's lean (M32) - a damped spring
+  /// driven by that acceleration in the body's frame, integrated at a fixed 60 Hz step from
+  /// the roll's start (the last step partial, so the result is continuous in `p`). The
+  /// grid is fixed, not fitted to `p`, so two neighbouring frames share every step but the last.
+  struct Ride {
+    double distance{0};
+    P2 accel{};
+    double pitch{0}, roll{0};
+  };
+  [[nodiscard]] Ride ride(double p) const noexcept {
+    Ride r;
     const double start = D(kRobotRollStart);
-    if (p <= start) return 0;
-    const double hi = std::min(p, D(kSlabLockSeconds));
-    const int n = std::max(16, static_cast<int>(std::ceil((hi - start) / 0.02)));
-    const double h = (hi - start) / n;
-    double sum = 0;
-    P2 prev = at(start);
-    for (int i = 1; i <= n; ++i) {
-      const P2 cur = at(start + h * i);
-      sum += len(cur - prev);
+    if (p <= start) return r;
+    // Nothing moves after the lock; the spring is still within three seconds of it.
+    const double hi = std::min(p, D(kSlabLockSeconds) + 3.0);
+    constexpr double h = 1.0 / 60;
+    const double k = D(kRobotLeanPerAccel) * kPi / 180 / D(plan.metre);  // rad per board unit/s^2
+    const double w = D(kRobotLeanOmega), z = D(kRobotLeanDamping);
+    const double cap = D(kRobotLeanMaxDegrees) * kPi / 180;
+    P2 prev = at(start), vel{}, acc{};
+    double pitchV = 0, rollV = 0;
+    for (double t = start; t < hi;) {
+      const double dt = std::min(h, hi - t);
+      t += dt;
+      const P2 cur = at(t);
+      r.distance += len(cur - prev);
+      const P2 v = (cur - prev) * (1 / dt);
+      acc = (v - vel) * (1 / dt);
+      vel = v;
       prev = cur;
+      // Inertia: the body tilts against the acceleration - forward acceleration lifts the
+      // nose (pitch < 0), acceleration to the left drops the right side (roll < 0).
+      const P2 f = dirOf(heading(t)), l{-f.y, f.x};
+      const double pitchIn = -k * (acc.x * f.x + acc.y * f.y);
+      const double rollIn = -k * (acc.x * l.x + acc.y * l.y);
+      pitchV += (w * w * (pitchIn - r.pitch) - 2 * z * w * pitchV) * dt;
+      r.pitch += pitchV * dt;
+      rollV += (w * w * (rollIn - r.roll) - 2 * z * w * rollV) * dt;
+      r.roll += rollV * dt;
     }
-    return sum;
+    r.accel = acc;
+    // A calm pose is pinned at the lock, so the spring's last swing must be over by then:
+    // the lean fades out over the lock's last 0.3 s (the chassis stopped 0.3 s before it)
+    // and a stow, which plays the path backwards, fades it in from level.
+    const double settle = 1 - sm((p - (D(kSlabLockSeconds) - 0.3)) / 0.3);
+    r.pitch = std::clamp(r.pitch * settle, -cap, cap);
+    r.roll = std::clamp(r.roll * settle, -cap, cap);
+    return r;
   }
 };
 }  // namespace
@@ -413,7 +448,11 @@ RobotPose robotPose(const RobotPlan& plan, const SlabPose& slab) noexcept {
     const P2 c = tr.at(p);
     r.chassis = {F(c.x), F(c.y), plan.floorZ};
     r.heading = F(tr.heading(p));
-    r.wheelRoll = F(tr.distance(p) / wheel);
+    const auto ride = tr.ride(p);
+    r.wheelRoll = F(ride.distance / wheel);
+    r.leanPitch = F(ride.pitch);
+    r.leanRoll = F(ride.roll);
+    r.accel = {F(ride.accel.x), F(ride.accel.y), 0};
     constexpr double d = 0.02;
     const double ds = len(tr.at(p + d) - tr.at(p - d));
     if (ds > 1e-7) {
@@ -460,7 +499,40 @@ RobotPose robotPose(const RobotPlan& plan, const SlabPose& slab) noexcept {
   // The grip point sits above the wrist, in the tool's own frame; once the arm has the slab
   // it *is* the slab's grip point.
   r.grip = r.wristAt - qrot(r.tool, wristLocal(m));
+  // M32: the sensor head on the shoulder block looks where the hand is going. Asleep, at its
+  // own folded hand; in the approach it is on the slab's handle within `kRobotLookLead`
+  // seconds, ahead of the hand (anticipation); from then on it watches the grip.
+  const Vec3 armOut{r.hinge.y, -r.hinge.x, 0};
+  r.headAt = r.shoulderAt - armOut * (kRobotHeadBack * m) + Vec3{0, 0, kRobotHeadUp * m};
+  const double lead =
+      track ? 1.0 : sm((p - D(kRobotUnfoldStart)) / D(kRobotLookLead));
+  const Vec3 toolOffset = qrot(r.tool, wristLocal(m));
+  // Once the hand has arrived (`w` 1) the head is on the hand itself, so the two agree exactly.
+  const Vec3 watched = (w >= 1.0 ? r.wristAt : wristHold) - toolOffset;
+  const auto gazeTo = [&](const Vec3& at) {
+    const Vec3 d = at - r.headAt;
+    return length(d) > 1e-6f ? normalize(d) : Vec3{std::cos(r.heading), std::sin(r.heading), 0};
+  };
+  // The turn is eased in angle, not in the point looked at: the folded hand is a hand's
+  // breadth from the head, where a point moving off would swing the gaze in a snap.
+  const Vec3 asleep = gazeTo(dockWrist - toolOffset), awake = gazeTo(watched);
+  // A normalised blend of the two gazes, lifted a little through the middle so that two
+  // opposite gazes turn through up instead of through a zero (continuous in everything).
+  const float s = F(lead);
+  const Vec3 blend = asleep * (1 - s) + awake * s + Vec3{0, 0, .15f * 4 * s * (1 - s)};
+  r.look = length(blend) > 1e-5f ? normalize(blend) : awake;
+  // The pads press the handle home once the jaws have closed on it.
+  r.squeeze = track ? 1.0f : F(sm((p - D(kRobotJawCloseEnd)) / D(kRobotSqueezeSeconds)));
   return r;
+}
+
+RobotIdle robotIdle(float seconds) noexcept {
+  RobotIdle i;
+  const double t = D(seconds), tau = 2 * kPi;
+  i.pulse = F(0.5 + 0.5 * std::sin(tau * t / (D(kRobotIdlePeriod) / 3)));
+  i.scanYaw = F(0.05 * std::sin(tau * t / D(kRobotIdlePeriod)));
+  i.scanPitch = F(0.03 * std::sin(tau * t / (D(kRobotIdlePeriod) / 2) + 0.7));
+  return i;
 }
 
 }  // namespace cb::view

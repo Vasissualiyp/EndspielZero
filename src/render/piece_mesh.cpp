@@ -1347,14 +1347,20 @@ void buildLab(MeshLibrary& m, LabShape shape, std::int32_t base) {
     for (std::size_t j = 1; j + 1 < ids.size(); ++j)
       pushTri(m, ids[0], ids[j], ids[j + 1]);
   };
-  if (shape == LabShape::Cylinder) {
+  constexpr float kTau = 2 * std::numbers::pi_v<float>;
+  if (shape == LabShape::Cylinder || shape == LabShape::Taper) {
+    // A cylinder, or (M32) a frustum: the top radius is `kLabTaperTop` and the side normal
+    // leans by the slope. Both are closed by two fan caps on the same rim positions.
+    const float rTop = shape == LabShape::Taper ? kLabTaperTop : .5f;
+    const float slope = .5f - rTop;  // over a height of 1
+    const float nl = 1 / std::hypot(1.0f, slope);
     const auto start =
         static_cast<std::uint32_t>(m.vertices.size()) - static_cast<std::uint32_t>(base);
     for (int i = 0; i <= 32; ++i) {
-      const float a = 2 * std::numbers::pi_v<float> * static_cast<float>(i) / 32;
+      const float a = kTau * static_cast<float>(i) / 32;
       const float x = std::cos(a), y = std::sin(a);
-      (void)vertex({.5f * x, .5f * y, -.5f}, {x, y, 0});
-      (void)vertex({.5f * x, .5f * y, .5f}, {x, y, 0});
+      (void)vertex({.5f * x, .5f * y, -.5f}, {x * nl, y * nl, slope * nl});
+      (void)vertex({rTop * x, rTop * y, .5f}, {x * nl, y * nl, slope * nl});
     }
     for (std::uint32_t i = 0; i < 32; ++i) {
       const auto a = start + 2 * i;
@@ -1363,11 +1369,12 @@ void buildLab(MeshLibrary& m, LabShape shape, std::int32_t base) {
     }
     for (float z : {-.5f, .5f}) {
       const float nz = z * 2;
+      const float r = z > 0 ? rTop : .5f;
       const auto centre = vertex({0, 0, z}, {0, 0, nz});
       const auto rim = centre + 1;
       for (int i = 0; i <= 32; ++i) {
-        const float a = 2 * std::numbers::pi_v<float> * static_cast<float>(i) / 32;
-        (void)vertex({.5f * std::cos(a), .5f * std::sin(a), z}, {0, 0, nz});
+        const float a = kTau * static_cast<float>(i) / 32;
+        (void)vertex({r * std::cos(a), r * std::sin(a), z}, {0, 0, nz});
       }
       for (std::uint32_t i = 0; i < 32; ++i)
         if (z > 0)
@@ -1375,6 +1382,65 @@ void buildLab(MeshLibrary& m, LabShape shape, std::int32_t base) {
         else
           pushTri(m, centre, rim + i + 1, rim + i);
     }
+    return;
+  }
+  if (shape == LabShape::Sphere) {
+    // M32: a UV sphere of radius 0.5, 20 around and 10 rings from pole to pole. The poles are
+    // single vertices with triangle fans (no collapsed ring, so no zero-area triangles) and
+    // the rings between are quads; the seam column is duplicated for a clean wrap.
+    constexpr int kAround = 20, kRings = 10;
+    const auto polar = [&](int j, int i) {
+      const float phi = std::numbers::pi_v<float> * static_cast<float>(j) / kRings;
+      const float a = kTau * static_cast<float>(i) / kAround;
+      const V n{std::sin(phi) * std::cos(a), std::sin(phi) * std::sin(a), std::cos(phi)};
+      return vertex({.5f * n[0], .5f * n[1], .5f * n[2]}, n);
+    };
+    const auto north = vertex({0, 0, .5f}, {0, 0, 1});
+    const auto south = vertex({0, 0, -.5f}, {0, 0, -1});
+    // Rings 1 .. kRings-1, each kAround + 1 vertices.
+    const auto ring0 = polar(1, 0);
+    for (int i = 1; i <= kAround; ++i) (void)polar(1, i);
+    for (int j = 2; j < kRings; ++j)
+      for (int i = 0; i <= kAround; ++i) (void)polar(j, i);
+    const auto at = [&](int j, int i) {
+      return ring0 + static_cast<std::uint32_t>((j - 1) * (kAround + 1) + i);
+    };
+    for (int i = 0; i < kAround; ++i) {
+      pushTri(m, north, at(1, i), at(1, i + 1));
+      pushTri(m, south, at(kRings - 1, i + 1), at(kRings - 1, i));
+    }
+    for (int j = 1; j + 1 < kRings; ++j)
+      for (int i = 0; i < kAround; ++i) {
+        pushTri(m, at(j, i), at(j + 1, i), at(j, i + 1));
+        pushTri(m, at(j, i + 1), at(j + 1, i), at(j + 1, i + 1));
+      }
+    return;
+  }
+  if (shape == LabShape::Torus) {
+    // M32: a torus in the XY plane, 20 round the ring and 12 round the tube: outer radius
+    // 0.5, tube radius kLabTorusTube. All quads, both seams duplicated, closed.
+    constexpr int kAround = 20, kTube = 12;
+    const float major = .5f - kLabTorusTube, minor = kLabTorusTube;
+    const auto start =
+        static_cast<std::uint32_t>(m.vertices.size()) - static_cast<std::uint32_t>(base);
+    for (int i = 0; i <= kAround; ++i) {
+      const float a = kTau * static_cast<float>(i) / kAround;
+      const float ca = std::cos(a), sa = std::sin(a);
+      for (int j = 0; j <= kTube; ++j) {
+        const float b = kTau * static_cast<float>(j) / kTube;
+        const float cb = std::cos(b), sb = std::sin(b);
+        const V n{ca * cb, sa * cb, sb};
+        (void)vertex({ca * (major + minor * cb), sa * (major + minor * cb), minor * sb}, n);
+      }
+    }
+    const auto at = [&](int i, int j) {
+      return start + static_cast<std::uint32_t>(i * (kTube + 1) + j);
+    };
+    for (int i = 0; i < kAround; ++i)
+      for (int j = 0; j < kTube; ++j) {
+        pushTri(m, at(i, j), at(i + 1, j), at(i, j + 1));
+        pushTri(m, at(i, j + 1), at(i + 1, j), at(i + 1, j + 1));
+      }
     return;
   }
   const float inner = shape == LabShape::Bevel ? .46f : .5f;

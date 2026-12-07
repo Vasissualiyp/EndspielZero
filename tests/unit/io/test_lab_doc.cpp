@@ -58,7 +58,7 @@ TEST_CASE("lab document preserves authored transforms materials and linear colou
 TEST_CASE("lab document diagnoses authoring errors", "[unit][io][lab]") {
   for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
            {"version = 1", "version = 2"},
-           {"mesh = \"box\"", "mesh = \"sphere\""},
+           {"mesh = \"box\"", "mesh = \"blob\""},  // M32 made "sphere" a real shape
            {"mesh = \"box\"", "mesh = \"file:missing.obj\""},
            {"size = [1, 1, 1]", "size = [1, 0, 1]"},
            {"pos = [1, 2, 3]", "colour = [1, 2, 3]"},
@@ -88,6 +88,72 @@ TEST_CASE("lab document diagnoses authoring errors", "[unit][io][lab]") {
   auto fallback = io::parseLabDoc(text, "lab.toml");
   REQUIRE(fallback.has_value());
   CHECK(fallback->parts[0].mesh == io::LabMesh::Box);
+}
+TEST_CASE("M32: the kit's round shapes - sphere, taper and torus - parse, and are fallbacks too",
+          "[unit][io][lab][robot][m32]") {
+  for (const auto& [name, mesh] : std::vector<std::pair<std::string, io::LabMesh>>{
+           {"sphere", io::LabMesh::Sphere}, {"taper", io::LabMesh::Taper}, {"torus", io::LabMesh::Torus}}) {
+    auto text = minimal;
+    text.replace(text.find("mesh = \"box\""), 12, "mesh = \"" + name + "\"");
+    CAPTURE(name);
+    const auto d = io::parseLabDoc(text, "round.toml");
+    REQUIRE(d.has_value());
+    CHECK(d->parts[0].mesh == mesh);
+    auto fb = minimal;
+    fb.replace(fb.find("mesh = \"box\""), 12, "mesh = \"file:missing.obj\"\nfallback = \"" + name + "\"");
+    const auto f = io::parseLabDoc(fb, "round.toml");
+    REQUIRE(f.has_value());
+    CHECK(f->parts[0].mesh == mesh);
+  }
+  // The slab stays the batch after the kit's shapes (lab_scene indexes batches by the enum).
+  CHECK(static_cast<int>(io::LabMesh::Slab) == static_cast<int>(io::LabMesh::Torus) + 1);
+}
+TEST_CASE("M32: the shipped lab holds the finer robot's templates", "[unit][io][lab][robot][m32]") {
+  const auto d = io::loadLabDoc(std::filesystem::path(CB_SOURCE_DIR) / "assets/lab/lab.toml");
+  REQUIRE(d);
+  const auto part = [&](std::string_view name) -> const io::LabPart& {
+    const auto it = std::find_if(d->parts.begin(), d->parts.end(),
+                                 [&](const io::LabPart& p) { return p.name == name; });
+    REQUIRE(it != d->parts.end());
+    return *it;
+  };
+  // Round where a machine is round: fillet balls and the wrist ball, a tapered upper arm and
+  // pedestal, round-shouldered tyres; every one a template the robot's drawing copies.
+  CHECK(part("rig.robot.ball").mesh == io::LabMesh::Sphere);
+  CHECK(part("rig.robot.arm").mesh == io::LabMesh::Taper);
+  CHECK(part("rig.robot.pedestal").mesh == io::LabMesh::Taper);
+  CHECK(part("rig.robot.tyre.ring").mesh == io::LabMesh::Torus);
+  CHECK(part("rig.robot.ring").mesh == io::LabMesh::Torus);
+  CHECK(part("rig.robot.cap").mesh == io::LabMesh::Sphere);
+  CHECK(part("rig.robot.knot").mesh == io::LabMesh::Cylinder);  // a hose ferrule
+  // The rest of the finer model: a bumper skirt, panel seams and fenders on the chassis, a
+  // bolt heads at each wheel, actuator housings and caps at the joints, hoses
+  // along the arm, a sensor head with a lens and an eye, fingers with rubber pads and a lamp
+  // on the gripper. Rubber and hoses are matte, housings and fingers metal, lamps glow.
+  for (const auto* name : {"rig.robot.skirt", "rig.robot.bumper", "rig.robot.seam", "rig.robot.fender",
+                           "rig.robot.bolt", "rig.robot.motor", "rig.robot.joint.cap",
+                           "rig.robot.cable", "rig.robot.head", "rig.robot.lens", "rig.robot.eye",
+                           "rig.robot.finger", "rig.robot.pad", "rig.robot.lamp", "rig.robot.lamp.held",
+                           "rig.robot.flange"}) {
+    CAPTURE(name);
+    const auto& p = part(name);
+    CHECK(p.group == "template");
+    CHECK(p.mesh != io::LabMesh::Box);
+  }
+  for (const auto* name : {"rig.robot.skirt", "rig.robot.pad", "rig.robot.cable", "rig.robot.tyre.ring"})
+    CHECK(part(name).material == io::LabMaterial::Matte);
+  for (const auto* name : {"rig.robot.motor", "rig.robot.finger", "rig.robot.fender", "rig.robot.ball"})
+    CHECK(part(name).material == io::LabMaterial::Metal);
+  for (const auto* name : {"rig.robot.eye", "rig.robot.lamp", "rig.robot.lamp.held"})
+    CHECK(part(name).material == io::LabMaterial::Glow);
+  // The lamp's two states are two colours, and the eye is the strip's working colour.
+  CHECK(part("rig.robot.lamp").color.array() != part("rig.robot.lamp.held").color.array());
+  CHECK(part("rig.robot.eye").color.array() == part("rig.robot.led").color.array());
+  // The footprint and the pad did not move: the chassis template and the dock are as M26.8 left them.
+  CHECK(part("rig.robot.chassis").size[0] == Catch::Approx(.60f));
+  CHECK(part("rig.robot.chassis").size[1] == Catch::Approx(.34f));
+  CHECK(part("dock.pad").pos[0] == Catch::Approx(2.06f));
+  CHECK(part("dock.pad").pos[1] == Catch::Approx(1.1f));
 }
 TEST_CASE("lab colours use the theme's hex convention", "[unit][io][lab]") {
   for (const auto hex : {"#808080", "#FF0000"}) {

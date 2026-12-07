@@ -1923,4 +1923,159 @@ TEST_CASE("M35: the robot's arm and chassis clear every slab and post, at every 
   CHECK(sweep.chassisToSlab >= .02f);
   CHECK(sweep.overChassis > 0);  // the check really ran: a slab was over the chassis
 }
+
+// M32: the robot arm polished - natural motion (no jerk spikes, a sprung body) and a finer
+// model (many more pieces, every one in every frame, drawn on the same footprint).
+TEST_CASE("M32: no jerk spikes: the chassis' and the grip's jerk at 60 Hz stay under the recorded bound",
+          "[render][rig][robot][m32]") {
+  const auto lab = shippedLab();
+  // Recorded on the shipped layouts (lab metres, 60 Hz third differences) and pinned with a
+  // margin: the chassis' peak was 9.9 m/s^3 (torus3d's deploy), the loaded grip's 30.6
+  // (the slab's own path, M25.3b, at its tilt).
+  constexpr float kChassisJerk = 15.0f, kGripJerk = 40.0f;
+  float worstChassis = 0, worstGrip = 0, worstTurn = 0, worstLean = 0;
+  std::string at;
+  for (const auto& [name, shape] : physicalCases(lab)) {
+    CAPTURE(name, shape);
+    const auto layout = rigLayout(lab, rigView(name, shape));
+    REQUIRE(layout);
+    const float metre = kCellsPerMetre * layout->xform.labScale;
+    for (const auto phase : {RigPhase::Deploy, RigPhase::Stow}) {
+      std::array<view::Vec3, 4> c{}, g{};
+      int have = 0;
+      view::Vec3 lastLook{};
+      float lastPitch = 0, lastRoll = 0;
+      for (int i = 0; i <= static_cast<int>((endOf(*layout, phase) + .5f) * 60); ++i) {
+        const auto f = frameAt(*layout, phase, static_cast<float>(i) / 60);
+        std::rotate(c.begin(), c.begin() + 1, c.end());
+        std::rotate(g.begin(), g.begin() + 1, g.end());
+        c[3] = f.robots[0].chassis * (1 / metre);
+        g[3] = f.robots[0].grip * (1 / metre);
+        // The head's turn and the body's lean are continuous too: under 6 and 0.25 degrees a frame.
+        if (have > 0) {
+          worstTurn = std::max(worstTurn, std::acos(std::clamp(view::dot(f.robots[0].look, lastLook), -1.0f, 1.0f)));
+          worstLean = std::max({worstLean, std::abs(f.robots[0].leanPitch - lastPitch),
+                                std::abs(f.robots[0].leanRoll - lastRoll)});
+        }
+        lastLook = f.robots[0].look;
+        lastPitch = f.robots[0].leanPitch;
+        lastRoll = f.robots[0].leanRoll;
+        if (++have < 4) continue;
+        const auto jerk = [](const std::array<view::Vec3, 4>& x) {
+          // Third difference / dt^3 at 60 Hz.
+          return view::length(x[3] - x[2] * 3 + x[1] * 3 - x[0]) * (60.0f * 60 * 60);
+        };
+        const float jc = jerk(c);
+        if (jc > worstChassis) {
+          worstChassis = jc;
+          at = name + (phase == RigPhase::Deploy ? " deploy " : " stow ") + std::to_string(i);
+        }
+        const bool loaded = f.poses[primarySlab(*layout, 0)].pathTime >= view::kRobotJawCloseStart;
+        if (loaded) worstGrip = std::max(worstGrip, jerk(g));
+      }
+    }
+  }
+  std::printf("M32 jerk: chassis %.2f m/s^3 (%s), loaded grip %.2f m/s^3; head turn %.2f deg/frame, lean step %.3f deg/frame\n",
+              static_cast<double>(worstChassis), at.c_str(), static_cast<double>(worstGrip),
+              static_cast<double>(worstTurn) * 180 / 3.14159265, static_cast<double>(worstLean) * 180 / 3.14159265);
+  CAPTURE(at);
+  CHECK(worstChassis <= kChassisJerk);
+  CHECK(worstGrip <= kGripJerk);
+  CHECK(worstTurn * 180 / 3.14159265f <= 6.0f);
+  CHECK(worstLean * 180 / 3.14159265f <= 0.25f);
+}
+
+TEST_CASE("M32: the lean is the body's alone: the wheels stay on the floor and the shoulder stays put",
+          "[render][rig][robot][m32]") {
+  const auto lab = shippedLab();
+  using K = RigPiece::Kind;
+  const auto layout = rigLayout(lab, rigView("standard", false));
+  REQUIRE(layout);
+  const float metre = kCellsPerMetre * layout->xform.labScale;
+  float leaned = 0;
+  for (int i = 0; i <= static_cast<int>(layout->lastLock * 30); ++i) {
+    const auto poses = rigPoses(*layout, RigPhase::Deploy, static_cast<float>(i) / 30, 1);
+    const auto robot = rigRobots(*layout, poses)[0];
+    leaned = std::max(leaned, std::abs(robot.leanPitch));
+    // The shoulder is where the chassis and heading put it, lean or no lean: the arm's
+    // kinematics never see the suspension.
+    const auto sh = view::shoulderPoint(robot.chassis, robot.heading, metre);
+    CHECK(view::length(sh - robot.shoulderAt) <= 1e-4f * metre);
+    InstanceSet set;
+    const auto pieces = appendRig(set, lab, *layout, poses);
+    // Every wheel stays on the floor: the tyre, its ring and its hub are boxes centred on the
+    // axle (a spun box's corners swing, its centre does not), so at least those twelve
+    // pieces have their centre one wheel radius up, and no wheel piece is lower than the
+    // bolts' orbit allows.
+    const float axle = layout->floorZ + view::kRobotWheelRadius * metre;
+    int onAxle = 0, wheels = 0;
+    float lowest = 1e9f;
+    for (const auto& p : pieces)
+      if (p.kind == K::Wheel && p.group == 0) {
+        const float centre = (p.bounds.minZ + p.bounds.maxZ) * .5f;
+        if (std::abs(centre - axle) <= .002f * metre) ++onAxle;
+        lowest = std::min(lowest, centre);
+        ++wheels;
+      }
+    CAPTURE(i);
+    CHECK(wheels >= 32);
+    CHECK(onAxle >= 12);
+    // (the sidewall marker orbits at 0.8 of the radius)
+    CHECK(lowest >= layout->floorZ + .15f * view::kRobotWheelRadius * metre);
+  }
+  CHECK(leaned > 0.004f);  // the body really leaned somewhere on the way
+}
+
+TEST_CASE("M32: the finer machine has many more pieces, every one in every frame, and idles in place",
+          "[render][rig][robot][m32]") {
+  const auto lab = shippedLab();
+  using K = RigPiece::Kind;
+  const auto machine = [](K k) {
+    return k == K::Chassis || k == K::Wheel || k == K::Turret || k == K::Link || k == K::Joint ||
+           k == K::Gripper;
+  };
+  InstanceSet menu;
+  const auto docked = appendDockedRobot(menu, lab);
+  const auto count = [&](const std::vector<RigPiece>& v, K k) {
+    return std::count_if(v.begin(), v.end(), [&](const RigPiece& p) { return p.kind == k; });
+  };
+  const auto total = std::count_if(docked.begin(), docked.end(), [&](const RigPiece& p) { return machine(p.kind); });
+  CHECK(total >= 90);
+  CHECK(count(docked, K::Wheel) >= 32);    // tyre ring, hub, cap, mark, fork and four bolts, four times
+  CHECK(count(docked, K::Chassis) >= 8);   // body, shadow, skirt, bumpers, seams, fenders
+  CHECK(count(docked, K::Link) >= 16);     // two links, sleeves, and the hoses' segments and ferrules
+  CHECK(count(docked, K::Joint) >= 8);     // two housings with a cap and a motor can each, the wrist ball and its trunnion
+  CHECK(count(docked, K::Gripper) >= 10);  // flange, post, palm, fingers, pads, plates, posts, lamp
+  // The same footprint: the body and the wheels stand inside the dock pad in plan, as M26.8's did.
+  const auto pad = lab.partBounds("dock.pad");
+  for (const auto& p : docked) {
+    if (p.kind != K::Chassis && p.kind != K::Wheel) continue;
+    CAPTURE(static_cast<int>(p.kind));
+    CHECK(p.bounds.minX >= pad.minX - .01f * kCellsPerMetre);
+    CHECK(p.bounds.maxX <= pad.maxX + .01f * kCellsPerMetre);
+    CHECK(p.bounds.minY >= pad.minY - .01f * kCellsPerMetre);
+    CHECK(p.bounds.maxY <= pad.maxY + .01f * kCellsPerMetre);
+  }
+  // Idle motion moves only the head: at a later second the same pieces are drawn, every
+  // chassis, wheel, link, joint and gripper piece where it was, and the turret's pieces within
+  // a centimetre (the sensor head's scan).
+  InstanceSet later;
+  const auto idle = appendDockedRobot(later, lab, nullptr, 3.7f);
+  REQUIRE(idle.size() == docked.size());
+  int moved = 0;
+  for (std::size_t i = 0; i < idle.size(); ++i) {
+    const auto& a = docked[i].bounds;
+    const auto& b = idle[i].bounds;
+    const float d = std::max({std::abs(a.minX - b.minX), std::abs(a.maxX - b.maxX), std::abs(a.minY - b.minY),
+                              std::abs(a.maxY - b.maxY), std::abs(a.minZ - b.minZ), std::abs(a.maxZ - b.maxZ)});
+    CHECK(idle[i].kind == docked[i].kind);
+    if (idle[i].kind == K::Turret) {
+      CHECK(d <= .01f * kCellsPerMetre);
+      if (d > 1e-4f) ++moved;
+    } else if (machine(idle[i].kind)) {
+      CHECK(d <= 1e-4f);
+    }
+  }
+  CHECK(moved > 0);  // the servo twitch is there
+}
 #endif

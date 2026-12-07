@@ -82,6 +82,9 @@ struct Reader {
     if (s == "box") return LabMesh::Box;
     if (s == "bevel") return LabMesh::Bevel;
     if (s == "cylinder") return LabMesh::Cylinder;
+    if (s == "sphere") return LabMesh::Sphere;
+    if (s == "taper") return LabMesh::Taper;
+    if (s == "torus") return LabMesh::Torus;
     if (!fallback && s == "slab") return LabMesh::Slab;
     if (!fallback && s.starts_with("file:") && s.size() > 5) return LabMesh::File;
     bad(n, "unknown mesh '" + s + "'");

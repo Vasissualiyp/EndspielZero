@@ -231,8 +231,13 @@ struct CustomBody {
 };
 
 /// Unit lab meshes: centred boxes span +/-0.5; the Z-up cylinder has radius 0.5,
-/// height 1.
-enum class LabShape : std::uint8_t { Box, Bevel, Cylinder, Count };
+/// height 1. M32 adds the round shapes a finer machine wants: a sphere of radius 0.5, a
+/// Z-up taper (a frustum: radius 0.5 at z = -0.5, `kLabTaperTop` at z = +0.5) and a torus in
+/// the XY plane (outer radius 0.5, tube radius `kLabTorusTube`). All are closed solids.
+/// The order is `io::LabMesh`'s: the slab batch follows `Count`.
+enum class LabShape : std::uint8_t { Box, Bevel, Cylinder, Sphere, Taper, Torus, Count };
+inline constexpr float kLabTaperTop = 0.36f;
+inline constexpr float kLabTorusTube = 0.2f;
 
 struct MeshLibrary {
   std::vector<MeshVertex> vertices;

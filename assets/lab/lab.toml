@@ -629,9 +629,11 @@ material = "metal"
 color = "#3A3F47"
 group = "template"
 
+# M32: the pedestal tapers from the turntable up to the shoulder block (a frustum template:
+# radius 0.5 at its foot, 0.36 at its top).
 [[part]]
 name = "rig.robot.pedestal"
-mesh = "cylinder"
+mesh = "taper"
 pos = [0, 0.6, 0.3]
 size = [0.11, 0.11, 0.2]
 material = "metal"
@@ -735,6 +737,211 @@ pos = [0, 0.6, 0.4]
 size = [0.1, 0.1, 0.1]
 material = "glow"
 color = "#FF9F43"
+group = "template"
+
+# M32: the finer robot. More templates, every one copied by render::appendRobot and sized
+# there (the sizes here are the reference the copy's metres divide): the chassis gets a
+# rubber bumper skirt, end bumpers, panel seams and fenders; each wheel a round-shouldered
+# tyre ring, a domed hub cap, bolt heads; the turret a bearing ring and
+# a sensor head with a lens and an eye; the arm a tapered upper link, fillet balls, actuator
+# housings with caps and two hose runs; the gripper a flange, fingers with rubber pads and a
+# state lamp (white open, green once the pads press the handle).
+[[part]]
+name = "rig.robot.skirt"
+mesh = "bevel"
+pos = [0, 0.6, 0.07]
+size = [0.64, 0.38, 0.04]
+material = "matte"
+color = "#1F2328"
+group = "template"
+
+[[part]]
+name = "rig.robot.bumper"
+mesh = "bevel"
+pos = [0, 0.6, 0.1]
+size = [0.03, 0.30, 0.05]
+material = "matte"
+color = "#2A2F36"
+group = "template"
+
+[[part]]
+name = "rig.robot.seam"
+mesh = "bevel"
+pos = [0, 0.6, 0.17]
+size = [0.30, 0.004, 0.003]
+material = "matte"
+color = "#30363E"
+group = "template"
+
+[[part]]
+name = "rig.robot.fender"
+mesh = "bevel"
+pos = [0, 0.6, 0.15]
+size = [0.16, 0.06, 0.012]
+material = "metal"
+color = "#4A5059"
+group = "template"
+
+[[part]]
+name = "rig.robot.tyre.ring"
+mesh = "torus"
+pos = [0, 0.6, 0.065]
+size = [0.13, 0.13, 0.05]
+material = "matte"
+color = "#202327"
+group = "template"
+
+[[part]]
+name = "rig.robot.cap"
+mesh = "sphere"
+pos = [0, 0.6, 0.065]
+size = [0.05, 0.05, 0.02]
+material = "metal"
+color = "#C9CFD8"
+group = "template"
+
+[[part]]
+name = "rig.robot.bolt"
+mesh = "bevel"
+pos = [0, 0.6, 0.065]
+size = [0.01, 0.01, 0.006]
+material = "metal"
+color = "#9AA2AD"
+group = "template"
+
+[[part]]
+name = "rig.robot.ring"
+mesh = "torus"
+pos = [0, 0.6, 0.2]
+size = [0.28, 0.28, 0.03]
+material = "metal"
+color = "#2F353D"
+group = "template"
+
+[[part]]
+name = "rig.robot.head"
+mesh = "bevel"
+pos = [0, 0.6, 0.55]
+size = [0.07, 0.06, 0.05]
+material = "metal"
+color = "#4A5059"
+group = "template"
+
+[[part]]
+name = "rig.robot.lens"
+mesh = "cylinder"
+pos = [0, 0.6, 0.55]
+size = [0.03, 0.03, 0.01]
+material = "matte"
+color = "#0B0D10"
+group = "template"
+
+[[part]]
+name = "rig.robot.eye"
+mesh = "cylinder"
+pos = [0, 0.6, 0.55]
+size = [0.016, 0.016, 0.004]
+material = "glow"
+color = "#6FE3FF"
+group = "template"
+
+[[part]]
+name = "rig.robot.arm"
+mesh = "taper"
+pos = [0, 0.6, 0.4]
+size = [0.075, 0.075, 0.5]
+material = "metal"
+color = "#B9C0CA"
+group = "template"
+
+[[part]]
+name = "rig.robot.ball"
+mesh = "sphere"
+pos = [0, 0.6, 0.4]
+size = [0.08, 0.08, 0.08]
+material = "metal"
+color = "#AEB5C0"
+group = "template"
+
+[[part]]
+name = "rig.robot.motor"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.08, 0.08, 0.06]
+material = "metal"
+color = "#3A3F47"
+group = "template"
+
+[[part]]
+name = "rig.robot.joint.cap"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.07, 0.07, 0.01]
+material = "metal"
+color = "#2F353D"
+group = "template"
+
+[[part]]
+name = "rig.robot.cable"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.016, 0.016, 0.1]
+material = "matte"
+color = "#15171B"
+group = "template"
+
+[[part]]
+name = "rig.robot.knot"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.016, 0.016, 0.016]
+material = "matte"
+color = "#15171B"
+group = "template"
+
+[[part]]
+name = "rig.robot.flange"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.07, 0.07, 0.012]
+material = "metal"
+color = "#4A5059"
+group = "template"
+
+[[part]]
+name = "rig.robot.finger"
+mesh = "bevel"
+pos = [0, 0.6, 0.4]
+size = [0.03, 0.012, 0.06]
+material = "metal"
+color = "#4A5059"
+group = "template"
+
+[[part]]
+name = "rig.robot.pad"
+mesh = "bevel"
+pos = [0, 0.6, 0.4]
+size = [0.07, 0.005, 0.045]
+material = "matte"
+color = "#202327"
+group = "template"
+
+[[part]]
+name = "rig.robot.lamp"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.02, 0.02, 0.004]
+material = "glow"
+color = "#DDE6EE"
+group = "template"
+
+[[part]]
+name = "rig.robot.lamp.held"
+mesh = "cylinder"
+pos = [0, 0.6, 0.4]
+size = [0.02, 0.02, 0.004]
+material = "glow"
+color = "#5CF08A"
 group = "template"
 
 [[part]]

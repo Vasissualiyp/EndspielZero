@@ -3,6 +3,8 @@
 // robot's timeline as a function of the slab's path time.
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -184,6 +186,204 @@ TEST_CASE("M35 round 2: a tracked chassis can keep to its side of a turned slab 
   const auto high = robotPose(plan, slab);
   CHECK(high.reachable);
   CHECK(high.chassis.y - high.wristAt.y < (kRobotStandoff + 0.6f) * m);
+}
+
+// M32: natural motion. The pose keeps its old fields; these are the new ones - the body's lean,
+// the sensor head's look, the grip's squeeze and the idle motion - and the easing of the old.
+namespace {
+constexpr float kFrame = 1.0f / 60;
+RobotPose poseAt(const RobotPlan& plan, const SlabPathSpec& p, float t) {
+  return robotPose(plan, slabDeploy(p, t, 1));
+}
+float degrees(float r) { return r * 180 / std::numbers::pi_v<float>; }
+}  // namespace
+
+TEST_CASE("M32: every joint and the chassis ease in and out: nothing starts or stops with a step",
+          "[unit][view][robot][m32]") {
+  const auto p = path();
+  const float m = 20;
+  const auto plan = planRobot(p, {38.f, 22.f, p.floorZ}, std::numbers::pi_v<float>, 4.4f, 9.f, m);
+  const auto speeds = [&](float t) {
+    const auto a = poseAt(plan, p, t), b = poseAt(plan, p, t + kFrame);
+    return std::array<float, 5>{std::abs(b.turret - a.turret) / kFrame, std::abs(b.shoulder - a.shoulder) / kFrame,
+                                std::abs(b.elbow - a.elbow) / kFrame,
+                                std::hypot(b.chassis.x - a.chassis.x, b.chassis.y - a.chassis.y) / m / kFrame,
+                                std::abs(b.jaw - a.jaw) / m / kFrame};
+  };
+  // The first frame of the unfold and the roll: joints under 0.01 rad/s, the chassis under 2 mm/s.
+  for (const float t : {kRobotUnfoldStart, kRobotRollStart}) {
+    const auto s = speeds(t);
+    CAPTURE(t, s[0], s[1], s[2], s[3]);
+    CHECK(s[0] <= .01f);
+    CHECK(s[1] <= .01f);
+    CHECK(s[2] <= .01f);
+    CHECK(s[3] <= .002f);
+  }
+  // The last frame of the unfold and of the roll likewise: the arrival is an ease, not a stop.
+  {
+    const auto s = speeds(kRobotUnfoldEnd - kFrame);
+    CAPTURE(s[0], s[1], s[2]);
+    CHECK(s[0] <= .01f);
+    CHECK(s[1] <= .01f);
+    CHECK(s[2] <= .01f);
+    const auto r = speeds(kRobotRollEnd - kFrame);
+    CHECK(r[3] <= .002f);
+  }
+  // The jaws: closing starts and ends gently (under 3 mm/s in the first and last frame, a
+  // thirtieth of the mean closing speed).
+  CHECK(speeds(kRobotJawCloseStart)[4] <= .003f);
+  CHECK(speeds(kRobotJawCloseEnd - kFrame)[4] <= .003f);
+  // And the three joints finish together: all three are at their final angle at the unfold's end.
+  const auto end = poseAt(plan, p, kRobotUnfoldEnd), later = poseAt(plan, p, kRobotUnfoldEnd + .02f);
+  CHECK(std::abs(end.turret - later.turret) <= 2e-3f);
+  CHECK(std::abs(end.shoulder - later.shoulder) <= 2e-3f);
+  CHECK(std::abs(end.elbow - later.elbow) <= 2e-3f);
+}
+
+TEST_CASE("M32: the body leans with its acceleration, within 2.5 degrees, continuous, and settles",
+          "[unit][view][robot][m32]") {
+  const auto p = path();
+  const float m = 20;
+  const auto plan = planRobot(p, {38.f, 22.f, p.floorZ}, std::numbers::pi_v<float>, 4.4f, 9.f, m);
+  // Docked: level.
+  const auto docked = poseAt(plan, p, -kRobotApproachSeconds - 1);
+  CHECK(docked.leanPitch == Approx(0).margin(1e-6));
+  CHECK(docked.leanRoll == Approx(0).margin(1e-6));
+  float peak = 0, step = 0, moved = 0;
+  double agree = 0;
+  auto last = poseAt(plan, p, -kRobotApproachSeconds);
+  Vec3 lastV{};
+  for (float t = -kRobotApproachSeconds + kFrame; t <= kSlabLockSeconds + 2; t += kFrame) {
+    const auto r = poseAt(plan, p, t);
+    peak = std::max({peak, std::abs(r.leanPitch), std::abs(r.leanRoll)});
+    step = std::max({step, std::abs(r.leanPitch - last.leanPitch), std::abs(r.leanRoll - last.leanRoll)});
+    // Inertia: the body tilts against the acceleration - the nose dips (pitch > 0) when the chassis
+    // accelerates backwards along its heading. Measured as a correlation over the whole move,
+    // because a sprung body lags and overshoots its input.
+    const Vec3 v = (r.chassis - last.chassis) * (1 / kFrame / m);
+    const Vec3 a = (v - lastV) * (1 / kFrame);
+    const float forward = a.x * std::cos(r.heading) + a.y * std::sin(r.heading);
+    agree += static_cast<double>(-forward * r.leanPitch);
+    moved = std::max(moved, std::abs(r.leanPitch));
+    lastV = v;
+    last = r;
+  }
+  CAPTURE(degrees(peak), degrees(step), agree);
+  CHECK(degrees(peak) <= kRobotLeanMaxDegrees);
+  CHECK(degrees(peak) >= 0.4f);  // it is visible, not a rounding error
+  CHECK(degrees(step) <= 0.25f);  // no snap between frames
+  CHECK(agree > 0);
+  // Settling: by the time the jaws start to close (0.15 s after the roll off the dock has
+  // ended, before the tow starts) the swing has decayed below half the roll's peak, and once
+  // seated the body is level again.
+  float rollPeak = 0;
+  for (float t = kRobotRollStart; t <= kRobotRollEnd; t += kFrame)
+    rollPeak = std::max(rollPeak, std::abs(poseAt(plan, p, t).leanPitch));
+  CHECK(rollPeak > 0);
+  CHECK(std::abs(poseAt(plan, p, kRobotJawCloseStart).leanPitch) <= 0.5f * rollPeak);
+  CHECK(degrees(std::abs(poseAt(plan, p, kSlabLockSeconds + 1.5f).leanPitch)) <= 0.2f);
+  CHECK(degrees(std::abs(poseAt(plan, p, kSlabLockSeconds + 1.5f).leanRoll)) <= 0.2f);
+  // A relayout's tracked robot has no ground track to lean on: level.
+  SlabPose tracked;
+  tracked.quat = {0, 0, 0, 1};
+  tracked.centre = p.hangCentre;
+  tracked.tracked = true;
+  CHECK(robotPose(plan, tracked).leanPitch == 0);
+}
+
+TEST_CASE("M32: the head looks at its hand asleep, leads the hand to the slab, and watches the grip",
+          "[unit][view][robot][m32]") {
+  const auto p = path();
+  const float m = 20;
+  // Docked facing the rack, as the lab's robot is (the bay is at +x of this dock): the
+  // shipped layouts' turn rate is held by the render test over every variant.
+  const auto plan = planRobot(p, {38.f, 22.f, p.floorZ}, 0.0f, 4.4f, 9.f, m);
+  const auto angleTo = [](const RobotPose& r, const Vec3& at) {
+    const Vec3 d = normalize(at - r.headAt);
+    return std::acos(std::clamp(dot(d, r.look), -1.0f, 1.0f));
+  };
+  // The head sits on the shoulder block, above the shoulder, and its look is a unit vector.
+  const auto docked = poseAt(plan, p, -kRobotApproachSeconds - 1);
+  CHECK(docked.headAt.z > docked.shoulderAt.z);
+  CHECK(length(docked.headAt - docked.shoulderAt) <= .15f * m);
+  CHECK(length(docked.look) == Approx(1).margin(1e-4));
+  // Asleep it looks at its own folded hand.
+  CHECK(angleTo(docked, docked.grip) <= .02f);
+  // Anticipation: before the approach is out the head is already on the slab's handle,
+  // ahead of the hand, which is still unfolding (a hand's breadth or more away).
+  const auto early = poseAt(plan, p, kRobotUnfoldStart + kRobotLookLead);
+  const auto seated = poseAt(plan, p, 0);
+  CHECK(angleTo(early, seated.grip) <= .02f);
+  CHECK(length(early.grip - seated.grip) > .08f * m);
+  // Reaching and holding: the head is on the grip point.
+  for (const float t : {kRobotUnfoldEnd, 0.2f, 1.0f, 3.0f, 5.0f, kSlabLockSeconds + 1}) {
+    const auto r = poseAt(plan, p, t);
+    CAPTURE(t);
+    CHECK(angleTo(r, r.grip) <= .02f);
+  }
+  // Continuous: no frame turns the head more than 6 degrees.
+  auto last = docked;
+  float turn = 0, turnAt = 0;
+  for (float t = -kRobotApproachSeconds; t <= kSlabLockSeconds; t += kFrame) {
+    const auto r = poseAt(plan, p, t);
+    const float step = std::acos(std::clamp(dot(r.look, last.look), -1.0f, 1.0f));
+    if (step > turn) {
+      turn = step;
+      turnAt = t;
+    }
+    last = r;
+  }
+  CAPTURE(turnAt);
+  CHECK(degrees(turn) <= 6.0f);
+  // A tracked slab: the head watches the grip too.
+  SlabPose tracked;
+  tracked.quat = {0, 0, 0, 1};
+  tracked.centre = p.hangCentre;
+  tracked.tracked = true;
+  const auto tr = robotPose(plan, tracked);
+  CHECK(angleTo(tr, tr.grip) <= .02f);
+}
+
+TEST_CASE("M32: the grip seats the slab - the pads squeeze once the jaws have closed - and the idle motion is small and periodic",
+          "[unit][view][robot][m32]") {
+  const auto p = path();
+  const float m = 20;
+  const auto plan = planRobot(p, {38.f, 22.f, p.floorZ}, std::numbers::pi_v<float>, 4.4f, 9.f, m);
+  CHECK(poseAt(plan, p, kRobotJawCloseStart).squeeze == 0);
+  CHECK(poseAt(plan, p, kRobotJawCloseEnd).squeeze == Approx(0).margin(1e-6));
+  CHECK(poseAt(plan, p, kRobotJawCloseEnd + kRobotSqueezeSeconds).squeeze == Approx(1));
+  CHECK(poseAt(plan, p, kSlabLockSeconds).squeeze == 1);
+  float last = -1;
+  for (float t = kRobotJawCloseEnd; t <= kRobotJawCloseEnd + kRobotSqueezeSeconds; t += .01f) {
+    const float s = poseAt(plan, p, t).squeeze;
+    CHECK(s >= last - 1e-6f);
+    CHECK(s >= 0);
+    CHECK(s <= 1);
+    last = s;
+  }
+  // The jaws themselves do not move while the pads press: the gap is the tab's throughout.
+  CHECK(poseAt(plan, p, kRobotJawCloseEnd + .1f).jaw == Approx(kRobotTabWidth * m).margin(1e-4));
+  // Idle: a slow breath on the lamp (0..1) and a servo scan of a few degrees, one period.
+  float pulseLo = 1, pulseHi = 0, yaw = 0, pitch = 0;
+  for (float t = 0; t <= kRobotIdlePeriod; t += .05f) {
+    const auto i = robotIdle(t);
+    pulseLo = std::min(pulseLo, i.pulse);
+    pulseHi = std::max(pulseHi, i.pulse);
+    yaw = std::max(yaw, std::abs(i.scanYaw));
+    pitch = std::max(pitch, std::abs(i.scanPitch));
+    const auto j = robotIdle(t + kRobotIdlePeriod);
+    CHECK(j.pulse == Approx(i.pulse).margin(1e-4));
+    CHECK(j.scanYaw == Approx(i.scanYaw).margin(1e-4));
+    CHECK(j.scanPitch == Approx(i.scanPitch).margin(1e-4));
+  }
+  CHECK(pulseLo >= 0);
+  CHECK(pulseLo <= .1f);
+  CHECK(pulseHi >= .9f);
+  CHECK(pulseHi <= 1);
+  CHECK(degrees(yaw) <= 4.0f);
+  CHECK(degrees(yaw) >= 1.0f);
+  CHECK(degrees(pitch) <= 3.0f);
+  CHECK(degrees(pitch) >= 0.5f);
 }
 
 TEST_CASE("a bracket telescopes out before the grip, ends on its slab's handle and stays there",

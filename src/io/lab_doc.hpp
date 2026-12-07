@@ -8,7 +8,9 @@
 #include "base/result.hpp"
 #include "view/theme.hpp"
 namespace cb::io {
-enum class LabMesh : std::uint8_t { Box, Bevel, Cylinder, Slab, File };
+/// The kit's shapes in `render::LabShape`'s order (the slab batch follows them). M32 added
+/// the round three: sphere, taper (a frustum) and torus.
+enum class LabMesh : std::uint8_t { Box, Bevel, Cylinder, Sphere, Taper, Torus, Slab, File };
 enum class LabMaterial : std::uint8_t { Matte, Metal, Glass, Glow, Hologram, Led, Sky };
 struct LabPart {
   std::string name;

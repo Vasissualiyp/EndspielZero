@@ -135,14 +135,17 @@ struct RigPiece {
 /// yokes, T-bars and slab backs and each slab's handle. `backFade` dims the slab backs through
 /// the screen door as a shape's skin lifts off them (`slabBackFade`, M25.4); at 0 they are
 /// not drawn.
+/// M32: `seconds` is the presentation clock for the robot's idle micro-motion.
 std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
                                 const RigLayout& layout,
                                 const std::vector<view::SlabPose>& poses,
-                                float backFade = 1.0f);
+                                float backFade = 1.0f, float seconds = 0);
 /// The robot docked and powered down where the lab keeps it, drawn in the lab's own space
 /// (or board space through `xform`): the picture of every scene that has no game rig.
+/// M32: `seconds` is the presentation clock for its idle micro-motion.
 std::vector<RigPiece> appendDockedRobot(InstanceSet& set, const LabScene& lab,
-                                        const view::RigXform* xform = nullptr);
+                                        const view::RigXform* xform = nullptr,
+                                        float seconds = 0);
 /// The board rides its travelling slabs (M24.5): each board instance (cells, pieces,
 /// shadows, flourishes, the standby LED) of a slab that is not clamped moves rigidly with
 /// the slab's pose, shrunk to the bay's size while it is edge-on; parked in the bay it is

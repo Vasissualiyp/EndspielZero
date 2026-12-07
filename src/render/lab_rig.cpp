@@ -488,7 +488,7 @@ std::vector<view::RobotPose> rigRobots(const RigLayout& layout,
 std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
                                 const RigLayout& layout,
                                 const std::vector<view::SlabPose>& poses,
-                                float backFade) {
+                                float backFade, float seconds) {
   std::vector<RigPiece> pieces;
   const auto add = [&](RigPiece::Kind kind, int group, int slab, std::string_view name,
                        const view::Vec3& centre, const std::array<float, 4>& q,
@@ -521,7 +521,7 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
   view::RobotPose robot;
   if (hasRobot) {
     robot = view::robotPose(layout.robots[0], head.pose);
-    const auto parts = appendRobot(set, lab, robot, x.labScale, 0);
+    const auto parts = appendRobot(set, lab, robot, x.labScale, 0, seconds);
     pieces.insert(pieces.end(), parts.begin(), parts.end());
     const auto light =
         appendDockLight(set, lab, layout.robots[0].dock, layout.robots[0].dockHeading,
@@ -611,7 +611,7 @@ std::vector<RigPiece> appendRig(InstanceSet& set, const LabScene& lab,
 }
 
 std::vector<RigPiece> appendDockedRobot(InstanceSet& set, const LabScene& lab,
-                                        const view::RigXform* xform) {
+                                        const view::RigXform* xform, float seconds) {
   std::vector<RigPiece> pieces;
   if (!lab.doc().deploy) return pieces;
   const view::RigXform identity{};
@@ -632,7 +632,7 @@ std::vector<RigPiece> appendDockedRobot(InstanceSet& set, const LabScene& lab,
                                      radians(bayPart->rot[2]))
               : kIdentity;
   const auto robot = view::robotPose(plan, docked);
-  pieces = appendRobot(set, lab, robot, x.labScale, 0);
+  pieces = appendRobot(set, lab, robot, x.labScale, 0, seconds);
   const auto light =
       appendDockLight(set, lab, plan.dock, plan.dockHeading, x.labScale, robot.power, 0);
   pieces.insert(pieces.end(), light.begin(), light.end());

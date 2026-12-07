@@ -1128,8 +1128,8 @@ render::GpuLightBlock drawLabGame(const RigFrame& rig, const app::Shell& shell,
           ? render::slabBackFade(
                 render::surfacePose(shell.settings(), shell.session()->variant()).formed)
           : 1.0f;
-  const auto rigPieces =
-      render::appendRig(instances, *gLabScene, layout, rig.poses, backFade);
+  const auto rigPieces = render::appendRig(instances, *gLabScene, layout, rig.poses, backFade,
+                                           static_cast<float>(gRigNow));
   const app::Session& session = *shell.session();
   // The board's light, for what its slab edges emit (bridges, cable pulses).
   float power = 1;
@@ -1607,7 +1607,8 @@ render::GpuLightBlock drawVrRoom(const VrFrame& vr, const app::Shell& shell,
       return render::labPartFade(p, b, eye, target, layout);
     };
   gLabScene->appendTo(instances, renderer.theme(), {}, {}, draw);
-  (void)render::appendRig(instances, *gLabScene, layout, vr.poses);
+  (void)render::appendRig(instances, *gLabScene, layout, vr.poses, 1.0f,
+                          static_cast<float>(gRigNow));
   (void)render::appendNeuralCode(instances, layout, vr.poses, vr.state.code,
                                  static_cast<float>(gRigNow), renderer.theme());
   const auto projected =
@@ -3211,7 +3212,8 @@ int captureFrame(const std::string& variantName, const std::string& path,
 #endif
       // M26.8: the robot is always in the lab - docked and powered down when no game
       // moves it.
-      (void)render::appendDockedRobot(instances, *gLabScene);
+      (void)render::appendDockedRobot(instances, *gLabScene, nullptr,
+                                      static_cast<float>(gRigNow));
 #ifdef CB_HAVE_IMGUI
       projected = appendProjector(**ui, shell->settings(), instances, renderer->theme());
 #endif
@@ -5447,7 +5449,8 @@ int main(int argc, char** argv) {
 #endif
       // M26.8: the robot is always in the lab - docked and powered down when no game
       // moves it.
-      (void)render::appendDockedRobot(instances, *gLabScene);
+      (void)render::appendDockedRobot(instances, *gLabScene, nullptr,
+                                      static_cast<float>(gRigNow));
 #ifdef CB_HAVE_IMGUI
       projected = appendProjector(**ui, shell->settings(), instances, renderer->theme());
 #endif

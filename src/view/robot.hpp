@@ -62,6 +62,35 @@ inline constexpr float kRobotJawCloseEnd = 0.38f;
 /// How far the chassis stands from the grip, along the ground, when it is working.
 inline constexpr float kRobotStandoff = 0.42f;
 
+/// M32 - natural motion. The body rides a suspension: a damped spring driven by the chassis'
+/// own ground acceleration tilts it against the motion (nose down when it brakes going
+/// forward), overshoots a little and settles. Degrees per m/s^2, the spring's natural
+/// frequency and damping ratio, and the most it may ever tilt.
+inline constexpr float kRobotLeanPerAccel = 1.0f;
+inline constexpr float kRobotLeanOmega = 10.0f;
+inline constexpr float kRobotLeanDamping = 0.28f;
+inline constexpr float kRobotLeanMaxDegrees = 2.5f;
+/// The sensor head on the shoulder block looks where the hand is going: it is on the slab's
+/// handle this many seconds into the approach, ahead of the hand (anticipation), and sits
+/// this far above the shoulder axis.
+inline constexpr float kRobotLookLead = 0.8f;
+inline constexpr float kRobotHeadUp = 0.075f;
+/// ... and this far behind the shoulder axis, against the arm's own direction, on a neck
+/// from the block's back (clear of the upper arm wherever it swings).
+inline constexpr float kRobotHeadBack = 0.07f;
+/// Once the jaws have closed the pads press the handle home over this long (the slab is
+/// visibly seated; the gripper's lamp turns from open to held).
+inline constexpr float kRobotSqueezeSeconds = 0.25f;
+/// Idle micro-motion at the dock: the lamp breathes and the head makes a small scan, all
+/// periodic in this many seconds (the breath is a third of it, the pitch scan a half).
+inline constexpr float kRobotIdlePeriod = 9.6f;
+struct RobotIdle {
+  float pulse{1};      ///< 0..1: the standby lamp's breath
+  float scanYaw{0};    ///< radians: the head's slow look from side to side
+  float scanPitch{0};  ///< radians: ... and its nod
+};
+[[nodiscard]] RobotIdle robotIdle(float seconds) noexcept;
+
 /// Where one robot lives and works, board space (cells). The lab has one.
 struct RobotPlan {
   float metre{20};  ///< board units per metre
@@ -93,6 +122,14 @@ struct RobotPose {
   float power{0};       ///< 0 docked and powered down .. 1 working: the LED's state
   bool reachable{true};
   bool held{false};     ///< the jaws are closed on the slab's tab (or the mount holds it)
+  /// M32: the body's lean on its suspension, radians (drawn on the body alone: the wheels
+  /// stay on the floor and the shoulder where the kinematics put it). Pitch > 0 is nose
+  /// down, roll > 0 the left side down. A relayout's tracked robot has no track: level.
+  float leanPitch{0}, leanRoll{0};
+  Vec3 accel{};         ///< the chassis' ground acceleration, board units per s^2 (world)
+  Vec3 headAt{};        ///< the sensor head on the shoulder block
+  Vec3 look{1, 0, 0};   ///< unit: where the head looks (its hand asleep, the grip at work)
+  float squeeze{0};     ///< 0..1: the pads pressing the handle once the jaws have closed
 };
 
 /// The gripper's local frame offsets, board units. `slabGrip` is the tab's top centre on
